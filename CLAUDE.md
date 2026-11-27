@@ -302,6 +302,8 @@ Source files in `SourceCode/IWFM-kernel/CMakeLists.txt` are ordered by module de
 
 Executables prompt for input file paths interactively. Use `-about` flag for version info.
 
+Exit status is 1 after a fatal error and 0 otherwise (the shared `MessageLogger` ends the program with `CALL EXIT(1)` when it logs a fatal message; `STOP 1` would also print the stop code and any IEEE flags raised, and gfortran 9 has no `QUIET=`). Official DWR builds exit 0 even after a fatal error, so check the exit status only with fork builds.
+
 Log files created in working directory: `SimulationMessages.out`, `PreprocessorMessages.out`, `BudgetMessages.out`, `ZBudgetMessages.out`.
 
 ## Docker

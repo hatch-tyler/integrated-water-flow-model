@@ -773,7 +773,7 @@ CONTAINS
                 'Incorrect error level returned from procedure '//TRIM(ADJUSTL(cProgName)),.TRUE.)
             CALL this%PrintRunTime()
             CALL KillLogFile()
-            STOP
+            CALL EXIT(1)   !Exit status 1 so that scripts can detect the failure (STOP 1 also prints the code and any IEEE flags raised)
 
         CASE (f_iMessage)
             IF (lWillPrintToFile) CALL WriteFormattedMessage(iUnitN,cFmt,cAdvance,'',cSeveralMessages,iNMessage,'',.FALSE.)
@@ -802,7 +802,7 @@ CONTAINS
             CALL WriteFormattedMessage(ERROR_UNIT,cFmt,cAdvance,'FATAL',cSeveralMessages,iNMessage,cProgName,.TRUE.)
             CALL this%PrintRunTime()
             CALL KillLogFile()
-            STOP
+            CALL EXIT(1)   !Exit status 1 so that scripts can detect the failure (STOP 1 also prints the code and any IEEE flags raised)
     END SELECT
 
   END SUBROUTINE Logger_LogAllMessageTypes

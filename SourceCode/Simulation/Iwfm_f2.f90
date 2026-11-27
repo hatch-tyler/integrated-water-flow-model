@@ -40,6 +40,7 @@ PROGRAM IWFM_F2
   TYPE(ModelType),TARGET :: Model
   CHARACTER          :: cSimFileName*500,cWSAFileName*500
   INTEGER            :: iStat
+  LOGICAL            :: lFailed
   !$ INTEGER         :: iBlockTime
   !Set parallel thread environment
   !$ iBlockTime = KMP_GET_BLOCKTIME()
@@ -51,11 +52,13 @@ PROGRAM IWFM_F2
 
   !Start program timer
   CALL DefaultTimer%Start()
+  lFailed = .FALSE.
 
 
   !Standard output file
   CALL SetLogFileName('SimulationMessages.out',iStat)
   IF (iStat .EQ. -1) THEN
+      lFailed = .TRUE.
       CALL LogLastMessage()
 
   ELSE
@@ -72,12 +75,16 @@ PROGRAM IWFM_F2
 
       !If an error, print it and stop
       IF (iStat .EQ. -1) THEN
+          lFailed = .TRUE.
           CALL LogLastMessage()
 
       !Otherwise, simulate
       ELSE
           CALL Model%Simulate(0,iStat)
-          IF (iStat .EQ. -1) CALL LogLastMessage()
+          IF (iStat .EQ. -1) THEN
+              lFailed = .TRUE.
+              CALL LogLastMessage()
+          END IF
 
       END IF
   END IF
@@ -91,5 +98,9 @@ PROGRAM IWFM_F2
   CALL KillLogFile()
 
   !$ CALL KMP_SET_BLOCKTIME(iBlockTime)
+
+  !A fatal error logged above has already ended the program with exit
+  !status 1; this covers an error returned without a fatal message
+  IF (lFailed) CALL EXIT(1)
 
 END
