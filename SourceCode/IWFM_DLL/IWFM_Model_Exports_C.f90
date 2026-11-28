@@ -598,6 +598,43 @@ CONTAINS
 
 
   ! -------------------------------------------------------------
+  ! --- GET THE GROUNDWATER HEADS THAT PUMPING WAS LAST SPLIT AMONG ELEMENT NODES WITH
+  ! --- IN THE CURRENT TIME STEP
+  ! --- Within each layer, pumping is split among the nodes of its element by
+  ! --- vertex area fraction x horizontal hydraulic conductivity x saturated
+  ! --- thickness. iFlag is 0 if the split used the heads at the start of the
+  ! --- time step and 1 otherwise (supply adjustment splits pumping again with
+  ! --- the heads of each adjustment iteration). rHeads(iNNodes,iNLayers),
+  ! --- in column-major order; available for a model instantiated for
+  ! --- simulation after IW_Model_SimulateForOneTimeStep.
+  ! -------------------------------------------------------------
+  SUBROUTINE IW_Model_GetPumpingDistributionHeads(iModelID,iNNodes,iNLayers,iFlag,rHeads,iStat) BIND(C,NAME='IW_Model_GetPumpingDistributionHeads')
+    !DEC$ ATTRIBUTES STDCALL, DLLEXPORT :: IW_Model_GetPumpingDistributionHeads
+    INTEGER(C_INT),INTENT(IN)  :: iModelID,iNNodes,iNLayers
+    INTEGER(C_INT),INTENT(OUT) :: iFlag
+    REAL(C_DOUBLE),INTENT(OUT) :: rHeads(iNNodes,iNLayers)
+    INTEGER(C_INT),INTENT(OUT) :: iStat
+
+    !Local variables
+    INTEGER :: iFlag_Local
+
+    !Make sure we have an active model
+    TYPE(ModelType),POINTER :: pMdl
+    pMdl => GetModelByID(iModelID)
+
+    IF (.NOT. ASSOCIATED(pMdl)) THEN
+        CALL DefaultLogger%SetLastMessage_ThreadSafe('Model ID does not reference an active model!',f_iWarn,cModName)
+        iStat = -1
+        RETURN
+    END IF
+
+    CALL pMdl%GetPumpDistHeads(iFlag_Local,rHeads,iStat)
+    iFlag = iFlag_Local
+
+  END SUBROUTINE IW_Model_GetPumpingDistributionHeads
+
+
+  ! -------------------------------------------------------------
   ! --- GET THE NUMBER OF COLUMNS OF THE DIVERSION DATA FILE
   ! --- (0 if there is none; available only for a model instantiated for simulation)
   ! -------------------------------------------------------------

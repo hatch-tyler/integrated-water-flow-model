@@ -278,6 +278,7 @@ MODULE Class_AppGW
       PROCEDURE,PASS   :: GetPumpDestination
       PROCEDURE,PASS   :: GetNodalPumpActual 
       PROCEDURE,PASS   :: GetNodalPumpRequired
+      PROCEDURE,PASS   :: GetPumpDistHeads          !Heads of the last split of pumping among element nodes
       PROCEDURE,PASS   :: GetElementPumpActual      !Total pumping (element pumping + well pumping) at all elements
       PROCEDURE,PASS   :: GetPumpActual             !Pumping for a given type (element or well) at all elements or wells        
       PROCEDURE,PASS   :: GetPumpRequired           !Required pumping (after supply adjustment) for a given type at all elements or wells
@@ -3423,8 +3424,23 @@ CONTAINS
     REAL(8),INTENT(OUT)         :: NodalPumpActual(:,:)
     
     CALL AppGW%AppPumping%GetNodalPumpActual(NodalPumpActual)
-    
+
   END SUBROUTINE GetNodalPumpActual
+
+
+  ! -------------------------------------------------------------
+  ! --- GET THE HEADS OF THE LAST SPLIT OF PUMPING AMONG ELEMENT NODES
+  ! --- (iFlag = 0 if they were the start-of-step heads, 1 otherwise)
+  ! -------------------------------------------------------------
+  SUBROUTINE GetPumpDistHeads(AppGW,iFlag,rHeads,iStat)
+    CLASS(AppGWType),INTENT(IN) :: AppGW
+    INTEGER,INTENT(OUT)         :: iFlag
+    REAL(8),INTENT(OUT)         :: rHeads(:,:)
+    INTEGER,INTENT(OUT)         :: iStat
+
+    CALL AppGW%AppPumping%GetPumpDistHeads(iFlag,rHeads,iStat)
+
+  END SUBROUTINE GetPumpDistHeads
   
       
   ! -------------------------------------------------------------

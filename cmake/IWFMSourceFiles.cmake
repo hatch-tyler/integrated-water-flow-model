@@ -194,6 +194,11 @@ set(IWFM_PACKAGE_APPGW_SOURCES
     ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/Class_PumpsAtElem.f90
     ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/Class_ElementPumping.f90
     ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/Class_Pumping.f90
+    ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/PumpDistribution/Class_BasePumpDist.f90
+    ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/PumpDistribution/Class_PumpDist_LatestHeads.f90
+    ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/PumpDistribution/Class_PumpDist_StartHeads.f90
+    ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/PumpDistribution/Class_PumpDist_RecordedHeads.f90
+    ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/PumpDistribution/Package_PumpDistribution.f90
     ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppPumping/Package_AppPumping.f90
     # Subsidence
     ${IWFM_KERNEL_DIR}/Package_AppGW/Package_AppSubsidence/Class_BaseAppSubsidence.f90

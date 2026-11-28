@@ -387,6 +387,7 @@ MODULE Package_Model
       PROCEDURE,PASS   :: GetNElemPumps
       PROCEDURE,PASS   :: GetElemPumpIDs
       PROCEDURE,PASS   :: GetPumping
+      PROCEDURE,PASS   :: GetPumpDistHeads
       PROCEDURE,PASS   :: GetNodalGWPumping_Actual
       PROCEDURE,PASS   :: GetNodalGWPumping_Required
       PROCEDURE,PASS   :: GetSWShedPercolationFlows
@@ -4667,6 +4668,35 @@ CONTAINS
     CALL Model%AppGW%GetNodalPumpRequired(NodalPumpRequired)
     
   END SUBROUTINE GetNodalGWPumping_Required
+
+
+  ! -------------------------------------------------------------
+  ! --- GET THE GROUNDWATER HEADS OF THE LAST SPLIT OF PUMPING AMONG ELEMENT NODES
+  ! --- IN THE CURRENT TIME STEP (iFlag = 0 if they were the start-of-step heads, 1 otherwise)
+  ! -------------------------------------------------------------
+  SUBROUTINE GetPumpDistHeads(Model,iFlag,rHeads,iStat)
+    CLASS(ModelType),TARGET :: Model
+    INTEGER,INTENT(OUT)     :: iFlag
+    REAL(8),INTENT(OUT)     :: rHeads(:,:)
+    INTEGER,INTENT(OUT)     :: iStat
+
+    !Local variables
+    CHARACTER(LEN=ModNameLen+16) :: ThisProcedure = ModName // 'GetPumpDistHeads'
+
+    iStat = 0
+    IF (Model%lModel_ForInquiry_Defined) THEN
+        CALL Model%Logger%SetLastMessage('Heads used to split pumping are only available from a model instantiated for simulation!',f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
+    END IF
+    IF (SIZE(rHeads,DIM=1).NE.Model%AppGrid%NNodes  .OR.  SIZE(rHeads,DIM=2).NE.Model%Stratigraphy%NLayers) THEN
+        CALL Model%Logger%SetLastMessage('Array for the heads used to split pumping must have a row for each node and a column for each layer!',f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
+    END IF
+    CALL Model%AppGW%GetPumpDistHeads(iFlag,rHeads,iStat)
+
+  END SUBROUTINE GetPumpDistHeads
   
   
   ! -------------------------------------------------------------

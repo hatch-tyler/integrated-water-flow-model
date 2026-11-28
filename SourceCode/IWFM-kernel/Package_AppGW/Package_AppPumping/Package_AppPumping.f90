@@ -73,6 +73,10 @@ MODULE Package_AppPumping
   USE Class_PumpsAtElem           , ONLY: PumpsAtElemType                          , &
                                           PumpsAtElem_New
   USE Package_Matrix              , ONLY: MatrixType
+  USE Package_PumpDistribution    , ONLY: PumpDistributionType                     , &
+                                          f_iPumpDist_StepStart                    , &
+                                          f_iPumpDist_Readjust                     , &
+                                          f_iPumpDist_LatestHeads
   IMPLICIT NONE
   
   
@@ -122,6 +126,7 @@ MODULE Package_AppPumping
       TYPE(RealTSDataInFileType)        :: TSPumpFile                                !Relevant data for time series pumping data
       LOGICAL                           :: lElemWellPumpingOutFile_Defined = .FALSE. !Flag to check if element and well pumping output file is defined
       TYPE(GenericFileType)             :: ElemWellPumpingOutFile                    !Output file for element and well pumping
+      TYPE(PumpDistributionType)        :: PumpDist                                  !Heads used to split pumping among the nodes of an element
   CONTAINS
       PROCEDURE,PASS :: New                          
       PROCEDURE,PASS :: Kill                         
@@ -146,6 +151,7 @@ MODULE Package_AppPumping
       PROCEDURE,PASS :: GetSubregionalRecharge       
       PROCEDURE,PASS :: GetNodalPumpActual
       PROCEDURE,PASS :: GetNodalPumpRequired
+      PROCEDURE,PASS :: GetPumpDistHeads
       PROCEDURE,PASS :: GetElementPumpActual       !Includes both element and well pumping at each element
       PROCEDURE,PASS :: GetiColAdjust                
       PROCEDURE,PASS :: IsDestinationToModelDomain   
@@ -202,12 +208,12 @@ CONTAINS
     
     !Local variables
     CHARACTER(LEN=ModNameLen+3),PARAMETER :: ThisProcedure = ModName // 'New'
-    INTEGER                               :: NElements,NNodes,NLayers,ErrorCode
+    INTEGER                               :: NElements,NNodes,NLayers,ErrorCode,iPumpDist
     REAL(8)                               :: Factor(1)
     LOGICAL                               :: DummyArray(1) = (/.TRUE./)
     TYPE(GenericFileType)                 :: PumpDataFile
     CHARACTER(LEN=2000)                   :: ALine
-    CHARACTER(:),ALLOCATABLE              :: cVersion,cAbsPathFileName
+    CHARACTER(:),ALLOCATABLE              :: cVersion,cAbsPathFileName,cPumpDistFile
     
     !Initialize
     AppPumping%Logger => Logger
@@ -342,13 +348,41 @@ CONTAINS
             IF (iStat .EQ. -1) RETURN
             AppPumping%lElemWellPumpingOutFile_Defined = .TRUE.
         END IF
+
+        !Heads to split pumping among the nodes of an element with (fork extension; optional)
+        iPumpDist = f_iPumpDist_LatestHeads
+        cPumpDistFile = ''
+        CALL PumpDataFile%ReadData(ALine,iStat)
+        IF (iStat .EQ. 0) THEN
+            ALine = ADJUSTL(StripTextUntilCharacter(ALine,f_cInlineCommentChar))
+            CALL CleanSpecialCharacters(ALine)
+            IF (ALine .NE. '') THEN
+                READ (ALine,*,IOSTAT=ErrorCode) iPumpDist
+                IF (ErrorCode .NE. 0) THEN
+                    CALL Logger%SetLastMessage('Error in reading the option for the heads to split pumping with (PUMPDIST)!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
+            END IF
+            CALL PumpDataFile%ReadData(ALine,iStat)
+            IF (iStat .EQ. 0) THEN
+                ALine = ADJUSTL(StripTextUntilCharacter(ALine,f_cInlineCommentChar))
+                CALL CleanSpecialCharacters(ALine)
+                IF (ALine .NE. '') CALL EstablishAbsolutePathFileName(TRIM(ALine),cWorkingDirectory,cPumpDistFile)
+            END IF
+        END IF
+        iStat = 0
+        IF (.NOT. lIsForInquiry) THEN
+            CALL AppPumping%PumpDist%New(Logger,iPumpDist,cPumpDistFile,NNodes,NLayers,iStat)
+            IF (iStat .EQ. -1) RETURN
+        END IF
     ELSE
         iStat = 0
     END IF
-    
+
     !Close file
     CALL PumpDataFile%Kill()
-      
+
   END SUBROUTINE New
   
   
@@ -498,7 +532,10 @@ CONTAINS
     
     !Close element/well pumping output file
     CALL AppPumping%ElemWellPumpingOutFile%Kill()
-  
+
+    !Close the files of the heads used to split pumping
+    CALL AppPumping%PumpDist%Kill()
+
     !Set the attributes to their default values
     SELECT TYPE (p => AppPumping)
         TYPE IS (AppPumpingType)
@@ -641,8 +678,23 @@ CONTAINS
     REAL(8),INTENT(OUT)              :: NodalPumpRequired(:,:)
     
     NodalPumpRequired = AppPumping%NodalPumpRequired
-    
+
   END SUBROUTINE GetNodalPumpRequired
+
+
+  ! -------------------------------------------------------------
+  ! --- GET THE HEADS OF THE LAST SPLIT OF PUMPING AMONG ELEMENT NODES
+  ! --- (iFlag = 0 if they were the start-of-step heads, 1 otherwise)
+  ! -------------------------------------------------------------
+  SUBROUTINE GetPumpDistHeads(AppPumping,iFlag,rHeads,iStat)
+    CLASS(AppPumpingType),INTENT(IN) :: AppPumping
+    INTEGER,INTENT(OUT)              :: iFlag
+    REAL(8),INTENT(OUT)              :: rHeads(:,:)
+    INTEGER,INTENT(OUT)              :: iStat
+
+    CALL AppPumping%PumpDist%GetLastHeads(iFlag,rHeads,iStat)
+
+  END SUBROUTINE GetPumpDistHeads
   
       
   ! -------------------------------------------------------------
@@ -1196,10 +1248,14 @@ CONTAINS
     
     !Initialize
     iStat = 0
-    
+
+    !Heads to split pumping with in this time step (reads recorded heads, if they are used)
+    CALL AppPumping%PumpDist%BeginTimeStep(TimeStep,iStat)
+    IF (iStat .EQ. -1) RETURN
+
     !Return if time-series pumping file is not defined; but calculate the nodal pumping distribution in case pumping was defined outside IWFM by an external program
     IF (AppPumping%TSPumpFile%File%iGetFileType() .EQ. f_iUNKNOWN) THEN
-        CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping)
+        CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping,f_iPumpDist_StepStart)
         RETURN
     END IF
     
@@ -1218,7 +1274,7 @@ CONTAINS
         ELSE
             AppPumping%ElemPumps%SupplyActual = AppPumping%ElemPumps%SupplyRequired
             AppPumping%Wells%SupplyActual     = AppPumping%Wells%SupplyRequired
-            CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping)
+            CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping,f_iPumpDist_StepStart)
         END IF
         
       !Data was read with no problem
@@ -1226,7 +1282,7 @@ CONTAINS
         AppPumping%TSPumpFile%rValues = AppPumping%TSPumpFile%rValues * AppPumping%rPumpFactor
         CALL UpdatePumpValues(AppPumping%Wells,AppPumping%TSPumpFile%rValues)
         CALL UpdatePumpValues(AppPumping%ElemPumps,AppPumping%TSPumpFile%rValues)
-        CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping)
+        CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping,f_iPumpDist_StepStart)
   
     END SELECT
     
@@ -1275,7 +1331,10 @@ CONTAINS
     INTEGER   :: indxPump,iElem,iNWells
     REAL(8)   :: rDummyArray(2*(iNElements+AppPumping%NWells)),rPumpFactor
     CHARACTER :: cSimulationTime*21
-    
+
+    !Record the heads used to split pumping in this time step, if asked to
+    CALL AppPumping%PumpDist%PrintResults(TimeStep)
+
     IF (.NOT. AppPumping%lElemWellPumpingOutFile_Defined) RETURN
     
     !Initailize
@@ -1350,7 +1409,7 @@ CONTAINS
     END DO
     
     !Distribute pumping to nodes
-    CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping)
+    CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping,f_iPumpDist_StepStart)
     
   END SUBROUTINE RestorePumpingToReadValues
   
@@ -1369,8 +1428,8 @@ CONTAINS
     AppPumping%ElemPumps%SupplyActual = AppPumping%ElemPumps%SupplyRequired
     
     !Distribute pumping to nodes
-    CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping)
-    
+    CALL DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping,f_iPumpDist_Readjust)
+
   END SUBROUTINE ResetActualPumping
   
   
@@ -1504,22 +1563,30 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- DISTRIBUTE PUMPING TO NODES
   ! -------------------------------------------------------------
-  SUBROUTINE DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping)
+  SUBROUTINE DistPumpToNodes(AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping,iEvent)
     TYPE(AppGridType),INTENT(IN)      :: AppGrid
     TYPE(StratigraphyType),INTENT(IN) :: Stratigraphy
     REAL(8),INTENT(IN)                :: HHydCond(:,:),HeadGW(:,:)
     TYPE(AppPumpingType)              :: AppPumping
-    
+    INTEGER,INTENT(IN)                :: iEvent           !f_iPumpDist_StepStart or f_iPumpDist_Readjust
+
+    !Local variables
+    REAL(8),ALLOCATABLE :: rHeads(:,:)
+
     !Initialize
-    AppPumping%NodalPumpRequired = 0.0 
-       
+    AppPumping%NodalPumpRequired = 0.0
+
+    !Heads to split pumping among element nodes with
+    ALLOCATE (rHeads(SIZE(HeadGW,DIM=1),SIZE(HeadGW,DIM=2)))
+    CALL AppPumping%PumpDist%GetHeads(iEvent,HeadGW,rHeads)
+
     !Process wells
     IF (AppPumping%NWells .GT. 0)   &
-      CALL DistributePumpToNodes(AppPumping%Wells,AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping%NodalPumpRequired)
-      
+      CALL DistributePumpToNodes(AppPumping%Wells,AppGrid,Stratigraphy,HHydCond,rHeads,AppPumping%NodalPumpRequired)
+
     !Process element pumping
     IF (AppPumping%NElemPumps .GT. 0)   &
-      CALL DistributePumpToNodes(AppPumping%ElemPumps,AppGrid,Stratigraphy,HHydCond,HeadGW,AppPumping%NodalPumpRequired)
+      CALL DistributePumpToNodes(AppPumping%ElemPumps,AppGrid,Stratigraphy,HHydCond,rHeads,AppPumping%NodalPumpRequired)
   
     !Initially assume actual pumping is equal to required values
     AppPumping%NodalPumpActual = AppPumping%NodalPumpRequired 
