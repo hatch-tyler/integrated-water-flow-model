@@ -88,6 +88,8 @@ cd C:\path\to\iwfm-2026.0.1848\src
 | `-BuildDir` | any path | build | Build directory name |
 | `-Parallel` | switch | off | Enable OpenMP parallel simulation (Simulation_PLL) |
 | `-Coarray` | switch | off | Enable Coarray multi-model (Simulation_MM, Intel only) |
+| `-FortranCompiler` | version, ifx.exe path, or install dir | newest system oneAPI | Specific ifx (e.g. the conda-forge ifx 2026.1.1 of the official release) |
+| `-OpenMPRuntime` | intel-openmp prefix or its lib folder | compiler's own | Intel OpenMP runtime for the OpenMP targets; required with a conda-forge ifx (see [OpenMP runtime](#openmp-runtime)) |
 
 **Build with OpenMP Parallel Support:**
 
@@ -189,6 +191,36 @@ cmake --build .
 | `IWFM_BUILD_DLL_HEAP` | ON | Also build the heap-arrays DLL for callers with small stacks (much slower) |
 | `IWFM_BUILD_PARALLEL` | OFF | Build OpenMP parallel simulation |
 | `IWFM_BUILD_COARRAY` | OFF | Build Coarray Fortran multi-model (Intel only) |
+
+### OpenMP Runtime
+
+The OpenMP targets (`IWFM_C_DLL`, `IWFM_C_DLL_Heap`, `Simulation_Parallel`) must link
+Intel's OpenMP runtime. The conda-forge ifx packages replace it with LLVM's libomp
+(`llvm-openmp`: their `libiomp5md.lib`/`libiomp5md.dll` forward to `libomp.dll`, their
+`libiomp5.so` is a symlink to `libomp.so`). The Intel Fortran runtime allocates through
+the OpenMP runtime, and LLVM libomp 23.1.6 and earlier crashes when a thread that ran IWFM
+code ends after a large model (C2VSimFG) was freed. Install Intel's runtime of the same
+version as the compiler and point the build at it:
+
+```bash
+conda create -p <dir>/intel-openmp-2026.1.1 --override-channels \
+    -c https://software.repos.intel.com/python/conda intel-openmp=2026.1.1
+cmake .. ... -DIWFM_OPENMP_RUNTIME_DIR=<dir>/intel-openmp-2026.1.1
+# Windows: .\build-iwfm.ps1 -FortranCompiler <ifx prefix> -OpenMPRuntime <dir>\intel-openmp-2026.1.1
+```
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `IWFM_OPENMP_RUNTIME_DIR` | (empty: compiler's own runtime) | intel-openmp install (conda prefix, pip environment, oneAPI compiler folder) or the folder holding `libiomp5md.lib` / `libiomp5.so` |
+| `IWFM_ALLOW_LLVM_OPENMP` | OFF | Allow LLVM libomp; without it, configuring OpenMP targets with a compiler that links LLVM libomp fails |
+
+How the runtime is linked:
+
+- **Windows:** `libiomp5md.dll` (there is no static form), copied to `Bin/` next to the OpenMP binaries.
+- **Linux executables:** `libiomp5.a`, statically (in the default static-runtime build).
+- **Linux shared libraries:** `libiomp5.so`, copied to `Bin/` and found through `$ORIGIN` (DT_RPATH, ahead of `LD_LIBRARY_PATH`). The static runtime shuts itself down when the last thread that used OpenMP ends, and a later call from a new thread then crashes in an `!$OMP CRITICAL` lock.
+
+A system oneAPI ifx already links Intel's runtime.
 
 ### Dependency Options
 

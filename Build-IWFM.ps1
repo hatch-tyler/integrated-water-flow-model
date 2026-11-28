@@ -56,13 +56,26 @@
     "build-ifx-<version>" so each compiler keeps its own CMake cache.
     Executables still go to Bin\.
 
+.PARAMETER OpenMPRuntime
+    Intel OpenMP runtime to link the OpenMP targets (IWFM_C_x64.dll,
+    IWFM_C_Heap_x64.dll, Simulation_PLL) with: an intel-openmp conda prefix
+    or pip environment, or the folder that holds libiomp5md.lib. Needed with
+    a conda-forge ifx, which links LLVM's libomp.dll instead; LLVM libomp
+    crashes when a thread ends after a large model was freed. Use the version
+    that matches the compiler:
+      conda create -p C:\path\to\intel-openmp-2026.1.1 --override-channels `
+        -c https://software.repos.intel.com/python/conda intel-openmp=2026.1.1
+    A system oneAPI ifx already links Intel's runtime. libiomp5md.dll is
+    copied to Bin\ next to the OpenMP binaries.
+
 .EXAMPLE
     .\Build-IWFM.ps1
     Builds all targets in Release mode.
 
 .EXAMPLE
-    .\Build-IWFM.ps1 -FortranCompiler C:\Users\me\ifx-2026.1.1
-    Builds with ifx 2026.1.1 from a conda prefix, in build-ifx-2026.1.1\.
+    .\Build-IWFM.ps1 -FortranCompiler C:\Users\me\ifx-2026.1.1 -OpenMPRuntime C:\Users\me\intel-openmp-2026.1.1
+    Builds with ifx 2026.1.1 from a conda prefix and Intel's OpenMP runtime
+    2026.1.1, in build-ifx-2026.1.1\.
 
 .EXAMPLE
     .\Build-IWFM.ps1 -Parallel
@@ -132,7 +145,11 @@ param(
 
     # Specific ifx to use (version folder name, ifx.exe path, or install
     # dir incl. conda prefix). Empty = newest system oneAPI. See help.
-    [string]$FortranCompiler = ""
+    [string]$FortranCompiler = "",
+
+    # Intel OpenMP runtime (intel-openmp prefix or its lib folder) for the
+    # OpenMP targets; needed with a conda-forge ifx. See help.
+    [string]$OpenMPRuntime = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -405,6 +422,10 @@ function Invoke-Configure {
             $CMakeArgs += "-DZLIB_ROOT=$AbsDepsDir\zlib-install"
             Write-Host "  Pre-built Deps: $AbsDepsDir" -ForegroundColor Yellow
         }
+        if ($OpenMPRuntime) {
+            $CMakeArgs += "-DIWFM_OPENMP_RUNTIME_DIR=$((Resolve-Path $OpenMPRuntime).Path)"
+            Write-Host "  OpenMP runtime: $OpenMPRuntime" -ForegroundColor Yellow
+        }
 
         Write-Host "Running: cmake $($CMakeArgs -join ' ')" -ForegroundColor Gray
         & cmake @CMakeArgs
@@ -428,7 +449,8 @@ function Invoke-Build {
     Write-Host ""
 
     # Configure if needed
-    $needsConfigure = -not (Test-Path (Join-Path $BuildPath "CMakeCache.txt"))
+    # (also when -OpenMPRuntime is given, so an existing cache picks it up)
+    $needsConfigure = $OpenMPRuntime -or -not (Test-Path (Join-Path $BuildPath "CMakeCache.txt"))
 
     if ($needsConfigure) {
         Invoke-Configure
@@ -460,31 +482,14 @@ function Invoke-Build {
         Pop-Location
     }
 
-    # Copy the OpenMP runtime next to the OpenMP consumers (Simulation_PLL,
-    # IWFM_C_x64.dll). Use the SELECTED compiler's runtime, not whatever ifx
-    # is first on PATH. A system oneAPI ships Intel's libiomp5md.dll; the
-    # conda-forge ifx links LLVM's libomp.dll (its libiomp5md.lib is an
-    # alias), so copy whichever of the two the compiler provides.
-    $wantsOmp = $Parallel -or ($Target -eq "all") -or ($Target -like "IWFM_C_DLL*") -or ($Target -eq "Simulation_Parallel")
-    if ($wantsOmp -and (Test-Path $BinDir)) {
-        $compilerBinDir = Split-Path $script:IFX -Parent
-        $copied = @()
-        foreach ($name in @("libiomp5md.dll", "libomp.dll")) {
-            foreach ($dir in @($compilerBinDir, (Join-Path (Split-Path $compilerBinDir -Parent) "bin"))) {
-                $ompDll = Join-Path $dir $name
-                if (Test-Path $ompDll) {
-                    Copy-Item $ompDll -Destination $BinDir -Force
-                    $copied += $name
-                    break
-                }
-            }
-        }
-        if ($copied) {
-            Write-Host "  Copied OpenMP runtime to Bin/: $($copied -join ', ')" -ForegroundColor Green
-        } else {
-            Write-Host "  WARNING: no OpenMP runtime DLL found next to $script:IFX" -ForegroundColor Yellow
-            Write-Host "  IWFM_C_x64.dll / Simulation_PLL may fail to load without it" -ForegroundColor Yellow
-        }
+    # CMake copies the OpenMP runtime DLL next to the OpenMP binaries. A
+    # libomp.dll left in Bin\ by an earlier LLVM-linked build is unused once
+    # they link Intel's libiomp5md.dll; remove it so it is not mistaken for a
+    # dependency.
+    $staleOmp = Join-Path $BinDir "libomp.dll"
+    if ($OpenMPRuntime -and (Test-Path $staleOmp)) {
+        Remove-Item $staleOmp -Force
+        Write-Host "  Removed Bin\libomp.dll (LLVM OpenMP, no longer used)" -ForegroundColor Green
     }
 
     # Show results

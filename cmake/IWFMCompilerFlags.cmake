@@ -311,16 +311,162 @@ elseif(IWFM_USING_GFORTRAN)
 endif()
 
 # =============================================================================
+# OpenMP Runtime (Intel ifx)
+# =============================================================================
+# ifx links Intel's OpenMP runtime: libiomp5md.dll on Windows (there is no
+# static form), libiomp5.a or libiomp5.so on Linux. The conda-forge ifx
+# packages swap in LLVM's libomp (llvm-openmp) instead: their libiomp5md.lib
+# is an import library for libomp.dll, their libiomp5md.dll forwards to it,
+# and their libiomp5.so is a symlink to libomp.so. The Fortran runtime
+# allocates through the OpenMP runtime, and LLVM libomp (23.1.6 and earlier)
+# crashes when a thread that ran IWFM code ends after a large model was
+# freed: __kmp_finalize_bget reads an allocator pool block that
+# __kmp_free_fast_memory has already freed. Intel's runtime does not.
+#
+# IWFM_OPENMP_RUNTIME_DIR names the Intel runtime to link: an intel-openmp
+# install (conda prefix, pip environment, oneAPI compiler folder) or the
+# directory that holds libiomp5md.lib / libiomp5.so. Without it, the
+# compiler's own runtime is used, and a compiler that ships LLVM libomp is
+# refused unless IWFM_ALLOW_LLVM_OPENMP is ON.
+set(IWFM_OPENMP_RUNTIME_DIR "" CACHE PATH
+    "Intel OpenMP runtime to link the OpenMP targets with (intel-openmp prefix or its library directory)")
+option(IWFM_ALLOW_LLVM_OPENMP
+    "Allow LLVM libomp as the OpenMP runtime (crashes when a thread ends after a large model was freed)" OFF)
+
+set(IWFM_OPENMP_LIBRARY_DIR "")   # Intel runtime library directory, if given
+set(IWFM_OPENMP_DLLS "")          # Windows: runtime DLLs to copy next to OpenMP binaries
+set(IWFM_OPENMP_IS_LLVM FALSE)
+if(IWFM_USING_INTEL)
+    if(WIN32)
+        set(_omp_lib "libiomp5md.lib")
+        set(_llvm_lib "libomp.lib")
+    else()
+        set(_omp_lib "libiomp5.so")
+        set(_llvm_lib "libomp.so")
+    endif()
+    get_filename_component(_ifx_bin "${CMAKE_Fortran_COMPILER}" DIRECTORY)
+    get_filename_component(_ifx_root "${_ifx_bin}" DIRECTORY)
+
+    if(IWFM_OPENMP_RUNTIME_DIR)
+        foreach(_dir "${IWFM_OPENMP_RUNTIME_DIR}" "${IWFM_OPENMP_RUNTIME_DIR}/lib"
+                     "${IWFM_OPENMP_RUNTIME_DIR}/Library/lib")
+            if(EXISTS "${_dir}/${_omp_lib}")
+                get_filename_component(IWFM_OPENMP_LIBRARY_DIR "${_dir}" ABSOLUTE)
+                break()
+            endif()
+        endforeach()
+        if(NOT IWFM_OPENMP_LIBRARY_DIR)
+            message(FATAL_ERROR "IWFM_OPENMP_RUNTIME_DIR: no ${_omp_lib} in "
+                "${IWFM_OPENMP_RUNTIME_DIR}, its lib or its Library/lib directory")
+        endif()
+        set(_omp_libdir "${IWFM_OPENMP_LIBRARY_DIR}")
+        # Library/lib -> Library/bin (conda, pip), lib -> bin (oneAPI)
+        get_filename_component(_omp_bindir "${IWFM_OPENMP_LIBRARY_DIR}/../bin" ABSOLUTE)
+    else()
+        set(_omp_libdir "${_ifx_root}/lib")
+        set(_omp_bindir "${_ifx_bin}")
+    endif()
+
+    # LLVM libomp sits next to its libiomp5 alias
+    if(EXISTS "${_omp_libdir}/${_llvm_lib}" OR (WIN32 AND EXISTS "${_omp_bindir}/libomp.dll"))
+        set(IWFM_OPENMP_IS_LLVM TRUE)
+    endif()
+    if(IWFM_OPENMP_IS_LLVM AND IWFM_OPENMP_RUNTIME_DIR)
+        message(FATAL_ERROR "IWFM_OPENMP_RUNTIME_DIR (${IWFM_OPENMP_LIBRARY_DIR}) holds LLVM libomp, "
+            "not Intel's runtime. Point it at an intel-openmp install.")
+    endif()
+
+    if(IWFM_OPENMP_LIBRARY_DIR)
+        if(WIN32)
+            # /LIBPATH is searched before LIB (where the compiler's lib is)
+            target_link_directories(iwfm_compiler_flags INTERFACE "${IWFM_OPENMP_LIBRARY_DIR}")
+        else()
+            # An activated conda environment puts -L<env>/lib and
+            # -rpath <env>/lib in LDFLAGS, which come before any target's
+            # link directories and RPATH, and its lib/libiomp5.so is LLVM
+            # libomp. So search Intel's directory first, and make the shared
+            # libraries look first next to themselves, where the OpenMP ones
+            # get a copy of libiomp5.so (DT_RPATH, which also comes before
+            # LD_LIBRARY_PATH).
+            string(PREPEND CMAKE_EXE_LINKER_FLAGS "-L${IWFM_OPENMP_LIBRARY_DIR} ")
+            string(PREPEND CMAKE_SHARED_LINKER_FLAGS
+                "-L${IWFM_OPENMP_LIBRARY_DIR} -Wl,--disable-new-dtags -Wl,-rpath,'\$ORIGIN' ")
+        endif()
+        message(STATUS "OpenMP runtime: Intel, ${IWFM_OPENMP_LIBRARY_DIR}")
+    elseif(IWFM_OPENMP_IS_LLVM)
+        message(STATUS "OpenMP runtime: LLVM libomp (${_omp_libdir})")
+    else()
+        message(STATUS "OpenMP runtime: ${_omp_libdir} (compiler's own)")
+    endif()
+
+    if(WIN32)
+        set(_dll_names libiomp5md.dll)
+        if(IWFM_OPENMP_IS_LLVM)
+            list(APPEND _dll_names libomp.dll)
+        endif()
+        foreach(_name IN LISTS _dll_names)
+            if(EXISTS "${_omp_bindir}/${_name}")
+                list(APPEND IWFM_OPENMP_DLLS "${_omp_bindir}/${_name}")
+            else()
+                message(WARNING "${_name} not found in ${_omp_bindir}: the OpenMP binaries "
+                    "need it next to them or on PATH")
+            endif()
+        endforeach()
+    endif()
+endif()
+
+# =============================================================================
 # Function: Add OpenMP Flags to a Target
 # =============================================================================
 function(iwfm_add_openmp_flags target)
     if(IWFM_USING_INTEL)
+        if(IWFM_OPENMP_IS_LLVM AND NOT IWFM_ALLOW_LLVM_OPENMP)
+            message(FATAL_ERROR
+                "${target} needs OpenMP, and this ifx links LLVM libomp (conda-forge llvm-openmp), "
+                "which crashes when a thread ends after a large model was freed. Install Intel's "
+                "runtime matching the compiler, e.g.\n"
+                "  conda create -p <dir> -c https://software.repos.intel.com/python/conda "
+                "--override-channels intel-openmp=<ifx version>\n"
+                "and configure with -DIWFM_OPENMP_RUNTIME_DIR=<dir> "
+                "(build-iwfm.ps1 -OpenMPRuntime <dir>), or set IWFM_ALLOW_LLVM_OPENMP=ON.")
+        endif()
         if(WIN32)
             target_compile_options(${target} PRIVATE /Qopenmp)
             target_link_options(${target} PRIVATE /Qopenmp)
+            # No static OpenMP runtime on Windows: copy the DLL(s) alongside
+            get_target_property(_type ${target} TYPE)
+            if(IWFM_OPENMP_DLLS AND (_type STREQUAL "EXECUTABLE" OR _type STREQUAL "SHARED_LIBRARY"))
+                add_custom_command(TARGET ${target} POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        ${IWFM_OPENMP_DLLS} "$<TARGET_FILE_DIR:${target}>"
+                    COMMENT "Copying the OpenMP runtime next to ${target}"
+                )
+            endif()
         else()
             target_compile_options(${target} PRIVATE -qopenmp)
             target_link_options(${target} PRIVATE -qopenmp)
+            get_target_property(_type ${target} TYPE)
+            if(_type STREQUAL "SHARED_LIBRARY")
+                # Shared libraries link libiomp5.so: the static runtime shuts
+                # itself down when the last thread that used OpenMP ends, and a
+                # later call from a new thread then restarts it with IWFM's
+                # !$OMP CRITICAL locks still pointing at the freed ones (crash
+                # in __kmpc_critical_with_hint). The shared runtime shuts down
+                # only when it is unloaded. Copy Intel's libiomp5.so alongside,
+                # where the library looks first ($ORIGIN, set in the linker
+                # flags with IWFM_OPENMP_RUNTIME_DIR above).
+                if(IWFM_OPENMP_LIBRARY_DIR)
+                    add_custom_command(TARGET ${target} POST_BUILD
+                        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                            "${IWFM_OPENMP_LIBRARY_DIR}/libiomp5.so" "$<TARGET_FILE_DIR:${target}>"
+                        COMMENT "Copying the OpenMP runtime next to ${target}"
+                    )
+                endif()
+            elseif(NOT IWFM_SHARED_RUNTIME)
+                # Executables link libiomp5.a in static runtime builds (their
+                # main thread lives until the process exits)
+                target_link_options(${target} PRIVATE -qopenmp-link=static)
+            endif()
         endif()
     elseif(IWFM_USING_GFORTRAN)
         find_package(OpenMP REQUIRED)

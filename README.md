@@ -102,7 +102,7 @@ Two repo-root scripts exercise the DLL ABI from Python and double as templates f
 ## Requirements
 
 - **CMake** 3.20+
-- **Fortran compiler:** Intel ifx (recommended; ifx 2026.1.1 is the compiler of the official 2026.0.1848 release and reproduces the fork's verified results, other versions differ at round-off level; see `build-iwfm.ps1 -FortranCompiler`) or GNU gfortran 9+
+- **Fortran compiler:** Intel ifx (recommended; ifx 2026.1.1 is the compiler of the official 2026.0.1848 release and reproduces the fork's verified results, other versions differ at round-off level; see `build-iwfm.ps1 -FortranCompiler`; with a conda-forge ifx, also give Intel's OpenMP runtime of the same version, see [BUILD.md](BUILD.md#openmp-runtime)) or GNU gfortran 9+
 - **C compiler:** Intel icx, MSVC, GCC, or Clang
 - **Build tool:** Ninja (recommended), Make, or Visual Studio
 

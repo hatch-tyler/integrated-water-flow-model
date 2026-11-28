@@ -32,7 +32,9 @@ cmake_policy(SET CMP0091 NEW)  # MSVC runtime library flags
 
 # Runtime libraries. By default the C runtime (/MT) and the Intel Fortran and
 # OpenMP runtimes are linked statically, so the release binaries need no
-# runtime DLLs. Package builds (conda) set IWFM_SHARED_RUNTIME=ON to link them
+# runtime libraries; the exception is OpenMP on Windows, which has no static
+# form, so libiomp5md.dll is copied next to the OpenMP binaries (see
+# IWFM_OPENMP_RUNTIME_DIR in cmake/IWFMCompilerFlags.cmake). Package builds (conda) set IWFM_SHARED_RUNTIME=ON to link them
 # dynamically instead: the runtimes then come from their own packages
 # (intel-fortran-rt, llvm-openmp, vc14_runtime) rather than being copied into
 # IWFM's binaries.

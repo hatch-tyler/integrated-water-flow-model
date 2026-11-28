@@ -41,7 +41,10 @@ Coarray multi-model (`Simulation_MM`) requires Intel compilers. See `BUILD.md` f
 # Build with a specific ifx (system version folder, ifx.exe path, or conda prefix).
 # Uses its own build dir (build-ifx-<version>). Use the compiler DWR used for the
 # official release to reproduce its results exactly (2026.0.1848 = ifx 2026.1.1):
-.\build-iwfm.ps1 -FortranCompiler C:\path\to\ifx-2026.1.1
+.\build-iwfm.ps1 -FortranCompiler C:\path\to\ifx-2026.1.1 -OpenMPRuntime C:\path\to\intel-openmp-2026.1.1
+# A conda-forge ifx links LLVM libomp, which crashes when a library thread ends
+# after a large model was freed; -OpenMPRuntime (CMake IWFM_OPENMP_RUNTIME_DIR)
+# links Intel's runtime of the same version instead. See BUILD.md "OpenMP Runtime".
 
 # Other actions: Configure, Test, Package, All
 # Additional targets: Simulation_Parallel, Simulation_MM, IWFM_C_DLL, IWFM2OBS, CalcTypeHyd
