@@ -328,6 +328,32 @@ elseif(IWFM_USING_GFORTRAN)
 endif()
 
 # =============================================================================
+# Code coverage and runtime checks (gfortran)
+# =============================================================================
+# IWFM_COVERAGE instruments the IWFM sources (not the dependencies) for gcov:
+# running a program writes .gcda files next to the objects, and gcovr turns
+# them into a report (see tests/README.md). Use a Debug build: optimization
+# merges and drops lines, so the line counts are no longer the source's.
+# IWFM_RUNTIME_CHECKS adds -fcheck=all (array bounds and shapes, pointers,
+# recursion, ...), which stops the program at the first violation.
+option(IWFM_COVERAGE "Instrument IWFM for code coverage (gfortran/gcov)" OFF)
+option(IWFM_RUNTIME_CHECKS "Check array bounds, shapes and pointers at run time (gfortran -fcheck=all)" OFF)
+if(IWFM_COVERAGE OR IWFM_RUNTIME_CHECKS)
+    if(NOT IWFM_USING_GFORTRAN)
+        message(FATAL_ERROR "IWFM_COVERAGE and IWFM_RUNTIME_CHECKS need gfortran")
+    endif()
+endif()
+if(IWFM_COVERAGE)
+    target_compile_options(iwfm_compiler_flags INTERFACE --coverage -fprofile-update=atomic)
+    target_link_options(iwfm_compiler_flags INTERFACE --coverage)
+    message(STATUS "Code coverage: ON (gcov)")
+endif()
+if(IWFM_RUNTIME_CHECKS)
+    target_compile_options(iwfm_compiler_flags INTERFACE -fcheck=all -fbacktrace -g)
+    message(STATUS "Runtime checks: ON (-fcheck=all)")
+endif()
+
+# =============================================================================
 # OpenMP Runtime (Intel ifx)
 # =============================================================================
 # ifx links Intel's OpenMP runtime: libiomp5md.dll on Windows (there is no

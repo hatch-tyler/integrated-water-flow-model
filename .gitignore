@@ -103,3 +103,6 @@ __pycache__/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Coverage report (tests/coverage/run_coverage.sh; its build goes to build-cov/)
+coverage-report/

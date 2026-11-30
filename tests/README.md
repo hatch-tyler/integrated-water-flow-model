@@ -28,7 +28,21 @@ Layout:
   solves per time step from the messages.
 - `conftest.py` caches named scenarios for the session, so tests that need the
   same run share it.
-- one folder per component (`supply_adjustment/`, ...).
+- one folder per component (`supply_adjustment/`, `budgets/`, ...).
+
+Coverage (Linux, gfortran and gcovr):
+
+```
+tests/coverage/run_coverage.sh          # build, run the tests, write coverage-report/
+COV_SKIP_BUILD=1 tests/coverage/run_coverage.sh -k supply   # reuse the build
+```
+
+It builds the fork in `build-cov/` with `IWFM_COVERAGE=ON` (Debug, library
+layout, so the library and the executables share one set of counters), runs
+the tests against the instrumented `Bin/libiwfm_c.so` and writes line and
+branch coverage per source file to `coverage-report/index.html`. Configure
+with `IWFM_RUNTIME_CHECKS=ON` as well to stop at the first out-of-bounds or
+shape-mismatch array access (`-fcheck=all`).
 
 A test that documents a known bug is marked `xfail(strict=True)` with the
 reason: the suite passes, and the test turns into a failure ("XPASS") when

@@ -109,6 +109,8 @@ A standalone DSS diagnostic test exists at `SourceCode/tests/test_dss_read.f90` 
 | `IWFM_BUILD_CALCTYPHYD` | OFF | Cluster type hydrograph tool |
 | `IWFM_BUILD_RESULTSEXTRACT` | OFF | Generalized hydrograph extractor (HEAD/SUBSIDENCE) |
 | `IWFM_BUILD_TESTS` | ON | Integration tests (requires sample model) |
+| `IWFM_COVERAGE` | OFF | gfortran only: instrument IWFM for gcov line/branch coverage (`tests/coverage/run_coverage.sh`) |
+| `IWFM_RUNTIME_CHECKS` | OFF | gfortran only: `-fcheck=all` (bounds, shapes, pointers) |
 | `IWFM_USE_SYSTEM_HDF5` | OFF | Use system HDF5 instead of building from source |
 | `IWFM_USE_SYSTEM_HECLIB` | OFF | Use system heclib |
 | `IWFM_HDF5_VERSION` | 1.14.3 | HDF5 version to download when building from source |
