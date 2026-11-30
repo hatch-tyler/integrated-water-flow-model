@@ -404,6 +404,20 @@ docker build -f Dockerfile.intel -t iwfm-builder .
 docker run --rm -v $(pwd)/Bin:/src/Bin iwfm-builder
 ```
 
+#### Release archive (portable Linux binaries)
+
+`docker/build-linux-release.sh` builds the Linux release archive in a
+`quay.io/pypa/manylinux_2_28_x86_64` container: glibc 2.28, so the binaries run
+on RHEL/Rocky 8 and later and Ubuntu 20.04 and later. It uses ifx 2026.1.1 (the
+compiler DWR used for 2026.0.1848, installed from conda-forge if the image lacks
+it) and Intel's OpenMP runtime from the PyPI wheels, not conda-forge's
+`libiomp5.so`, which is LLVM's runtime under Intel's name (see
+[OpenMP Runtime](#openmp-runtime)). The programs link the Intel runtimes
+statically; `libiwfm_c.so` links `libiomp5.so`, which ships next to it. The
+script's header lists the steps: source from `git archive <tag>`, runtime wheels
+from `pip download`, one `docker run`. `docker/build-linux-all.sh` builds on
+Ubuntu 22.04 (glibc 2.35) and is for development, not releases.
+
 ### macOS
 
 **Note:** macOS does not support fully static executables. Some dynamic linking is unavoidable.

@@ -106,3 +106,4 @@ Thumbs.db
 
 # Coverage report (tests/coverage/run_coverage.sh; its build goes to build-cov/)
 coverage-report/
+release-staging/
