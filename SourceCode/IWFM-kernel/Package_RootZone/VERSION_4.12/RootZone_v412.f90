@@ -2181,7 +2181,7 @@ CONTAINS
                                         f_iVR_Budget          ,&      !ETP
                                         f_iVR_Budget          ,&      !ETGW
                                         f_iVR_Budget          ]       !ETOth
-        pLocation%iColWidth       = [17,12,14,(13,indxCol=1,7)]
+        pLocation%iColWidth       = [17,12,14,(13,indxCol=1,8)]
         ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                    pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
             Text                = ArrangeText(TRIM(UnitT),17)
@@ -2603,7 +2603,7 @@ CONTAINS
                                         f_iVLE_Budget,&  !Ag ending moisture storage
                                         f_iVLE_Budget,&  !Ag ending pond storage
                                         f_iVR_Budget ]   !Ag discrepancy
-        pLocation%iColWidth       = [17,14,15,16,(17,indxCol=1,18)]
+        pLocation%iColWidth       = [17,14,15,16,(17,indxCol=1,20)]
         ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                    pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
             Text                = ArrangeText(TRIM(UnitT),17)

@@ -1144,7 +1144,7 @@ CONTAINS
                                           f_iVR                 ,&  !Deliveries for urban
                                           f_iVR                 ,&  !Urban inflow as surface runoff from upstream elements
                                           f_iVR                 ]  !Urban supply shortage
-      pLocation%iColWidth             = [17,12,14,(13,indxCol=1,7),12,14,(13,indxCol=1,3)]
+      pLocation%iColWidth             = [17,12,14,(13,indxCol=1,8),12,14,(13,indxCol=1,4)]
       ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                  pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
         Text                = ArrangeText(TRIM(UnitT),17)
@@ -1660,7 +1660,7 @@ CONTAINS
                                           f_iVR ,&  !NV&RV percolation
                                           f_iVLE,&  !NV&RV ending storage
                                           f_iVR ]  !NV&RV discrepancy
-      pLocation%iColWidth              = [17,14,15,16,(14,indxCol=1,14),14,15,16,(15,indxCol=1,13),14,15,16,(15,indxCol=1,10)]
+      pLocation%iColWidth              = [17,14,15,16,(14,indxCol=1,13),14,15,16,(15,indxCol=1,13),14,15,16,(15,indxCol=1,10)]
       ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                  pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
         Text                = ArrangeText(TRIM(UnitT),17)

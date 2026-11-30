@@ -536,7 +536,7 @@ CONTAINS
                                       f_iVR                 ,&      !ETP
                                       f_iVR                 ,&      !ETGW
                                       f_iVR                 ]      !ETOth
-      pLocation%iColWidth       = [17,12,14,(13,indxCol=1,8)]
+      pLocation%iColWidth       = [17,12,14,(13,indxCol=1,9)]
       ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                  pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
         Text                = ArrangeText(TRIM(UnitT),17)
