@@ -40,6 +40,30 @@ def library_path():
     return None
 
 
+def _library_env():
+    """Environment for a subprocess that loads the library through pywfm."""
+    env = dict(os.environ)
+    lib = library_path()
+    if lib is not None:
+        env["PYWFM_DLL"] = str(lib)
+    return env
+
+
+def executable(name):
+    """An IWFM program built with the library under test (Budget, ZBudget, Simulation,
+    PreProcessor): next to the library, or in IWFM_BIN."""
+    lib = library_path()
+    folders = [Path(os.environ["IWFM_BIN"])] if os.environ.get("IWFM_BIN") else []
+    if lib is not None:
+        folders.append(lib.parent)
+    for d in folders:
+        for cand in (f"{name}_x64.exe", f"{name}.exe", name, f"{name}_d"):
+            p = d / cand
+            if p.is_file():
+                return p
+    return None
+
+
 def sample_model_dir():
     """The IWFM 2026 SampleModel folder, or None.
 
@@ -150,9 +174,10 @@ class SampleModel:
 
     def __init__(self, source, dest):
         self.dir = Path(dest)
-        for sub in ("Preprocessor", "Simulation"):
-            shutil.copytree(Path(source) / sub, self.dir / sub,
-                            ignore=shutil.ignore_patterns("*.out", "*.log", "Results*"))
+        for sub in ("Preprocessor", "Simulation", "Budget", "ZBudget"):
+            if (Path(source) / sub).is_dir():
+                shutil.copytree(Path(source) / sub, self.dir / sub,
+                                ignore=shutil.ignore_patterns("*.out", "*.log", "*.bud", "Results*"))
         (self.dir / "Results").mkdir(exist_ok=True)
         self.sim = self.dir / "Simulation"
         self.main = self.sim / self.SIM_FILE
@@ -277,6 +302,83 @@ class SampleModel:
         return factor, rows
 
     # --- running -----------------------------------------------------
+    # --- preprocessor input -----------------------------------------
+    @property
+    def pp(self):
+        return self.dir / "Preprocessor"
+
+    def _table(self, name, n, fact_tag=None, ncols=None):
+        """The first n numeric data rows (at least ncols numbers) of a preprocessor file."""
+        path = self.pp / name
+        lines = _read(path)
+        fact = float(get_tagged_value(path, fact_tag)) if fact_tag else 1.0
+        rows = []
+        for i in _data_lines(lines):
+            if "/" in lines[i]:
+                continue
+            nums, _ = _numbers(lines[i])
+            if ncols is None or len(nums) >= ncols:
+                rows.append([float(v) for v in nums])
+            if len(rows) == n:
+                break
+        return np.array(rows), fact
+
+    def nodes(self):
+        """(ids, x, y) from NodeXY.dat, in model units."""
+        n = int(get_tagged_value(self.pp / "NodeXY.dat", "ND"))
+        rows, fact = self._table("NodeXY.dat", n, "FACT", 3)
+        return rows[:, 0].astype(int), rows[:, 1] * fact, rows[:, 2] * fact
+
+    def elements(self):
+        """(ids, vertex node ids (NE x 4, 0 for a triangle), subregion) from Element.dat."""
+        n = int(get_tagged_value(self.pp / "Element.dat", "NE"))
+        rows, _ = self._table("Element.dat", n, None, 6)
+        return rows[:, 0].astype(int), rows[:, 1:5].astype(int), rows[:, 5].astype(int)
+
+    def strata(self):
+        """(node ids, ground surface, layer tops, layer bottoms) from Strata.dat; tops and
+        bottoms are (layers x nodes) aquifer elevations below each layer's aquitard."""
+        path = self.pp / "Strata.dat"
+        nl = int(get_tagged_value(path, "NL"))
+        n = int(get_tagged_value(self.pp / "NodeXY.dat", "ND"))
+        rows, fact = self._table("Strata.dat", n, "FACT", 2 + 2 * nl)
+        rows = rows[:, :2 + 2 * nl]
+        gse = rows[:, 1] * fact
+        tops, bots, z = [], [], gse.copy()
+        for k in range(nl):
+            top = z - rows[:, 2 + 2 * k] * fact
+            bot = top - rows[:, 3 + 2 * k] * fact
+            tops.append(top)
+            bots.append(bot)
+            z = bot
+        return rows[:, 0].astype(int), gse, np.array(tops), np.array(bots)
+
+    def inquire(self, timeout=600):
+        """Load the model for inquiry through the library (own process) and return what
+        the API reports about it (see runner_inquiry.py)."""
+        out = self.dir / "inquiry.npz"
+        out.unlink(missing_ok=True)
+        spec = dict(model_dir=str(self.dir), pp_file=self.PP_FILE, sim_file=self.SIM_FILE, out=str(out))
+        spec_file = self.dir / "inquiry.json"
+        spec_file.write_text(json.dumps(spec), encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(HERE / "runner_inquiry.py"), str(spec_file)],
+                              cwd=self.dir, env=_library_env(), capture_output=True, text=True,
+                              timeout=timeout)
+        if proc.returncode != 0 or not out.exists():
+            tail = "\n".join((proc.stdout + proc.stderr).splitlines()[-30:])
+            raise RuntimeError(f"inquiry failed (exit {proc.returncode}) in {self.dir}:\n{tail}")
+        return dict(np.load(out, allow_pickle=False))
+
+    # --- post-processors ---------------------------------------------
+    def run_program(self, name, folder, input_file, timeout=600):
+        """Run an IWFM program (Budget, ZBudget, ...) on input_file in the model's
+        folder (e.g. 'Budget'); returns the completed process."""
+        exe = executable(name)
+        if exe is None:
+            raise FileNotFoundError(f"no {name} executable next to the library")
+        return subprocess.run([str(exe), input_file], cwd=self.dir / folder, capture_output=True,
+                              text=True, encoding="latin-1", timeout=timeout, stdin=subprocess.DEVNULL)
+
     def run(self, n_steps=None, supply_adjust=None, timeout=600):
         """Simulate n_steps time steps (default: to EDT); returns a Run."""
         out = self.dir / "run.npz"
@@ -287,12 +389,8 @@ class SampleModel:
                     n_steps=n_steps, supply_adjust=supply_adjust, out=str(out))
         spec_file = self.dir / "run.json"
         spec_file.write_text(json.dumps(spec), encoding="utf-8")
-        env = dict(os.environ)
-        lib = library_path()
-        if lib is not None:
-            env["PYWFM_DLL"] = str(lib)
         proc = subprocess.run([sys.executable, str(HERE / "runner.py"), str(spec_file)],
-                              cwd=self.dir, env=env, capture_output=True, text=True,
+                              cwd=self.dir, env=_library_env(), capture_output=True, text=True,
                               timeout=timeout)
         if proc.returncode != 0 or not out.exists():
             tail = "\n".join((proc.stdout + proc.stderr).splitlines()[-30:])

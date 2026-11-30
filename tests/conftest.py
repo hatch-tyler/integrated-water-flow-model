@@ -4,6 +4,7 @@ Each test runs the IWFM 2026 SampleModel (a private copy, edited for the
 scenario) through the fork's library in a separate process and checks what
 the model did. See tests/README.md.
 """
+import os
 import sys
 from pathlib import Path
 
@@ -12,6 +13,11 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import iwfm_harness as h  # noqa: E402
+
+# Tests that read results through the library (budgets) load pywfm in this process:
+# point it at the library under test
+if h.library_path() is not None:
+    os.environ.setdefault("PYWFM_DLL", str(h.library_path()))
 
 
 def pytest_configure(config):
