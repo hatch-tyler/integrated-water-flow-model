@@ -16,12 +16,17 @@
 .PARAMETER FortranCompiler
     The ifx to build with, e.g. a conda prefix containing ifx 2026.1.1.
 
+.PARAMETER OpenMPRuntime
+    Intel's OpenMP runtime of the same version (intel-openmp prefix or its
+    lib folder), passed to build-iwfm.ps1. Required with a conda-forge ifx,
+    which links LLVM libomp otherwise; see BUILD.md "OpenMP Runtime".
 .EXAMPLE
-    .\build-all-release.ps1 -FortranCompiler C:\Users\me\ifx-2026.1.1
+    .\build-all-release.ps1 -FortranCompiler C:\Users\me\ifx-2026.1.1 -OpenMPRuntime C:\Users\me\intel-openmp-2026.1.1
 #>
 param(
     [Parameter(Mandatory = $true)]
     [string]$FortranCompiler,
+    [string]$OpenMPRuntime = "",
     [string]$Version = "2026.0.1848"
 )
 $ErrorActionPreference = "Stop"
@@ -38,7 +43,7 @@ function Build-Config($BuildType) {
     Write-Host "`n=== Building $BuildType ===" -ForegroundColor Cyan
     & $BuildScript -Action Build -BuildType $BuildType `
         -BuildDir "build-release-$($BuildType.ToLower())" `
-        -FortranCompiler $FortranCompiler `
+        -FortranCompiler $FortranCompiler -OpenMPRuntime $OpenMPRuntime `
         -Parallel -Coarray -IWFM2OBS -CalcTypeHyd -ResultsExtract
     if ($LASTEXITCODE -ne 0) { throw "$BuildType build failed" }
 }
