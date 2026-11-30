@@ -301,7 +301,7 @@ CONTAINS
     
     !Local variables
     CHARACTER(LEN=ModNameLen+17)                :: ThisProcedure = ModName // 'RootZone_v411_New'
-    CHARACTER(LEN=1000)                         :: cALine,NonPondedCropFile,RiceRefugeFile,UrbanDataFile,NVRVFile,AgWaterDemandFile,GenericMoistureFile
+    CHARACTER(LEN=1000)                         :: cALine,NonPondedCropFile,RiceRefugeFile,UrbanDataFile,NVRVFile,AgWaterDemandFile,GenericMoistureFile,cLWUZBudFile,cRZZBudFile
     CHARACTER                                   :: cVersionFull*250
     REAL(8)                                     :: FACTK,FACTCN,RegionArea(AppGrid%NSubregions+1),DummyFactor(1),FACTEXDTH,rDummy(14)
     INTEGER                                     :: NElements,NRegion,ErrorCode,indxElem,iColGenericMoisture(AppGrid%NElements),iFlagETFromGW,          &
@@ -556,34 +556,14 @@ CONTAINS
         RootZone%Flags%RootZoneBudRawFile_Defined = .TRUE.
     END IF
        
-    !Are there any flows between elements?
-    IF (SIZE(RootZone%ElemFlowToSubregions) .EQ. 0) THEN
-        lElemFlowToSubregions = .FALSE.
-    ELSE
-        lElemFlowToSubregions = .TRUE.
-    END IF
-    
-    !Land and water use zone budget HDF5 output file
-    CALL RootZoneParamFile%ReadData(cALine,iStat)  ;  IF (iStat .EQ. -1) RETURN 
-    cALine = StripTextUntilCharacter(cALine,f_cInlineCommentChar) 
-    CALL CleanSpecialCharacters(cALine)
-    IF (cALine .NE. '') THEN
-        CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(cALine)),cWorkingDirectory,cAbsPathFileName)
-        CALL LWUseZoneBudRawFile_New(IsForInquiry,cAbsPathFileName,TimeStep,NTIME,TRIM(cVersionFull),lElemFlowToSubregions,RootZone%Flags,AppGrid,RootZone%LWUZoneBudRawFile,iStat,RootZone%Logger)
-        IF (iStat .EQ. -1) RETURN
-        RootZone%Flags%LWUseZoneBudRawFile_Defined = .TRUE.      
-    END IF
-
-    !Root zone zone budget HDF5 output file
-    CALL RootZoneParamFile%ReadData(cALine,iStat)  ;  IF (iStat .EQ. -1) RETURN  
-    cALine = StripTextUntilCharacter(cALine,f_cInlineCommentChar) 
-    CALL CleanSpecialCharacters(cALine)
-    IF (cALine .NE. '') THEN
-        CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(cALine)),cWorkingDirectory,cAbsPathFileName)
-        CALL RootZoneZoneBudRawFile_New(IsForInquiry,cAbsPathFileName,TimeStep,NTIME,TRIM(cVersionFull),lElemFlowToSubregions,RootZone%Flags,AppGrid,RootZone%RootZoneZoneBudRawFile,iStat,RootZone%Logger)
-        IF (iStat .EQ. -1) RETURN
-        RootZone%Flags%RootZoneZoneBudRawFile_Defined = .TRUE.
-    END IF
+    !Land and water use, and root zone, zone budget HDF5 output files: created once the element surface flow
+    !destinations are read below (their columns depend on whether any element sends flow to a subregion)
+    CALL RootZoneParamFile%ReadData(cLWUZBudFile,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    cLWUZBudFile = StripTextUntilCharacter(cLWUZBudFile,f_cInlineCommentChar)
+    CALL CleanSpecialCharacters(cLWUZBudFile)
+    CALL RootZoneParamFile%ReadData(cRZZBudFile,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    cRZZBudFile = StripTextUntilCharacter(cRZZBudFile,f_cInlineCommentChar)
+    CALL CleanSpecialCharacters(cRZZBudFile)
        
     IF (f_lLogPerfMarkers) THEN
         CALL DATE_AND_TIME(VALUES=iPerfEnd)
@@ -814,6 +794,25 @@ CONTAINS
         IF (iStat .EQ. -1) RETURN
 
     END ASSOCIATE
+    
+    !Are there any flows from elements to subregions?
+    lElemFlowToSubregions = SIZE(RootZone%ElemFlowToSubregions) .GT. 0
+    
+    !Land and water use zone budget HDF5 output file
+    IF (cLWUZBudFile .NE. '') THEN
+        CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(cLWUZBudFile)),cWorkingDirectory,cAbsPathFileName)
+        CALL LWUseZoneBudRawFile_New(IsForInquiry,cAbsPathFileName,TimeStep,NTIME,TRIM(cVersionFull),lElemFlowToSubregions,RootZone%Flags,AppGrid,RootZone%LWUZoneBudRawFile,iStat,RootZone%Logger)
+        IF (iStat .EQ. -1) RETURN
+        RootZone%Flags%LWUseZoneBudRawFile_Defined = .TRUE.      
+    END IF
+
+    !Root zone zone budget HDF5 output file
+    IF (cRZZBudFile .NE. '') THEN
+        CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(cRZZBudFile)),cWorkingDirectory,cAbsPathFileName)
+        CALL RootZoneZoneBudRawFile_New(IsForInquiry,cAbsPathFileName,TimeStep,NTIME,TRIM(cVersionFull),lElemFlowToSubregions,RootZone%Flags,AppGrid,RootZone%RootZoneZoneBudRawFile,iStat,RootZone%Logger)
+        IF (iStat .EQ. -1) RETURN
+        RootZone%Flags%RootZoneZoneBudRawFile_Defined = .TRUE.
+    END IF
     
     !Flag to see if ag water demand will be read or not, check for inconsistencies as well
     IF (RootZone%NonPondedAgRootZone%NCrops.GT.0  .OR.  RiceRefugeFile.NE.'') THEN
