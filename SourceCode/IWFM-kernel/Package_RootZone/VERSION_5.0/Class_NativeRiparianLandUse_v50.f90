@@ -524,7 +524,7 @@ CONTAINS
     CALL NVRVLand%Logger%EchoProgress('Reading time series data for native and riparian vegitation lands')
     
     !Land use areas
-    CALL NVRVLand%LandUseDataFile%ReadTSData('Native and riparian veg. areas',TimeStep,rRegionAreas,iSubregionIDs,iStat)
+    CALL NVRVLand%LandUseDataFile%ReadTSData('Native and riparian veg. areas',TimeStep,AppGrid%AppElement%Area,AppGrid%AppElement%ID,iStat)
     IF (iStat .EQ. -1) RETURN
     IF (NVRVLand%LandUseDataFile%lUpdated) THEN
         ASSOCIATE (pNVArea      => NVRVLand%NativeVeg%Area          , &
@@ -934,15 +934,15 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- REWIND TIMESERIES INPUT FILES TO A SPECIFIED TIME STAMP
   ! -------------------------------------------------------------
-  SUBROUTINE RewindTSInputFilesToTimeStamp(NVRVLand,iSubregionIDs,rRegionAreas,TimeStep,iStat)
+  SUBROUTINE RewindTSInputFilesToTimeStamp(NVRVLand,iElemIDs,rElemAreas,TimeStep,iStat)
     CLASS(NativeRiparianDatabase_v50_Type) :: NVRVLand
-    INTEGER,INTENT(IN)                     :: iSubregionIDs(:)
-    REAL(8),INTENT(IN)                     :: rRegionAreas(:)
+    INTEGER,INTENT(IN)                     :: iElemIDs(:)
+    REAL(8),INTENT(IN)                     :: rElemAreas(:)
     TYPE(TimeStepType),INTENT(IN)          :: TimeStep 
     INTEGER,INTENT(OUT)                    :: iStat
     
     CALL NVRVLand%LandUseDataFile%File%RewindFile_To_BeginningOfTSData(iStat)  ;  IF (iStat .NE. 0) RETURN
-    CALL NVRVLand%LandUseDataFile%ReadTSData('Native and riparian veg. areas',TimeStep,rRegionAreas,iSubregionIDs,iStat)
+    CALL NVRVLand%LandUseDataFile%ReadTSData('Native and riparian veg. areas',TimeStep,rElemAreas,iElemIDs,iStat)
     
   END SUBROUTINE RewindTSInputFilesToTimeStamp
   

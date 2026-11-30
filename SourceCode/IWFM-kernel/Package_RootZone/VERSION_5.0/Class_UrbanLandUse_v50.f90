@@ -718,7 +718,7 @@ CONTAINS
     CALL UrbanLand%Logger%EchoProgress('Reading time series data for urban lands')
     
     !Land use areas
-    CALL UrbanLand%LandUseDataFile%ReadTSData('Urban areas',TimeStep,rRegionAreas,iSubregionIDs,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    CALL UrbanLand%LandUseDataFile%ReadTSData('Urban areas',TimeStep,AppGrid%AppElement%Area,AppGrid%AppElement%ID,iStat)  ;  IF (iStat .EQ. -1) RETURN
     IF (UrbanLand%LandUseDataFile%lUpdated) THEN
         ASSOCIATE (pArea     => UrbanLand%UrbData%Area  , &
                    pElemArea => UrbanLand%ElementalArea )
@@ -1084,10 +1084,10 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- REWIND TIMESERIES INPUT FILES TO A SPECIFED TIME STAMP
   ! -------------------------------------------------------------
-  SUBROUTINE RewindTSInputFilesToTimeStamp(UrbanLand,iSubregionIDs,rRegionAreas,TimeStep,iStat)
+  SUBROUTINE RewindTSInputFilesToTimeStamp(UrbanLand,iElemIDs,rElemAreas,TimeStep,iStat)
     CLASS(UrbanDatabase_v50_Type) :: UrbanLand
-    INTEGER,INTENT(IN)            :: iSubregionIDs(:)
-    REAL(8),INTENT(IN)            :: rRegionAreas(:)
+    INTEGER,INTENT(IN)            :: iElemIDs(:)
+    REAL(8),INTENT(IN)            :: rElemAreas(:)
     TYPE(TimeStepType),INTENT(IN) :: TimeStep 
     INTEGER,INTENT(OUT)           :: iStat
     
@@ -1095,7 +1095,7 @@ CONTAINS
     INTEGER :: iFileReadCode
     
     CALL UrbanLand%LandUseDataFile%File%RewindFile_To_BeginningOfTSData(iStat)                          ;  IF (iStat .NE. 0) RETURN
-    CALL UrbanLand%LandUseDataFile%ReadTSData('Urban areas',TimeStep,rRegionAreas,iSubregionIDs,iStat)  ;  IF (iStat .NE. 0) RETURN
+    CALL UrbanLand%LandUseDataFile%ReadTSData('Urban areas',TimeStep,rElemAreas,iElemIDs,iStat)  ;  IF (iStat .NE. 0) RETURN
 
     CALL UrbanLand%WaterDemandFile%File%RewindFile_To_BeginningOfTSData(iStat)                                ;  IF (iStat .NE. 0) RETURN
     CALL UrbanLand%WaterDemandFile%ReadTSData(TimeStep,'water demand data',iFileReadCode,iStat)  ;  IF (iStat .NE. 0) RETURN

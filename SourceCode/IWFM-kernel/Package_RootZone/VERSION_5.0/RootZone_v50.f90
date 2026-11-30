@@ -5498,7 +5498,7 @@ CONTAINS
     CALL Precip%ReadTSData(TimeStep,.TRUE.,iStat)            ;  IF (iStat .NE. 0) RETURN
     CALL ET%File%RewindFile_To_BeginningOfTSData(iStat)      ;  IF (iStat .NE. 0) RETURN
     CALL ET%ReadTSData(TimeStep,.TRUE.,iStat)                ;  IF (iStat .NE. 0) RETURN
-    CALL RewindTSInputFilesToTimeStamp(RootZone,AppGrid%AppSubregion%ID,AppGrid%AppSubregion%Area,TimeStep,iStat)             
+    CALL RewindTSInputFilesToTimeStamp(RootZone,AppGrid,TimeStep,iStat)             
 
   END SUBROUTINE RootZone_v50_ComputeFutureWaterDemand
   
@@ -7286,10 +7286,9 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- REWIND TIMESERIES INPUT FILES TO  A TIMESTAMP
   ! -------------------------------------------------------------
-  SUBROUTINE RewindTSInputFilesToTimeStamp(RootZone,iSubregionIDs,rRegionAreas,TimeStep,iStat)
+  SUBROUTINE RewindTSInputFilesToTimeStamp(RootZone,AppGrid,TimeStep,iStat)
     TYPE(RootZone_v50_Type)       :: RootZone
-    INTEGER,INTENT(IN)            :: iSubregionIDs(:)
-    REAL(8),INTENT(IN)            :: rRegionAreas(:) 
+    TYPE(AppGridType),INTENT(IN)  :: AppGrid
     TYPE(TimeStepType),INTENT(IN) :: TimeStep
     INTEGER,INTENT(OUT)           :: iStat
     
@@ -7316,19 +7315,19 @@ CONTAINS
 
     !Rewind for ag lands
     IF (RootZone%Flags%lAg_Defined) THEN
-        CALL RootZone%AgRootZone%RewindTSInputFilesToTimeStamp(iSubregionIDs,rRegionAreas,TimeStep,iStat)
+        CALL RootZone%AgRootZone%RewindTSInputFilesToTimeStamp(AppGrid%AppSubregion%ID,AppGrid%AppSubregion%Area,AppGrid%AppElement%ID,AppGrid%AppElement%Area,TimeStep,iStat)
         IF (iStat .NE. 0) RETURN
     END IF
     
     !Rewind for urban
     IF (RootZone%Flags%lUrban_Defined) THEN
-        CALL RootZone%UrbanRootZone%RewindTSInputFilesToTimeStamp(iSubregionIDs,rRegionAreas,TimeStep,iStat)
+        CALL RootZone%UrbanRootZone%RewindTSInputFilesToTimeStamp(AppGrid%AppElement%ID,AppGrid%AppElement%Area,TimeStep,iStat)
         IF (iStat .NE. 0) RETURN
     END IF
     
     !Rewind for NVRV
     IF (RootZone%Flags%lNVRV_Defined) THEN
-        CALL RootZone%NVRVRootZone%RewindTSInputFilesToTimeStamp(iSubregionIDs,rRegionAreas,TimeStep,iStat)
+        CALL RootZone%NVRVRootZone%RewindTSInputFilesToTimeStamp(AppGrid%AppElement%ID,AppGrid%AppElement%Area,TimeStep,iStat)
         IF (iStat .NE. 0) RETURN
     END IF   
     

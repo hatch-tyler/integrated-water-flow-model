@@ -843,7 +843,7 @@ CONTAINS
     CALL AgLand%Logger%EchoProgress('Reading time series data for agricultural lands')
     
     !Elemental ag areas
-    CALL AgLand%ElemAgAreaDataFile%ReadTSData('Elemental agricultural areas',TimeStep,rRegionAreas,iSubregionIDs,iStat)
+    CALL AgLand%ElemAgAreaDataFile%ReadTSData('Elemental agricultural areas',TimeStep,AppGrid%AppElement%Area,AppGrid%AppElement%ID,iStat)
     IF (iStat .EQ. -1) RETURN
     IF (AgLand%ElemAgAreaDataFile%lUpdated) THEN
         ASSOCIATE (pArea     => AgLand%AgData%Area   , &
@@ -1627,10 +1627,10 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- REWIND TIMESERIES INPUT FILES TO A SPECIFIED TIME STAMP
   ! -------------------------------------------------------------
-  SUBROUTINE RewindTSInputFilesToTimeStamp(AgLand,iSubregionIDs,rRegionAreas,TimeStep,iStat)
+  SUBROUTINE RewindTSInputFilesToTimeStamp(AgLand,iSubregionIDs,rRegionAreas,iElemIDs,rElemAreas,TimeStep,iStat)
     CLASS(AgDatabase_v50_Type)    :: AgLand
-    INTEGER,INTENT(IN)            :: iSubregionIDs(:)
-    REAL(8),INTENT(IN)            :: rRegionAreas(:)
+    INTEGER,INTENT(IN)            :: iSubregionIDs(:),iElemIDs(:)
+    REAL(8),INTENT(IN)            :: rRegionAreas(:),rElemAreas(:)
     TYPE(TimeStepType),INTENT(IN) :: TimeStep 
     INTEGER,INTENT(OUT)           :: iStat
     
@@ -1639,7 +1639,7 @@ CONTAINS
     
     !Rewind files to beginning and read data until specified time stamp
     CALL AgLand%ElemAgAreaDataFile%File%RewindFile_To_BeginningOfTSData(iStat)                                            ;  IF (iStat .NE. 0) RETURN
-    CALL AgLand%ElemAgAreaDataFile%ReadTSData('Elemental agricultural areas',TimeStep,rRegionAreas,iSubregionIDs,iStat)   ;  IF (iStat .NE. 0) RETURN
+    CALL AgLand%ElemAgAreaDataFile%ReadTSData('Elemental agricultural areas',TimeStep,rElemAreas,iElemIDs,iStat)   ;  IF (iStat .NE. 0) RETURN
 
     CALL AgLand%IrigPeriodFile%File%RewindFile_To_BeginningOfTSData(iStat)                                      ;  IF (iStat .NE. 0) RETURN
     CALL AgLand%IrigPeriodFile%ReadTSData(TimeStep,'Crop irrigation period data',iFileReadCode,iStat)  ;  IF (iStat .NE. 0) RETURN
