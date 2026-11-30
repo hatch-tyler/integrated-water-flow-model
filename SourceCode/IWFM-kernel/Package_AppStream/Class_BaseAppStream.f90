@@ -57,6 +57,8 @@ MODULE Class_BaseAppStream
                                           Supply_GetSupply                       , &
                                           Supply_SetSupplySpecs                  , & 
                                           Supply_ResetIrigFracs                  , &
+                                          Supply_GetSupply_Values                , &
+                                          Supply_CheckConnection_Values          , &
                                           Supply_CheckSupplyDestinationConnection
   USE Package_Matrix              , ONLY: MatrixType                             , &
                                           ConnectivityListType
@@ -259,7 +261,7 @@ MODULE Class_BaseAppStream
   ! --- BUDGET RELATED DATA
   ! -------------------------------------------------------------
   INTEGER,PARAMETER           :: f_iNStrmBudColumns = 18
-  CHARACTER(LEN=30),PARAMETER :: f_cBudgetColumnTitles(f_iNStrmBudColumns) = ['Upstream Inflow (+)'             , &
+  CHARACTER(LEN=30),PARAMETER :: f_cBudgetColumnTitles(f_iNStrmBudColumns) = [CHARACTER(LEN=30) :: 'Upstream Inflow (+)'             , &
                                                                               'Downstream Outflow (-)'          , &
                                                                               'Tributary Inflow (+)'            , &
                                                                               'Tile Drain (+)'                  , &
@@ -1856,7 +1858,13 @@ CONTAINS
     TYPE(SupplyDestinationConnectorType),INTENT(IN) :: SupplyDestConnector
     REAL(8),INTENT(OUT)                             :: Supply_Ag(:),Supply_Urb(:)
     
-    CALL Supply_GetSupply(AppStream%AppDiverBypass%Diver%Deli,SupplyDestConnector,Supply_Ag,Supply_Urb)
+    !The deliveries' values, not the deliveries: gfortran mishandles the component section Diver%Deli passed as a polymorphic array
+    IF (AppStream%AppDiverBypass%NDiver .GT. 0) THEN
+        CALL Supply_GetSupply_Values(AppStream%AppDiverBypass%Diver%Deli%SupplyActual,AppStream%AppDiverBypass%Diver%Deli%IrigFrac,SupplyDestConnector,Supply_Ag,Supply_Urb)
+    ELSE
+        Supply_Ag  = 0.0
+        Supply_Urb = 0.0
+    END IF
     
   END SUBROUTINE GetSupply
   
@@ -1985,10 +1993,20 @@ CONTAINS
     REAL(8),INTENT(IN)                       :: DeliRequired(:),IrigFracs(:)
     TYPE(SupplyToDestinationType),INTENT(IN) :: DeliToDest(:)
     
+    !Local variables
+    INTEGER :: indx
+    
     !Required diversions first: they are recomputed only where the required delivery changes
     CALL AppStream%AppDiverBypass%SetDiverRequired(DeliRequired)
 
-    CALL Supply_SetSupplySpecs(AppStream%AppDiverBypass%Diver%Deli,DeliDestConnector,DeliRequired,IrigFracs,DeliToDest)
+    !What Supply_SetSupplySpecs does, diversion by diversion (gfortran mishandles the component section as a polymorphic array)
+    DO indx=1,AppStream%AppDiverBypass%NDiver
+        AppStream%AppDiverBypass%Diver(indx)%Deli%SupplyRequired           = DeliRequired(indx)
+        AppStream%AppDiverBypass%Diver(indx)%Deli%SupplyActual             = DeliRequired(indx)
+        AppStream%AppDiverBypass%Diver(indx)%Deli%IrigFrac                 = IrigFracs(indx)
+        DeliDestConnector%SupplyToDestination(indx)%SupplyToDestFracs_Ag  = DeliToDest(indx)%SupplyToDestFracs_Ag
+        DeliDestConnector%SupplyToDestination(indx)%SupplyToDestFracs_Urb = DeliToDest(indx)%SupplyToDestFracs_Urb
+    END DO
 
   END SUBROUTINE SetSupplySpecs
   
@@ -2543,7 +2561,11 @@ CONTAINS
   SUBROUTINE ResetIrigFracs(AppStream)
     CLASS(BaseAppStreamType) :: AppStream
     
-    CALL Supply_ResetIrigFracs(AppStream%AppDiverBypass%Diver%Deli%SupplyType)
+    !What Supply_ResetIrigFracs does, diversion by diversion (gfortran mishandles the component section as a polymorphic array)
+    INTEGER :: indx
+    DO indx=1,AppStream%AppDiverBypass%NDiver
+        AppStream%AppDiverBypass%Diver(indx)%Deli%IrigFrac = AppStream%AppDiverBypass%Diver(indx)%Deli%IrigFracRead
+    END DO
 
   END SUBROUTINE ResetIrigFracs
   
@@ -2558,7 +2580,8 @@ CONTAINS
     
   
     IF (AppStream%AppDiverBypass%NDiver .GT. 0) THEN
-        CALL Supply_CheckSupplyDestinationConnection(AppStream%AppDiverBypass%Diver%Deli,DeliDestConnector,"diversion",iStat)
+        !The deliveries' values (see GetSupply)
+        CALL Supply_CheckConnection_Values(AppStream%AppDiverBypass%Diver%Deli%SupplyActual,AppStream%AppDiverBypass%Diver%Deli%IrigFrac,DeliDestConnector,"diversion",iStat)
     ELSE
         iStat = 0
     END IF
@@ -2630,7 +2653,7 @@ CONTAINS
     TYPE(TimeStepType)          :: TimeStepLocal
     CHARACTER                   :: UnitT*10,TextTime*17
     LOGICAL                     :: lNodeBudOutput
-    CHARACTER(LEN=21),PARAMETER :: FParts(f_iNStrmBudColumns) = ['UPSTRM_INFLOW'         , &
+    CHARACTER(LEN=21),PARAMETER :: FParts(f_iNStrmBudColumns) = [CHARACTER(LEN=21) :: 'UPSTRM_INFLOW'         , &
                                                                  'DOWNSTRM_OUTFLOW'      , & 
                                                                  'TRIB_INFLOW'           , & 
                                                                  'TILE_DRN'              , &
@@ -2713,7 +2736,8 @@ CONTAINS
     END IF
     
     !Locations
-    ALLOCATE (Header%Locations(1)                                                             , &
+    ALLOCATE (Header%Locations(1))
+    ALLOCATE (                                                                                  &
               Header%Locations(1)%cFullColumnHeaders(f_iNStrmBudColumns+1)                    , &
               Header%Locations(1)%iDataColumnTypes(f_iNStrmBudColumns)                        , &
               Header%Locations(1)%iColWidth(f_iNStrmBudColumns+1)                             , &
@@ -2745,9 +2769,9 @@ CONTAINS
       ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                  pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
         TextTime            = ArrangeText(TRIM(UnitT),17)
-        pColumnHeaders(:,1) = ['                 ','     Upstream','   Downstream','    Tributary','        Tile ','      GW     ','             ','     Return  ','  Diversion  ','      Pond   ','Gain from GW ',' Gain from GW','    Gain from','   Riparian ','   Surface  ','             ','      By-pass','             ','    Diversion']
-        pColumnHeaders(:,2) = ['      Time       ','      Inflow ','    Outflow  ','     Inflow  ','        Drain','  Return Flow','       Runoff','      Flow   ','    Spills   ','      Drain  ','inside Model ','outside Model','      Lake   ','      ET    ',' Evaporation','    Diversion','        Flow ','  Discrepancy','    Shortage ']
-        pColumnHeaders(:,3) = [           TextTime,'       (+)   ','      (-)    ','      (+)    ','         (+) ','      (+)    ','        (+)  ','      (+)    ','     (+)     ','       (+)   ','     (+)     ','      (+)    ','       (+)   ','      (-)   ','     (-)    ','       (-)   ','        (-)  ','      (=)    ','             ']
+        pColumnHeaders(:,1) = [CHARACTER(LEN=LEN(pColumnHeaders(:,1))) :: '                 ','     Upstream','   Downstream','    Tributary','        Tile ','      GW     ','             ','     Return  ','  Diversion  ','      Pond   ','Gain from GW ',' Gain from GW','    Gain from','   Riparian ','   Surface  ','             ','      By-pass','             ','    Diversion']
+        pColumnHeaders(:,2) = [CHARACTER(LEN=LEN(pColumnHeaders(:,2))) :: '      Time       ','      Inflow ','    Outflow  ','     Inflow  ','        Drain','  Return Flow','       Runoff','      Flow   ','    Spills   ','      Drain  ','inside Model ','outside Model','      Lake   ','      ET    ',' Evaporation','    Diversion','        Flow ','  Discrepancy','    Shortage ']
+        pColumnHeaders(:,3) = [CHARACTER(LEN=LEN(pColumnHeaders(:,3))) ::            TextTime,'       (+)   ','      (-)    ','      (+)    ','         (+) ','      (+)    ','        (+)  ','      (+)    ','     (+)     ','       (+)   ','     (+)     ','      (+)    ','       (+)   ','      (-)   ','     (-)    ','       (-)   ','        (-)  ','      (=)    ','             ']
         pColumnHeaders(:,4) = ''
         pFormatSpecs(1)     = '(A17,*(A13))'
         pFormatSpecs(2)     = '(A17,*(A13))'

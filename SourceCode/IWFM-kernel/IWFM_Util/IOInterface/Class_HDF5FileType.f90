@@ -1458,7 +1458,7 @@ CONTAINS
            
     !Allocate temporary work array
     ALLOCATE (TempDatasets(nDatasets+iSize),cTempDatasetNames(nDatasets+iSize))
-    TempDatasets(1:nDatasets) = ThisFile%Datasets
+    IF (nDatasets .GT. 0) TempDatasets(1:nDatasets) = ThisFile%Datasets
     IF (nDatasets .GT. 0) THEN
         CALL ThisFile%Read1DArrayDataSet(f_cHeaderDir_AttrFolder//'/cLocationNames',cTempDatasetNames(1:nDatasets),iStat=iStat)  
         IF (iStat .EQ. -1) RETURN

@@ -100,7 +100,7 @@ MODULE Class_AppStream_v42_WSA
   ! --- BUDGET RELATED DATA
   ! -------------------------------------------------------------
   INTEGER,PARAMETER           :: f_iNStrmBudColumns = 19
-  CHARACTER(LEN=30),PARAMETER :: cBudgetColumnTitles(f_iNStrmBudColumns) = ['Upstream Inflow (+)'             , &
+  CHARACTER(LEN=30),PARAMETER :: cBudgetColumnTitles(f_iNStrmBudColumns) = [CHARACTER(LEN=30) :: 'Upstream Inflow (+)'             , &
                                                                             'Downstream Outflow (-)'          , &
                                                                             'Tributary Inflow (+)'            , &
                                                                             'Tile Drain (+)'                  , &
@@ -1436,7 +1436,7 @@ CONTAINS
     TYPE(TimeStepType)          :: TimeStepLocal
     CHARACTER                   :: UnitT*10,TextTime*17
     LOGICAL                     :: lNodeBudOutput
-    CHARACTER(LEN=21),PARAMETER :: FParts(f_iNStrmBudColumns) = ['UPSTRM_INFLOW'         , &
+    CHARACTER(LEN=21),PARAMETER :: FParts(f_iNStrmBudColumns) = [CHARACTER(LEN=21) :: 'UPSTRM_INFLOW'         , &
                                                                  'DOWNSTRM_OUTFLOW'      , & 
                                                                  'TRIB_INFLOW'           , & 
                                                                  'TILE_DRN'              , & 
@@ -1520,7 +1520,8 @@ CONTAINS
     END IF
     
     !Locations
-    ALLOCATE (Header%Locations(1)                                                          , &
+    ALLOCATE (Header%Locations(1))
+    ALLOCATE (                                                                               &
               Header%Locations(1)%cFullColumnHeaders(f_iNStrmBudColumns+1)                 , &
               Header%Locations(1)%iDataColumnTypes(f_iNStrmBudColumns)                     , &
               Header%Locations(1)%iColWidth(f_iNStrmBudColumns+1)                          , &
@@ -1553,9 +1554,9 @@ CONTAINS
       ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                  pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
         TextTime            = ArrangeText(TRIM(UnitT),17)
-        pColumnHeaders(:,1) = ['                 ','     Upstream','   Downstream','    Tributary','        Tile ','      GW     ','             ','     Return  ','  Diversion  ','      Pond   ','Gain from GW ',' Gain from GW','    Gain from','   Riparian ','   Surface  ','             ','     By-pass ',' Water Supply','             ','    Diversion']
-        pColumnHeaders(:,2) = ['      Time       ','      Inflow ','    Outflow  ','     Inflow  ','        Drain','  Return Flow','       Runoff','      Flow   ','    Spills   ','      Drain  ','inside Model ','outside Model','      Lake   ','      ET    ',' Evaporation','    Diversion','       Flow  ','  Adjustment ','  Discrepancy','    Shortage ']
-        pColumnHeaders(:,3) = [           TextTime,'       (+)   ','      (-)    ','      (+)    ','         (+) ','      (+)    ','        (+)  ','      (+)    ','     (+)     ','       (+)   ','     (+)     ','      (+)    ','       (+)   ','      (-)   ','     (-)    ','       (-)   ','       (-)   ','      (+)    ','      (=)    ','             ']
+        pColumnHeaders(:,1) = [CHARACTER(LEN=LEN(pColumnHeaders(:,1))) :: '                 ','     Upstream','   Downstream','    Tributary','        Tile ','      GW     ','             ','     Return  ','  Diversion  ','      Pond   ','Gain from GW ',' Gain from GW','    Gain from','   Riparian ','   Surface  ','             ','     By-pass ',' Water Supply','             ','    Diversion']
+        pColumnHeaders(:,2) = [CHARACTER(LEN=LEN(pColumnHeaders(:,2))) :: '      Time       ','      Inflow ','    Outflow  ','     Inflow  ','        Drain','  Return Flow','       Runoff','      Flow   ','    Spills   ','      Drain  ','inside Model ','outside Model','      Lake   ','      ET    ',' Evaporation','    Diversion','       Flow  ','  Adjustment ','  Discrepancy','    Shortage ']
+        pColumnHeaders(:,3) = [CHARACTER(LEN=LEN(pColumnHeaders(:,3))) ::            TextTime,'       (+)   ','      (-)    ','      (+)    ','         (+) ','      (+)    ','        (+)  ','      (+)    ','     (+)     ','       (+)   ','     (+)     ','      (+)    ','       (+)   ','      (-)   ','     (-)    ','       (-)   ','       (-)   ','      (+)    ','      (=)    ','             ']
         pColumnHeaders(:,4) = ''
         pFormatSpecs(1)     = '(A17,*(A13))'
         pFormatSpecs(2)     = '(A17,*(A13))'

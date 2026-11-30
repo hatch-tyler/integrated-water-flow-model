@@ -246,6 +246,7 @@ CONTAINS
         CALL EstablishAbsolutePathFileName(TRIM(ALine),cWorkingDirectory,cAbsPathFileName)
         CALL Well_New(Logger,cAbsPathFileName,AppGrid,Stratigraphy,AppPumping%Wells,iStat)
         IF (iStat .EQ. -1) RETURN
+        IF (.NOT. ALLOCATED(AppPumping%Wells)) ALLOCATE (AppPumping%Wells(0))   !Well_New leaves it unallocated when there are no wells
         AppPumping%NWells = SIZE(AppPumping%Wells)
     END IF
     
@@ -257,8 +258,13 @@ CONTAINS
         CALL EstablishAbsolutePathFileName(TRIM(ALine),cWorkingDirectory,cAbsPathFileName)
         CALL ElemPump_New(Logger,cAbsPathFileName,AppGrid,Stratigraphy,AppPumping%ElemPumps,iStat)
         IF (iStat .EQ. -1) RETURN
+        IF (.NOT. ALLOCATED(AppPumping%ElemPumps)) ALLOCATE (AppPumping%ElemPumps(0))
         AppPumping%NElemPumps = SIZE(AppPumping%ElemPumps)
     END IF
+    
+    !Empty lists rather than unallocated ones where no wells or element pumps are defined (their components are passed on below)
+    IF (.NOT. ALLOCATED(AppPumping%Wells))     ALLOCATE (AppPumping%Wells(0))
+    IF (.NOT. ALLOCATED(AppPumping%ElemPumps)) ALLOCATE (AppPumping%ElemPumps(0))
     
     !If no wells or element pumping is defined return
     IF (AppPumping%NElemPumps.EQ.0  .AND.  AppPumping%NWells.EQ.0) THEN
@@ -329,12 +335,16 @@ CONTAINS
     IF (AppPumping%NWells .GT. 0)     CALL PumpsAtElem_New(NElements,AppPumping%Wells%Element,AppPumping%WellsAtElems)
     IF (AppPumping%NElemPumps .GT. 0) CALL PumpsAtElem_New(NElements,AppPumping%ElemPumps%Element,AppPumping%ElemPumpsAtElems)
     
-    !Check if there are enough columns in the pumping data file
+    !Check if there are enough columns in the pumping data file (the lists are not allocated when there are no wells or element pumps)
     IF (.NOT. lIsForInquiry) THEN
-        CALL AppPumping%TSPumpFile%CheckColNum('time series pumping data file',AppPumping%Wells%iColPump,lCheckMinColNum=.FALSE.,iStat=iStat)         ;  IF (iStat .EQ. -1) RETURN
-        CALL AppPumping%TSPumpFile%CheckColNum('time series pumping data file',AppPumping%Wells%iColPumpMax,lCheckMinColNum=.FALSE.,iStat=iStat)      ;  IF (iStat .EQ. -1) RETURN
-        CALL AppPumping%TSPumpFile%CheckColNum('time series pumping data file',AppPumping%ElemPumps%iColPump,lCheckMinColNum=.FALSE.,iStat=iStat)     ;  IF (iStat .EQ. -1) RETURN
-        CALL AppPumping%TSPumpFile%CheckColNum('time series pumping data file',AppPumping%ElemPumps%iColPumpMax,lCheckMinColNum=.FALSE.,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
+        IF (AppPumping%NWells .GT. 0) THEN
+            CALL AppPumping%TSPumpFile%CheckColNum('time series pumping data file',AppPumping%Wells%iColPump,lCheckMinColNum=.FALSE.,iStat=iStat)         ;  IF (iStat .EQ. -1) RETURN
+            CALL AppPumping%TSPumpFile%CheckColNum('time series pumping data file',AppPumping%Wells%iColPumpMax,lCheckMinColNum=.FALSE.,iStat=iStat)      ;  IF (iStat .EQ. -1) RETURN
+        END IF
+        IF (AppPumping%NElemPumps .GT. 0) THEN
+            CALL AppPumping%TSPumpFile%CheckColNum('time series pumping data file',AppPumping%ElemPumps%iColPump,lCheckMinColNum=.FALSE.,iStat=iStat)     ;  IF (iStat .EQ. -1) RETURN
+            CALL AppPumping%TSPumpFile%CheckColNum('time series pumping data file',AppPumping%ElemPumps%iColPumpMax,lCheckMinColNum=.FALSE.,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
+        END IF
     END IF
     
     !Read pumping output file name (BACKWARD COMPATIBILITY: CHECK IF ENTRY IS PROVIDED)
@@ -450,12 +460,12 @@ CONTAINS
       indxS = indxL + 1  ;  indxL = indxS + iNWells - 1     ;  cHeaders(1,indxS:indxL) = 'Well_Ag'
       indxS = indxL + 1  ;  indxL = indxS + iNWells - 1     ;  cHeaders(1,indxS:indxL) = 'Well_Urb'
     cHeaders(2,1) = 'C   ELEMENT/WELL'
-      indxS = 2          ;  indxL = indxS + iNElements - 1  ;  cHeaders(2,indxS:indxL) = [(TRIM(IntToText(iElemIDs(indx))),indx=1,iNElements)]  ;  indxSO = indxS  ;  indxLO = indxL
+      indxS = 2          ;  indxL = indxS + iNElements - 1  ;  cHeaders(2,indxS:indxL) = [CHARACTER(LEN=LEN(cHeaders(2,indxS:indxL))) :: (TRIM(IntToText(iElemIDs(indx))),indx=1,iNElements)]  ;  indxSO = indxS  ;  indxLO = indxL
       indxS = indxL + 1  ;  indxL = indxS + iNElements - 1  ;  cHeaders(2,indxS:indxL) = cHeaders(2,indxSO:indxLO)  
-      indxS = indxL + 1  ;  indxL = indxS + iNWells - 1     ;  cHeaders(2,indxS:indxL) = [(TRIM(IntToText(iWellIDs(indx))),indx=1,iNWells)]  ;  indxSO = indxS  ;  indxLO = indxL 
+      indxS = indxL + 1  ;  indxL = indxS + iNWells - 1     ;  cHeaders(2,indxS:indxL) = [CHARACTER(LEN=LEN(cHeaders(2,indxS:indxL))) :: (TRIM(IntToText(iWellIDs(indx))),indx=1,iNWells)]  ;  indxSO = indxS  ;  indxLO = indxL 
       indxS = indxL + 1  ;  indxL = indxS + iNWells - 1     ;  cHeaders(2,indxS:indxL) = cHeaders(2,indxSO:indxLO)
     cHeaders(3,1) = 'C   COLUMN'
-      cHeaders(3,2:) = [(TRIM(IntTotext(indx)),indx=1,iNCol)]
+      cHeaders(3,2:) = [CHARACTER(LEN=LEN(cHeaders(3,2:))) :: (TRIM(IntTotext(indx)),indx=1,iNCol)]
     cHeaders(4,1) = 'C      TIME'
       cHeaders(4,2:) = ''
     cHeaders(5,1) = 'C' // REPEAT('-',15)
@@ -472,9 +482,9 @@ CONTAINS
      
     !B, C and F parts for DSS files
     ALLOCATE (BPart(iNCol) , CPart(iNCol))
-    indxS = 1          ;  indxL = indxS + iNElements - 1  ;  BPart(indxS:indxL) = [('E:'//TRIM(IntToText(iElemIDs(indx))),indx=1,iNElements)]  ;  CPart(indxS:indxL) = 'PUMPING_AG'  ;  indxSO = indxS  ; indxLO = indxL  
+    indxS = 1          ;  indxL = indxS + iNElements - 1  ;  BPart(indxS:indxL) = [CHARACTER(LEN=LEN(BPart(indxS:indxL))) :: ('E:'//TRIM(IntToText(iElemIDs(indx))),indx=1,iNElements)]  ;  CPart(indxS:indxL) = 'PUMPING_AG'  ;  indxSO = indxS  ; indxLO = indxL  
     indxS = indxL + 1  ;  indxL = indxS + iNElements - 1  ;  BPart(indxS:indxL) = BPart(indxSO:indxLO)  ;  CPart(indxS:indxL) = 'PUMPING_URB'
-    indxS = indxL + 1  ;  indxL = indxS + iNWells - 1     ;  BPart(indxS:indxL) = [('WELL:'//TRIM(IntToText(iWellIDs(indx))),indx=1,iNWells)]  ;  CPart(indxS:indxL) = 'PUMPING_AG'  ;  indxSO = indxS  ; indxLO = indxL 
+    indxS = indxL + 1  ;  indxL = indxS + iNWells - 1     ;  BPart(indxS:indxL) = [CHARACTER(LEN=LEN(BPart(indxS:indxL))) :: ('WELL:'//TRIM(IntToText(iWellIDs(indx))),indx=1,iNWells)]  ;  CPart(indxS:indxL) = 'PUMPING_AG'  ;  indxSO = indxS  ; indxLO = indxL 
     indxS = indxL + 1  ;  indxL = indxS + iNWells - 1     ;  BPart(indxS:indxL) = BPart(indxSO:indxLO)  ;  CPart(indxS:indxL) = 'PUMPING_URB'
     FPart = 'ELEM_WELL_PUMPING'
     
@@ -1510,7 +1520,7 @@ CONTAINS
         indxElem = AppPumping%Wells(indx)%Element
         NVertex  = AppGrid%NVertex(indxElem)
         Vertex   = AppGrid%Vertex(:,indxElem)
-        IF (ALL(Stratigraphy%ActiveNode(Vertex(1:NVertex),:) .EQ. .FALSE.)) THEN
+        IF (ALL(.NOT. Stratigraphy%ActiveNode(Vertex(1:NVertex),:))) THEN
             iWellID = AppPumping%Wells(indx)%ID
             iElemID = AppGrid%AppElement(indxElem)%ID
             WRITE (MessageArray(1),'(A10,i6,A12,i8)') 'Well ID = ',iWellID,' at element ',iElemID
@@ -1524,7 +1534,7 @@ CONTAINS
         indxElem = AppPumping%ElemPumps(indx)%Element
         NVertex  = AppGrid%NVertex(indxElem)
         Vertex   = AppGrid%Vertex(:,indxElem)
-        IF (ALL(Stratigraphy%ActiveNode(Vertex(1:NVertex),:) .EQ. .FALSE.)) THEN
+        IF (ALL(.NOT. Stratigraphy%ActiveNode(Vertex(1:NVertex),:))) THEN
             iElemID = AppGrid%AppElement(indxElem)%ID
             WRITE (MessageArray(1),'(A28,i8)') 'Elem. Pump at element ',iElemID
             CALL Logger%LogMessage(MessageArray(1),f_iMessage,ThisProcedure)
@@ -1619,7 +1629,7 @@ CONTAINS
     rNodalPumpActual_Old = AppPumping%NodalPumpActual
     
     !Loop through nodes and layers
-    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NNodes,NLayers,AppPumping,rUpdateRHS,rStorage,Matrix,iCompIDs) 
+    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NNodes,NLayers,AppPumping,rUpdateRHS,rStorage,Matrix) 
     !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC,200)
     DO indxLayer=1,NLayers
         DO indxNode=1,NNodes
@@ -1695,7 +1705,7 @@ CONTAINS
     rNodalPumpActual_Old = AppPumping%NodalPumpActual
     
     !Loop through nodes and layers
-    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NNodes,NLayers,AppPumping,rUpdateRHS,rStorage,rdStorage,Matrix,iCompIDs) 
+    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NNodes,NLayers,AppPumping,rUpdateRHS,rStorage,rdStorage,Matrix) 
     !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC,200)
     DO indxLayer=1,NLayers
         DO indxNode=1,NNodes
@@ -1752,11 +1762,10 @@ CONTAINS
   SUBROUTINE ResetIrigFracs(AppPumping)
     CLASS(AppPumpingType) :: AppPumping
     
-    !Wells
-    CALL Supply_ResetIrigFracs(AppPumping%Wells%SupplyType)
-
-    !Element pumps
-    CALL Supply_ResetIrigFracs(AppPumping%ElemPumps%SupplyType)
+    !Wells and element pumps (the whole arrays: their parent component sections, passed as
+    !polymorphic arrays, are mishandled by gfortran)
+    CALL Supply_ResetIrigFracs(AppPumping%Wells)
+    CALL Supply_ResetIrigFracs(AppPumping%ElemPumps)
 
   END SUBROUTINE ResetIrigFracs
 

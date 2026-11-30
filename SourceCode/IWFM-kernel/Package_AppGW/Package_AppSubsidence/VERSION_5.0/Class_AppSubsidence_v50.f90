@@ -274,7 +274,7 @@ CONTAINS
 
         !Print zero subsidence as initial values
         IF (.NOT. IsForInquiry) THEN
-            cVarNames = [('SUBSIDENCE'//TRIM(IntToText(indxLayer)) , indxLayer=1,NLayers)]
+            cVarNames = [CHARACTER(LEN=LEN(cVarNames)) :: ('SUBSIDENCE'//TRIM(IntToText(indxLayer)) , indxLayer=1,NLayers)]
             Factors   = 1.0
             CALL AppSubsidence%TecplotFile%PrintInitialValues(AppGrid,StrmConnectivity,AppSubsidence%Subsidence,Factors,'(2(F16.3,2X),*(G16.3E2,2X))',cVarNames,TimeStep)
         END IF

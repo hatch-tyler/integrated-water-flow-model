@@ -488,7 +488,7 @@ CONTAINS
     cColumnHeaders_Work(1)        = 'Time'
     cColumnHeaders_Work(2:iCount) = ZBudget%Header%cFullDataNames
     IF (lAdjZoneFlowsDefined) THEN
-        cColumnHeaders_Work(iCount+1:iCount+2) = ['Inflow from adjacent zones (+)','Outflow to adjacent zones (-)']
+        cColumnHeaders_Work(iCount+1:iCount+2) = [CHARACTER(LEN=LEN(cColumnHeaders_Work(iCount+1:iCount+2))) :: 'Inflow from adjacent zones (+)','Outflow to adjacent zones (-)']
         iCount                                 = iCount + 2
     END IF
     IF (ZBudget%Header%lComputeError) THEN
@@ -1780,7 +1780,7 @@ CONTAINS
       !Local variables
       INTEGER            :: iDataset,ErrorCode,NTimeSteps,iZone,indxZone
       REAL(8)            :: StorageRead(ZBudget%SystemData%NElements,1)
-      CHARACTER          :: cStorageDateAndTime*f_iTimeStampLength
+      CHARACTER          :: cStorageDateAndTime*(f_iTimeStampLength)
       TYPE(TimeStepType) :: TimeStep
       
       !Go to the last time of the interval

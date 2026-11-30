@@ -475,7 +475,7 @@ CONTAINS
     ! Traverse through neighboring elements to find out where the LP is located
     nNbrElems=SIZE(LagTrans%NeighborElems(ielem)%Elements)
     kelem=0
-    DO WHILE ( is_inside==.FALSE. .AND. kelem+1<= nNbrElems)
+    DO WHILE ( .NOT. is_inside .AND. kelem+1<= nNbrElems)
              kelem=kelem+1
              x_vertex=0.0d0
              y_vertex=0.0d0
@@ -499,7 +499,7 @@ CONTAINS
     IF (is_inside ) THEN
            jelem=ielem_new
            found=.TRUE.
-    ELSE IF ( NOT(is_inside)  ) THEN
+    ELSE IF ( .NOT. is_inside  ) THEN
            found=.FALSE.
            WRITE(Text, ' (A) ') 'LP has moved out of neighboring elements, please ensure the released coordinates are  within the domain'
            CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE) 
@@ -1529,15 +1529,15 @@ CONTAINS
         CALL LagTrans%GetAquiferParameters (AppGrid, x_pos, y_pos,ilayer,iElem,U_Vel, V_Vel, W_Vel,Dxx, Dyy, Dzz, Dxy, Dxz, Dyz, iStat )
  
         !--Assign each parcel unique seed so deleting parceles won't impact reproducibility   
-        #ifdef _OPENMP
+#ifdef _OPENMP
         CALL  GenerateStandardNormalRandomZig(randx, iStat)
         CALL  GenerateStandardNormalRandomZig(randy, iStat)
         CALL  GenerateStandardNormalRandomZig(randz, iStat)
-        #else
+#else
         CALL GenerateRandomNumberRW3D(randx)
         CALL GenerateRandomNumberRW3D(randy)
         CALL GenerateRandomNumberRW3D(randz)
-        #endif
+#endif
 
 
         u_ran=(SQRT(2.0*Dxx/dt))*randx      ! Random velocity component along X-dir
@@ -1611,11 +1611,11 @@ CONTAINS
     
     iStat=0
   
-       #ifdef _OPENMP
+#ifdef _OPENMP
             threadId = omp_get_thread_num()
-        #else
+#else
             threadId = 0
-        #endif
+#endif
     
             r = 0d0
             DO m=1,nvals
@@ -1657,14 +1657,14 @@ CONTAINS
                                                 INT(Z'5BADD0D0DEADBEEF', int64)]
     INTEGER :: ompNumThreads
     
-    #ifdef _OPENMP
+#ifdef _OPENMP
        ompNumThreads = omp_get_max_threads()
        seedzigrng    = baseseed
        CALL rng_init(ompNumThreads, seedzigrng) 
-    #else
+#else
        ompNumThreads = 1
        CALL InitDispersionRNG(123456) 
-    #endif
+#endif
   
   END SUBROUTINE InitializeRandomNumberGenerator
 

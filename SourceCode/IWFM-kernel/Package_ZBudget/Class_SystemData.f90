@@ -121,10 +121,10 @@ CONTAINS
         RETURN
     END IF
     
-    CALL HDFFile%ReadData(f_cAttributesDir,'SystemData%NNodes',ScalarAttrData=SystemData%NNodes,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
-    CALL HDFFile%ReadData(f_cAttributesDir,'SystemData%NElements',ScalarAttrData=SystemData%NElements,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
-    CALL HDFFile%ReadData(f_cAttributesDir,'SystemData%NLayers',ScalarAttrData=SystemData%NLayers,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
-    CALL HDFFile%ReadData(f_cAttributesDir,'SystemData%NFaces',ScalarAttrData=SystemData%NFaces,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
+    CALL HDFFile%ReadAttribute(f_cAttributesDir,'SystemData%NNodes',ScalarAttrData=SystemData%NNodes,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
+    CALL HDFFile%ReadAttribute(f_cAttributesDir,'SystemData%NElements',ScalarAttrData=SystemData%NElements,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
+    CALL HDFFile%ReadAttribute(f_cAttributesDir,'SystemData%NLayers',ScalarAttrData=SystemData%NLayers,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
+    CALL HDFFile%ReadAttribute(f_cAttributesDir,'SystemData%NFaces',ScalarAttrData=SystemData%NFaces,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
     ALLOCATE (SystemData%rNodeAreas(SystemData%NNodes)                           , &
               SystemData%iElementIDs(SystemData%NElements)                       , &
               SystemData%rElementAreas(SystemData%NElements)                     , &

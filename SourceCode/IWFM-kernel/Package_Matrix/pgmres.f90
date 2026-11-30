@@ -1084,7 +1084,7 @@ CONTAINS
       real(8) function dnrm2 ( n, dx, incx)
       implicit none
       integer          incx, next, n, nn, i, j
-      real(8)   dx(1), cutlo, cuthi, hitest, sum, xmax,zero,one
+      real(8)   dx(*), cutlo, cuthi, hitest, sum, xmax,zero,one
       data   zero, one /0.0d0, 1.0d0/
 
       data cutlo, cuthi / 8.232d-11,  1.304d19 /

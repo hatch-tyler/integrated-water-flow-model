@@ -150,8 +150,9 @@ CONTAINS
     !Allocate temporary memory
     ALLOCATE (TempConnections(pNConnections+1))
     
-    !Move currently stored data to temporary array
-    TempConnections(1:pNConnections) = pConnections
+    !Move currently stored data to temporary array (pConnections is undefined while the
+    !connection list is not allocated yet, i.e. when there are no connections)
+    IF (pNConnections .GT. 0) TempConnections(1:pNConnections) = pConnections
     
     !Add new data
     pNConnections                               = pNConnections + 1
@@ -190,24 +191,24 @@ CONTAINS
 
     CALL BinFile%ReadData(NStrmToLake,iStat)  ;  IF (iStat .EQ. -1) RETURN
     Connector%NStrmToLake = NStrmToLake
+    ALLOCATE (Connector%StrmToLake(NStrmToLake))   !Also when empty: the list is used as an array
     IF (NStrmToLake .GT. 0) THEN
-        ALLOCATE (Connector%StrmToLake(NStrmToLake))
         CALL BinFile%ReadData(Connector%StrmToLake%iSource,iStat)       ;  IF (iStat .EQ. -1) RETURN
         CALL BinFile%ReadData(Connector%StrmToLake%iDestination,iStat)  ;  IF (iStat .EQ. -1) RETURN
     END IF
     
     CALL BinFile%ReadData(NBypassToLake,iStat)  ;  IF (iStat .EQ. -1) RETURN
     Connector%NBypassToLake = NBypassToLake
+    ALLOCATE (Connector%BypassToLake(NBypassToLake))   !Also when empty: the list is used as an array
     IF (NBypassToLake .GT. 0) THEN
-        ALLOCATE (Connector%BypassToLake(NBypassToLake))
         CALL BinFile%ReadData(Connector%BypassToLake%iSource,iStat)       ;  IF (iStat .EQ. -1) RETURN
         CALL BinFile%ReadData(Connector%BypassToLake%iDestination,iStat)  ;  IF (iStat .EQ. -1) RETURN
     END IF
 
     CALL BinFile%ReadData(NLakeToStrm,iStat)  ;  IF (iStat .EQ. -1) RETURN
     Connector%NLakeToStrm = NLakeToStrm
+    ALLOCATE (Connector%LakeToStrm(NLakeToStrm))   !Also when empty: the list is used as an array
     IF (NLakeToStrm .GT. 0) THEN
-        ALLOCATE (Connector%LakeToStrm(NLakeToStrm))
         CALL BinFile%ReadData(Connector%LakeToStrm%iSource,iStat)       ;  IF (iStat .EQ. -1) RETURN
         CALL BinFile%ReadData(Connector%LakeToStrm%iDestination,iStat)  ;  IF (iStat .EQ. -1) RETURN
     END IF
@@ -466,7 +467,7 @@ CONTAINS
   SUBROUTINE ResetLakeToStrmFlows(Connector)
     CLASS(StrmLakeConnectorType) :: Connector
     
-    Connector%LakeToStrm%Flow   = 0.0
+    IF (Connector%NLakeToStrm .GT. 0) Connector%LakeToStrm%Flow = 0.0   !Lists are not allocated when empty
     
   END SUBROUTINE ResetLakeToStrmFlows
 
@@ -477,8 +478,8 @@ CONTAINS
   SUBROUTINE ResetStrmToLakeFlows(Connector)
     CLASS(StrmLakeConnectorType) :: Connector
     
-    Connector%StrmToLake%Flow   = 0.0
-    Connector%BypassToLake%Flow = 0.0
+    IF (Connector%NStrmToLake .GT. 0)   Connector%StrmToLake%Flow   = 0.0   !Lists are not allocated when empty
+    IF (Connector%NBypassToLake .GT. 0) Connector%BypassToLake%Flow = 0.0
     
   END SUBROUTINE ResetStrmToLakeFlows
   
@@ -510,6 +511,12 @@ CONTAINS
     
     !Initialize
     iStat = 0
+    
+    !Empty lists rather than unallocated ones for connection types without connections (built from input
+    !files, the lists are only allocated by AddData; they are used as arrays and pointed to)
+    IF (.NOT. ALLOCATED(Connector%StrmToLake))   ALLOCATE (Connector%StrmToLake(0))
+    IF (.NOT. ALLOCATED(Connector%BypassToLake)) ALLOCATE (Connector%BypassToLake(0))
+    IF (.NOT. ALLOCATED(Connector%LakeToStrm))   ALLOCATE (Connector%LakeToStrm(0))
     
     !Make sure that referenced lake and stream node IDs are simulated
     !Note: Source IDs are converted to indices during the component instantiation; only convert destination IDs

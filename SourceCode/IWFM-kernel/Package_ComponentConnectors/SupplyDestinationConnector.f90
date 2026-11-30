@@ -59,9 +59,12 @@ MODULE SupplyDestinationConnector
             Supply_New                              , &
             Supply_GetDestination                   , &
             Supply_GetSupply                        , &
+            Supply_GetSupply_Values                 , &
             Supply_GetPurpose                       , &
+            Supply_GetPurpose_Values                , &
             Supply_SetIrigFracsRead                 , &
             Supply_CheckSupplyDestinationConnection , &
+            Supply_CheckConnection_Values           , &
             Supply_ResetIrigFracs                   , &
             Supply_SetSupplySpecs
   
@@ -334,6 +337,12 @@ CONTAINS
             Connector%SupplyToDestFracs_Urb = 1.0  !This is an initialization
             
     END SELECT
+
+    !A supply without destinations (e.g. delivered outside the model) gets empty lists, not unallocated ones:
+    !they are used in array expressions (gfortran's reallocating assignment reads a garbage size from an unallocated array)
+    IF (.NOT. ALLOCATED(Connector%iDests)) ALLOCATE (Connector%iDests(0) , Connector%SupplyToDestFracs_Ag(0) , Connector%SupplyToDestFracs_Urb(0) , &
+                                                     Connector%SupplyMax_Ag(0) , Connector%SupplyMax_Urb(0))
+
     
   END SUBROUTINE SupplyToElement_New
   
@@ -430,6 +439,12 @@ CONTAINS
             Connector%SupplyToDestFracs_Urb(1) = 1.0
             
     END SELECT
+
+    !A supply without destinations (e.g. delivered outside the model) gets empty lists, not unallocated ones:
+    !they are used in array expressions (gfortran's reallocating assignment reads a garbage size from an unallocated array)
+    IF (.NOT. ALLOCATED(Connector%iDests)) ALLOCATE (Connector%iDests(0) , Connector%SupplyToDestFracs_Ag(0) , Connector%SupplyToDestFracs_Urb(0) , &
+                                                     Connector%SupplyMax_Ag(0) , Connector%SupplyMax_Urb(0))
+
               
   END SUBROUTINE SupplyToSubregion_New
 
@@ -469,7 +484,7 @@ CONTAINS
       nSupply = Connector%nSupply
       
       ALLOCATE (iTempSupplies(nSupply+1) , iTempIndexInServedDest(nSupply+1))
-      iTempSupplies(1:nSupply)          = Connector%iSupplies
+      IF (nSupply .GT. 0) iTempSupplies(1:nSupply)          = Connector%iSupplies
       iTempIndexInServedDest(1:nSupply) = Connector%iIndexInServedDest
       iTempSupplies(nSupply+1)          = indxSupply
       iTempIndexInServedDest(nSupply+1) = indxDest
@@ -639,6 +654,21 @@ CONTAINS
     TYPE(SupplyDestinationConnectorType),INTENT(IN) :: SupplyDestConnector
     REAL(8),INTENT(OUT)                             :: Supply_Ag(:),Supply_Urb(:)
     
+    CALL Supply_GetSupply_Values(Supply%SupplyActual,Supply%IrigFrac,SupplyDestConnector,Supply_Ag,Supply_Urb)
+    
+  END SUBROUTINE Supply_GetSupply
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET SUPPLY TO DESTINATIONS GIVEN THE ACTUAL SUPPLIES AND IRRIGATION FRACTIONS
+  ! --- (for supplies held as a component of another array, e.g. diversion deliveries: gfortran
+  ! ---  mishandles such a component section passed as a polymorphic CLASS(SupplyType) array)
+  ! -------------------------------------------------------------
+  SUBROUTINE Supply_GetSupply_Values(rSupplyActual,rIrigFrac,SupplyDestConnector,Supply_Ag,Supply_Urb)
+    REAL(8),INTENT(IN)                              :: rSupplyActual(:),rIrigFrac(:)
+    TYPE(SupplyDestinationConnectorType),INTENT(IN) :: SupplyDestConnector
+    REAL(8),INTENT(OUT)                             :: Supply_Ag(:),Supply_Urb(:)
+    
     !Local variables
     INTEGER :: indx,indxDest,iDest
     REAL(8) :: SupplyActual,SupplyActual_Ag,SupplyActual_Urb
@@ -648,10 +678,10 @@ CONTAINS
     Supply_Urb = 0.0
     
     !Compile
-    DO indx=1,SIZE(Supply)
+    DO indx=1,SIZE(rSupplyActual)
         ASSOCIATE (pServedDests => SupplyDestConnector%SupplyToDestination(indx))
-            SupplyActual     = Supply(indx)%SupplyActual
-            SupplyActual_Ag  = SupplyActual * Supply(indx)%IrigFrac
+            SupplyActual     = rSupplyActual(indx)
+            SupplyActual_Ag  = SupplyActual * rIrigFrac(indx)
             SupplyActual_Urb = MAX(0.0 , SupplyActual - SupplyActual_Ag)
             DO indxDest=1,pServedDests%nDest
                 iDest             = pServedDests%iDests(indxDest)
@@ -661,7 +691,7 @@ CONTAINS
         END ASSOCIATE
     END DO
   
-  END SUBROUTINE Supply_GetSupply
+  END SUBROUTINE Supply_GetSupply_Values
   
   
   ! -------------------------------------------------------------
@@ -671,22 +701,34 @@ CONTAINS
     CLASS(SupplyType),INTENT(IN) :: Supply(:)
     INTEGER,INTENT(OUT)          :: iAgOrUrban(:),iStat
     
+    CALL Supply_GetPurpose_Values(Supply%IrigFracRead,iAgOrUrban,iStat)
+    
+  END SUBROUTINE Supply_GetPurpose
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET FLAGS FOR SUPPLIES IF THEY SERVE AG, URBAN OR BOTH, GIVEN THE IRRIGATION FRACTIONS READ (see Supply_GetSupply_Values)
+  ! -------------------------------------------------------------
+  SUBROUTINE Supply_GetPurpose_Values(rIrigFracRead,iAgOrUrban,iStat)
+    REAL(8),INTENT(IN)           :: rIrigFracRead(:)
+    INTEGER,INTENT(OUT)          :: iAgOrUrban(:),iStat
+    
     !Local variables
     INTEGER :: indxSupply
     
     iStat = 0
     
-    DO indxSupply=1,SIZE(Supply)
-        IF (Supply(indxSupply)%IrigFracRead .EQ. 1.0) THEN
+    DO indxSupply=1,SIZE(rIrigFracRead)
+        IF (rIrigFracRead(indxSupply) .EQ. 1.0) THEN
             iAgOrUrban(indxSupply) = 10
-        ELSEIF (Supply(indxSupply)%IrigFracRead .EQ. 0.0) THEN
+        ELSEIF (rIrigFracRead(indxSupply) .EQ. 0.0) THEN
             iAgOrUrban(indxSupply) = 01
         ELSE
             iAgOrUrban(indxSupply) = 11
         END IF
     END DO
     
-  END SUBROUTINE Supply_GetPurpose
+  END SUBROUTINE Supply_GetPurpose_Values
   
   
   
@@ -827,6 +869,21 @@ CONTAINS
     CHARACTER(LEN=*),INTENT(IN)                     :: cSupplyDescription
     INTEGER,INTENT(OUT)                             :: iStat
     
+    CALL Supply_CheckConnection_Values(Supply%SupplyActual,Supply%IrigFrac,SupplyDestConnector,cSupplyDescription,iStat)
+    
+  END SUBROUTINE Supply_CheckSupplyDestinationConnection
+  
+  
+  ! -------------------------------------------------------------
+  ! --- MAKE SURE SUPPLY TO MEET DEMAND GOES TO MODELED DESTINATIONS, GIVEN THE ACTUAL SUPPLIES AND
+  ! --- IRRIGATION FRACTIONS (see Supply_GetSupply_Values)
+  ! -------------------------------------------------------------
+  SUBROUTINE Supply_CheckConnection_Values(rSupplyActual,rIrigFrac,SupplyDestConnector,cSupplyDescription,iStat)
+    REAL(8),INTENT(IN)                              :: rSupplyActual(:),rIrigFrac(:)
+    TYPE(SupplyDestinationConnectorType),INTENT(IN) :: SupplyDestConnector
+    CHARACTER(LEN=*),INTENT(IN)                     :: cSupplyDescription
+    INTEGER,INTENT(OUT)                             :: iStat
+    
     !Local variables
     CHARACTER(LEN=ModNameLen+42) :: ThisProcedure = ModName // 'Supply_CheckSupplyDestinationConnection'
     INTEGER                      :: indx
@@ -835,22 +892,21 @@ CONTAINS
     !Initialize
     iStat = 0
     
-    DO indx=1,SIZE(Supply)
-      ASSOCIATE (pSupply    => Supply(indx)                                  , &
-                 pConnector => SupplyDestConnector%SupplyToDestination(indx) )
+    DO indx=1,SIZE(rSupplyActual)
+      ASSOCIATE (pConnector => SupplyDestConnector%SupplyToDestination(indx) )
       
         IF (pConnector%nDest .EQ. 0) CYCLE
-        IF (pSupply%SupplyActual .GE. 0.0) CYCLE
+        IF (rSupplyActual(indx) .GE. 0.0) CYCLE
         
         !Decide if IrigFrac is close to 1 (due to round-off errors)
-        IF (ABS(1d0-pSupply%IrigFrac) .LT. 1d-3) THEN
+        IF (ABS(1d0-rIrigFrac(indx)) .LT. 1d-3) THEN
           IrigFrac = 1.0
         ELSE
-          IrigFrac = pSupply%IrigFrac
+          IrigFrac = rIrigFrac(indx)
         END IF
       
         !Make sure all ag water supply goes to desired destinations
-        Supply_Ag = -pSupply%SupplyActual * IrigFrac
+        Supply_Ag = -rSupplyActual(indx) * IrigFrac
         IF (Supply_Ag .GT. 0.0) THEN
             rFrac = SUM(pConnector%SupplyToDestFracs_Ag)
             IF (ABS(1d0-rFrac) .GT. 1d-2) THEN
@@ -861,7 +917,7 @@ CONTAINS
         END IF
         
         !Make sure all urban water supply goes to elements
-        Supply_Urb = -pSupply%SupplyActual - Supply_Ag
+        Supply_Urb = -rSupplyActual(indx) - Supply_Ag
         IF (Supply_Urb .GT. 0.0) THEN
             rFrac = SUM(pConnector%SupplyToDestFracs_Urb)
             IF (ABS(1d0-rFrac) .GT. 1d-2) THEN
@@ -874,6 +930,6 @@ CONTAINS
       END ASSOCIATE
     END DO
     
-  END SUBROUTINE Supply_CheckSupplyDestinationConnection
+  END SUBROUTINE Supply_CheckConnection_Values
     
 END MODULE

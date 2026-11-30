@@ -551,7 +551,7 @@ CONTAINS
     ENDDO
     
 
-    cHeaders(7,2:)   = [(TRIM(IntTotext(indx)),indx=1,iNCol)]
+    cHeaders(7,2:)   = [CHARACTER(LEN=LEN(cHeaders(7,2:))) :: (TRIM(IntTotext(indx)),indx=1,iNCol)]
     cHeaderFormat(1) = '(A9,8X,' // TRIM(IntToText(iNCol)) // 'A14)' 
     cHeaderFormat(2) = '(A9,8X,' // TRIM(IntToText(iNCol)) // 'A14)'
     cHeaderFormat(3) = '(A9,8X,' // TRIM(IntToText(iNCol)) // 'A14)'

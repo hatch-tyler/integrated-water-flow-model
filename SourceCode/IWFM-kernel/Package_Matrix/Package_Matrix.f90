@@ -805,20 +805,27 @@ CONTAINS
     !Initailize
     iStat = 0
     
-    !Make sure component has not been added before
-    IF (LocateInList(iCompID,Matrix%iComps) .GT. 0) THEN
-        CALL Matrix%Logger%SetLastMessage('Component ID '//TRIM(IntToText(iCompID))//' has already been added to matrix!',f_iFatal,ThisProcedure)
-        iStat = -1
-        RETURN
+    !Make sure component has not been added before (the lists are not allocated before the first component)
+    IF (Matrix%nComps .GT. 0) THEN
+        IF (LocateInList(iCompID,Matrix%iComps) .GT. 0) THEN
+            CALL Matrix%Logger%SetLastMessage('Component ID '//TRIM(IntToText(iCompID))//' has already been added to matrix!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
     END IF
     
     !Add component
     nComps        = Matrix%nComps + 1
     Matrix%nComps = nComps
     ALLOCATE(Temp_iComps(nComps) , Temp_nCompNodes(nComps) , Temp_iCompGlobalNodeStart(nComps))
-    Temp_iComps(1:nComps-1)               = Matrix%iComps                ;  Temp_iComps(nComps)               = iCompID
-    Temp_nCompNodes(1:nComps-1)           = Matrix%nCompNodes            ;  Temp_nCompNodes(nComps)           = nCompNodes
-    Temp_iCompGlobalNodeStart(1:nComps-1) = Matrix%iCompGlobalNodeStart  ;  Temp_iCompGlobalNodeStart(nComps) = SUM(Temp_nCompNodes(1:nComps-1)) + 1
+    IF (nComps .GT. 1) THEN
+        Temp_iComps(1:nComps-1)               = Matrix%iComps
+        Temp_nCompNodes(1:nComps-1)           = Matrix%nCompNodes
+        Temp_iCompGlobalNodeStart(1:nComps-1) = Matrix%iCompGlobalNodeStart
+    END IF
+    Temp_iComps(nComps)               = iCompID
+    Temp_nCompNodes(nComps)           = nCompNodes
+    Temp_iCompGlobalNodeStart(nComps) = SUM(Temp_nCompNodes(1:nComps-1)) + 1
     CALL MOVE_ALLOC(Temp_iComps               , Matrix%iComps)
     CALL MOVE_ALLOC(Temp_nCompNodes           , Matrix%nCompNodes)
     CALL MOVE_ALLOC(Temp_iCompGlobalNodeStart , Matrix%iCompGlobalNodeStart)
@@ -874,7 +881,8 @@ CONTAINS
     END DO
     
     !If the size of global node list is smaller than iGlobalNodeID_To_End, adjust the global node list
-    iDimConnectivityList = SIZE(Matrix%ConnectivityList)
+    iDimConnectivityList = 0
+    IF (ALLOCATED(Matrix%ConnectivityList)) iDimConnectivityList = SIZE(Matrix%ConnectivityList)
     IF (iDimConnectivityList .LT. iGlobalNodeID_To_End) THEN
         ALLOCATE (Temp_ConnectivityList(iGlobalNodeID_To_End) , STAT=ErrorCode , ERRMSG=cErrMessage)
         IF (ErrorCode .NE. 0) THEN
@@ -899,7 +907,7 @@ CONTAINS
                 ALLOCATE(Temp_ConnectedNodes(iDimTotal))
                 iDimKeep = iDimTotal
             END IF
-            Temp_ConnectedNodes(1:iDim)           = pConnectivityList(indx)%ConnectedNodes
+            IF (iDim .GT. 0) Temp_ConnectedNodes(1:iDim)           = pConnectivityList(indx)%ConnectedNodes
             Temp_ConnectedNodes(iDim+1:iDimTotal) = ConnectivityLists(iCount)%ConnectedNodes
             CALL GetUniqueArrayComponents(Temp_ConnectedNodes(1:iDimTotal),Temp_ConnectedNodesUnique)
             CALL ShellSort(Temp_ConnectedNodesUnique)
@@ -959,7 +967,8 @@ CONTAINS
     END DO
     
     !If the size of global node list is smaller than the max value of iGlobalNodeID_To_List, adjust the global node list
-    iDimConnectivityList = SIZE(Matrix%ConnectivityList)
+    iDimConnectivityList = 0
+    IF (ALLOCATED(Matrix%ConnectivityList)) iDimConnectivityList = SIZE(Matrix%ConnectivityList)
     iDimMax              = MAXVAL(iGlobalNodeID_To_List)
     IF (iDimConnectivityList .LT. iDimMax) THEN
         ALLOCATE (Temp_ConnectivityList(iDimMax) , STAT=ErrorCode , ERRMSG=cErrMessage)
@@ -968,7 +977,7 @@ CONTAINS
             iStat = -1
             RETURN
         END IF
-        Temp_ConnectivityList(1:iDimConnectivityList) = Matrix%ConnectivityList
+        IF (iDimConnectivityList .GT. 0) Temp_ConnectivityList(1:iDimConnectivityList) = Matrix%ConnectivityList
         CALL MOVE_ALLOC(Temp_ConnectivityList , Matrix%ConnectivityList)
     END IF
     
@@ -984,7 +993,7 @@ CONTAINS
                 ALLOCATE(Temp_ConnectedNodes(iDimTotal))
                 iDimKeep = iDimTotal
             END IF
-            Temp_ConnectedNodes(1:iDim)           = pConnectivityList(iNodeID_To)%ConnectedNodes
+            IF (iDim .GT. 0) Temp_ConnectedNodes(1:iDim)           = pConnectivityList(iNodeID_To)%ConnectedNodes
             Temp_ConnectedNodes(iDim+1:iDimTotal) = ConnectivityLists(indx)%ConnectedNodes
             CALL GetUniqueArrayComponents(Temp_ConnectedNodes(1:iDimTotal),Temp_ConnectedNodesUnique)
             CALL ShellSort(Temp_ConnectedNodesUnique)
@@ -1033,7 +1042,8 @@ CONTAINS
     CALL ShellSort(iGlobalNodeID_Connect)
     
     !If the size of global node list is smaller than iGlobalNodeID_To, adjust the global node list
-    iDimConnectivityList = SIZE(Matrix%ConnectivityList)
+    iDimConnectivityList = 0
+    IF (ALLOCATED(Matrix%ConnectivityList)) iDimConnectivityList = SIZE(Matrix%ConnectivityList)
     IF (iDimConnectivityList .LT. iGlobalNodeID_To) THEN
         ALLOCATE (Temp_ConnectivityList(iGlobalNodeID_To) , STAT=ErrorCode , ERRMSG=cErrMessage)
         IF (ErrorCode .NE. 0) THEN
@@ -1041,7 +1051,7 @@ CONTAINS
             iStat = -1
             RETURN
         END IF
-        Temp_ConnectivityList(1:iDimConnectivityList) = Matrix%ConnectivityList
+        IF (iDimConnectivityList .GT. 0) Temp_ConnectivityList(1:iDimConnectivityList) = Matrix%ConnectivityList
         CALL MOVE_ALLOC(Temp_ConnectivityList , Matrix%ConnectivityList)
     END IF
     
@@ -1051,7 +1061,7 @@ CONTAINS
         iDimAdd                               = SIZE(iGlobalNodeID_Connect)
         iDimTotal                             = iDim + iDimAdd
         ALLOCATE (Temp_ConnectedNodes(iDimTotal))
-        Temp_ConnectedNodes(1:iDim)           = pConnectivityList%ConnectedNodes
+        IF (iDim .GT. 0) Temp_ConnectedNodes(1:iDim) = pConnectivityList%ConnectedNodes
         Temp_ConnectedNodes(iDim+1:iDimTotal) = iGlobalNodeID_Connect
         CALL GetUniqueArrayComponents(Temp_ConnectedNodes(1:iDimTotal),Temp_ConnectedNodesUnique)
         CALL ShellSort(Temp_ConnectedNodesUnique)

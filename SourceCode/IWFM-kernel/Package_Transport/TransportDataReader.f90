@@ -104,7 +104,7 @@ MODULE TransportDataReader
       REAL(KIND=f_IKIND)                    :: RatioVertTransLong       ! Ratio of Vertical Transverse to Longitudinal Dispersivity
       TYPE (GWVelocityFieldType), POINTER   :: Velocity                 ! Velocity components at each (node,layer)
       REAL(KIND=f_IKIND),POINTER            :: GWHead(:)                ! Simulated head at each node in layer 1
-      REAL(KIND=f_IKIND)                    :: Constant                 ! Aquifer parameters are specified as constant or not
+      LOGICAL                               :: Constant                 ! Aquifer parameters are specified as constant or not
   END TYPE GWSPNodeType
   
 

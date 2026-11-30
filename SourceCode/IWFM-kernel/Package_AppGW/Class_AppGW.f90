@@ -358,7 +358,7 @@ MODULE Class_AppGW
   ! --- BUDGET RELATED DATA
   ! -------------------------------------------------------------
   INTEGER,PARAMETER           :: f_iNGWBudColumns = 17
-  CHARACTER(LEN=25),PARAMETER :: f_cBudgetColumnTitles(f_iNGWBudColumns) = ['Percolation'                , &
+  CHARACTER(LEN=25),PARAMETER :: f_cBudgetColumnTitles(f_iNGWBudColumns) = [CHARACTER(LEN=25) :: 'Percolation'                , &
                                                                             'Beginning Storage (+)'      , &
                                                                             'Ending Storage (-)'         , &
                                                                             'Deep Percolation (+)'       , &
@@ -2435,7 +2435,7 @@ CONTAINS
     !Local variables
     INTEGER               :: iColNo,iFileReadCode,iNData,iDeltaT_InMinutes,iNDataReturn,iNIntervals,iErrorCode
     REAL(8)               :: rFactor,rDummy
-    CHARACTER             :: cDate*f_iTimeStampLength
+    CHARACTER             :: cDate*(f_iTimeStampLength)
     TYPE(GenericFileType) :: InFile
     REAL(8),ALLOCATABLE   :: rValues_Local(:),rDates_Local(:)
     
@@ -5348,7 +5348,7 @@ CONTAINS
     TYPE(TimeStepType)          :: TimeStepLocal
     CHARACTER                   :: UnitT*10,TextTime*17
     INTEGER                     :: iCount,indxLocation,indxCol,NRegions,I
-    CHARACTER(LEN=18),PARAMETER :: FParts(f_iNGWBudColumns) = ['PERC'               ,&
+    CHARACTER(LEN=18),PARAMETER :: FParts(f_iNGWBudColumns) = [CHARACTER(LEN=18) :: 'PERC'               ,&
                                                                'BEGIN_STORAGE'      ,& 
                                                                'END_STORAGE'        ,& 
                                                                'DEEP_PERC'          ,& 
@@ -5415,7 +5415,8 @@ CONTAINS
     Header%cLocationNames(NRegions+1) = 'ENTIRE MODEL AREA'
     
     !Locations
-    ALLOCATE (Header%Locations(1)                                                          , &
+    ALLOCATE (Header%Locations(1))
+    ALLOCATE (                                                                               &
               Header%Locations(1)%cFullColumnHeaders(f_iNGWBudColumns+1)                   , &
               Header%Locations(1)%iDataColumnTypes(f_iNGWBudColumns)                       , &
               Header%Locations(1)%iColWidth(f_iNGWBudColumns+1)                            , &
@@ -5445,9 +5446,9 @@ CONTAINS
       pLocation%iColWidth              = [17,(13,I=1,f_iNGWBudColumns)]
       ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                  pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
-        pColumnHeaders(:,1) = (/'                 ','              ','     Beginning','       Ending ','      Deep    ','     Gain from','              ','     Gain from','      Boundary','              ','    Subsurface','    Tile Drain','              ','      GW      ','  Outflow to  ','Net Subsurface','              ','    Cumulative'/)
-        pColumnHeaders(:,2) = (/'      Time       ','   Percolation','      Storage ','       Storage','   Percolation','      Stream  ','      Recharge','       Lake   ','       Inflow ','    Subsidence','    Irrigation','     Outflow  ','     Pumping  ','  Return Flow ','  Root Zone   ','    Inflow    ','   Discrepancy','    Subsidence'/)
-        pColumnHeaders(:,3) = (/      TextTime     ,'              ','        (+)   ','         (-)  ','       (+)    ','        (+)   ','         (+)  ','        (+)   ','        (+)   ','        (+)   ','        (+)   ','       (-)    ','       (-)    ','       (-)    ','     (-)      ','     (+)      ','       (=)    ','              '/)
+        pColumnHeaders(:,1) = (/CHARACTER(LEN=LEN(pColumnHeaders(:,1))) :: '                 ','              ','     Beginning','       Ending ','      Deep    ','     Gain from','              ','     Gain from','      Boundary','              ','    Subsurface','    Tile Drain','              ','      GW      ','  Outflow to  ','Net Subsurface','              ','    Cumulative'/)
+        pColumnHeaders(:,2) = (/CHARACTER(LEN=LEN(pColumnHeaders(:,2))) :: '      Time       ','   Percolation','      Storage ','       Storage','   Percolation','      Stream  ','      Recharge','       Lake   ','       Inflow ','    Subsidence','    Irrigation','     Outflow  ','     Pumping  ','  Return Flow ','  Root Zone   ','    Inflow    ','   Discrepancy','    Subsidence'/)
+        pColumnHeaders(:,3) = (/CHARACTER(LEN=LEN(pColumnHeaders(:,3))) ::       TextTime     ,'              ','        (+)   ','         (-)  ','       (+)    ','        (+)   ','         (+)  ','        (+)   ','        (+)   ','        (+)   ','        (+)   ','       (-)    ','       (-)    ','       (-)    ','     (-)      ','     (+)      ','       (=)    ','              '/)
         pColumnHeaders(:,4) = ''
         pFormatSpecs(1)     = '(A17,*(A14))'
         pFormatSpecs(2)     = '(A17,*(A14))'
@@ -5660,7 +5661,7 @@ CONTAINS
     iNNodes = AppGrid%NNodes
     
     !Loop through nodes for first layer
-    !$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED(iNNodes,Stratigraphy,AppGW,Matrix,iCompIDs) 
+    !$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED(iNNodes,Stratigraphy,AppGW,Matrix) 
     DO indxNode=1,iNNodes
         !Do we need to compute GW return flow? Note that, GW return flows are all set to zero during instantiation so no need to redo it 
         IF (.NOT. AppGW%lComputeGWReturnFlowAtNode(indxNode)) CYCLE
@@ -5717,7 +5718,7 @@ CONTAINS
     iNNodes = AppGrid%NNodes
     
     !Loop through nodes for first layer
-    !$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED(iNNodes,Stratigraphy,AppGW,Matrix,iCompIDs) 
+    !$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED(iNNodes,Stratigraphy,AppGW,Matrix) 
     DO indxNode=1,iNNodes
         !Do we need to compute GW return flow? Note that, GW return flows are all set to zero during instantiation so no need to redo it 
         IF (.NOT. AppGW%lComputeGWReturnFlowAtNode(indxNode)) CYCLE
@@ -6202,7 +6203,7 @@ CONTAINS
         CALL VerticalFlow_ComputeAtNodesLayer(indxLayer,NNodes,Stratigraphy,State%Head,LeakageV,VerticalFlow)
         CALL VerticalFlow_ComputeDerivativesAtNodesLayer(indxLayer,NNodes,Stratigraphy,State%Head,LeakageV,VerticalFlow,rdVertFlow_dH,rdVertFlow_dHb)
         iBase             = (indxLayer-1) * NNodes
-        !$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED(indxLayer,NNodes,iBase,Stratigraphy,iActiveLayerBelow,VerticalFlow,rdVertFlow_dH,rdVertFlow_dHb,Matrix,iCompIDs,rUpdateRHS,iVFlowCOEFFIndex)
+        !$OMP PARALLEL DO DEFAULT(PRIVATE) SHARED(indxLayer,NNodes,iBase,Stratigraphy,iActiveLayerBelow,VerticalFlow,rdVertFlow_dH,rdVertFlow_dHb,Matrix,rUpdateRHS,iVFlowCOEFFIndex)
         DO indxNode=1,NNodes
             !Indices for node in consideration
             iGWNode   = iBase + indxNode

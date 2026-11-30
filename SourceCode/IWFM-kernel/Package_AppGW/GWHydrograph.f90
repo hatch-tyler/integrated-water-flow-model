@@ -1153,10 +1153,10 @@ CONTAINS
     IF (GWHydData%lHeadTecplotFile_Defined) THEN
         rFactorsHead = rFACTLTOU
         IF (GWHydData%lTecPlot_PrintGWHeads) THEN
-            cVarNamesHead = [('GWHEAD'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
+            cVarNamesHead = [CHARACTER(LEN=LEN(cVarNamesHead)) :: ('GWHEAD'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
             CALL GWHydData%HeadTecplotFile%PrintInitialValues(AppGrid,StrmConnectivity,rHeads,rFactorsHead,'(*(F16.3,2X))',cVarNamesHead,TimeStep)
         ELSE
-            cVarNamesHead = [('DEPTH-TO-GW'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
+            cVarNamesHead = [CHARACTER(LEN=LEN(cVarNamesHead)) :: ('DEPTH-TO-GW'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
             DO indxLayer=1,iNLayers
                 rDepthToGW(:,indxLayer) = Stratigraphy%GSElev - rHeads(:,indxLayer) 
             END DO
@@ -1166,9 +1166,9 @@ CONTAINS
     
     !Print Velocity Tecplot output
     IF (GWHydData%lVelocityTecplotFile_Defined) THEN
-        cVarNamesVel(1::3) = [('VX_L'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
-        cVarNamesVel(2::3) = [('VY_L'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
-        cVarNamesVel(3::3) = [('VZ_L'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
+        cVarNamesVel(1::3) = [CHARACTER(LEN=LEN(cVarNamesVel(1::3))) :: ('VX_L'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
+        cVarNamesVel(2::3) = [CHARACTER(LEN=LEN(cVarNamesVel(2::3))) :: ('VY_L'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
+        cVarNamesVel(3::3) = [CHARACTER(LEN=LEN(cVarNamesVel(3::3))) :: ('VZ_L'//TRIM(IntToText(indxLayer)) , indxLayer=1,iNLayers)]
         rFactorsVel        = rFACTVROU
         rDummyVels         = 0.0
         CALL GWHydData%VelocityTecplotFile%PrintInitialValues(AppGrid,StrmConnectivity,rDummyVels,rFactorsVel,'(2(F16.3,2X),*(G16.3E2,2X))',cVarNamesVel,TimeStep)
@@ -1471,7 +1471,7 @@ CONTAINS
     END DO
     HeaderFormat(1) = '(A21,'//TRIM(Text)//'(2X,A14))'
     HeaderFormat(2) = '(A21,'//TRIM(Text)//'(2X,A14))'
-    HeaderFormat(3) = '(A13,8X'//TRIM(Text)//'(2X,A14))'
+    HeaderFormat(3) = '(A13,8X,'//TRIM(Text)//'(2X,A14))'
 
     !Prepare data for DSS output
     DataUnit(1) = ADJUSTL(UNITVLOU)

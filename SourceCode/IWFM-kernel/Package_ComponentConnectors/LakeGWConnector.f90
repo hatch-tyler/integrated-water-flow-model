@@ -148,8 +148,9 @@ CONTAINS
     INTEGER                                     :: iDim,indxElem,iElem,NVertex,Vertex(4)
     TYPE(SingleLakeGWConnectorType),ALLOCATABLE :: Temp_LakeData(:)
     
-    !Allocate memory for the lake
-    iDim = SIZE(Connector%Lakes)
+    !Allocate memory for the lake (SIZE of an unallocated array is undefined)
+    iDim = 0
+    IF (ALLOCATED(Connector%Lakes)) iDim = SIZE(Connector%Lakes)
     IF (iLakeNo .GT. iDim) THEN
         ALLOCATE (Temp_LakeData(iLakeNo))
         IF (iDim .GT. 0) Temp_LakeData(1:iDim) = Connector%Lakes

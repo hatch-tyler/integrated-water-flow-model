@@ -83,7 +83,7 @@ CONTAINS
       iElem  = Elements(indxPump)
       nPumps = PumpsAtElems(iElem)%nPumps
       ALLOCATE (TempPumpIDs(nPumps+1))
-      TempPumpIDs(1:nPumps) = PumpsAtElems(iElem)%iPumpIDs
+      IF (nPumps .GT. 0) TempPumpIDs(1:nPumps) = PumpsAtElems(iElem)%iPumpIDs
       nPumps                = nPumps + 1
       TempPumpIDs(nPumps)   = indxPump
       CALL MOVE_ALLOC(TempPumpIDs , PumpsAtElems(iElem)%iPumpIDs)

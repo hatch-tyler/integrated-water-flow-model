@@ -42,8 +42,7 @@ MODULE Class_AppBC
                                       MessageLoggerType             , &
                                       f_iFatal
   USE Package_Discretization  , ONLY: AppGridType                   , &
-                                      StratigraphyType              , &
-                                      ConvertID_To_Index            
+                                      StratigraphyType              
   USE Class_LayerBC                                                 
   USE Class_TSBCDataFile      , ONLY: TSBCDataFileType              
   USE Package_Matrix          , ONLY: MatrixType
@@ -255,6 +254,9 @@ CONTAINS
             RETURN
         END IF
     END IF
+    
+    !Empty b.c. lists rather than unallocated ones in layers without that b.c. type (they are used in array expressions)
+    CALL LayerBC_AllocateEmptyLists(AppBC%LayerBC)
     
     !Make sure there are no errors in b.c. data
     CALL LayerBC_CheckConsistency(AppBC%LayerBC,iGWNodeIDs,AppBC%Logger,iStat)

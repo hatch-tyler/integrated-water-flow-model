@@ -177,7 +177,7 @@ MODULE Class_AppDiverBypass
                                          f_iBypassRecvLoss = 2 , &
                                          f_iAllRecvLoss    = 3 
   INTEGER,PARAMETER                   :: f_iNDiverDetailColumns                          = 7 
-  CHARACTER(LEN=35),PARAMETER         :: f_cDiverDetailColTitles(f_iNDiverDetailColumns) = ['Actual Diversion'      , &
+  CHARACTER(LEN=35),PARAMETER         :: f_cDiverDetailColTitles(f_iNDiverDetailColumns) = [CHARACTER(LEN=35) :: 'Actual Diversion'      , &
                                                                                             'Diversion Shortage'    , &
                                                                                             'Recoverable Loss'      , &
                                                                                             'Non-recoverable Loss'  , &
@@ -273,6 +273,10 @@ CONTAINS
            CALL ElemToRecvLossPointers(NElements,AppDiverBypass%Diver%RechargeSpecs,AppDiverBypass%ElemToDiverRecvLoss)
         END IF
     END IF
+    
+    !Empty lists rather than unallocated ones where there are no recoverable losses (they are passed on as arrays)
+    IF (.NOT. ALLOCATED(AppDiverBypass%ElemToBypassRecvLoss)) ALLOCATE (AppDiverBypass%ElemToBypassRecvLoss(0))
+    IF (.NOT. ALLOCATED(AppDiverBypass%ElemToDiverRecvLoss))  ALLOCATE (AppDiverBypass%ElemToDiverRecvLoss(0))
     
     !Allocate memory for diversions at each stream node
     IF (AppDiverBypass%NDiver .GT. 0) THEN
@@ -1776,7 +1780,7 @@ CONTAINS
     INTEGER :: indxDiver,iStrmNode
     
     !Return fi there is no need to compile stream node diversions
-    IF (AppDiverBypass%lDiverRequired_Updated .EQ. .FALSE.) RETURN
+    IF (.NOT. AppDiverBypass%lDiverRequired_Updated) RETURN
     
     !Initialize
     AppDiverBypass%NodalDiverRequired = 0.0
@@ -1840,7 +1844,7 @@ CONTAINS
     INTEGER                     :: iCount,indxLocation,indxCol,indxDiver,I,iDestID, &
                                    iStrmNodeID,iCount1,iDestType,iDiverID
     CHARACTER                   :: UnitT*10,TextTime*17
-    CHARACTER(LEN=15),PARAMETER :: FParts(5) = ['ACT_DIV'         , &
+    CHARACTER(LEN=15),PARAMETER :: FParts(5) = [CHARACTER(LEN=15) :: 'ACT_DIV'         , &
                                                 'DIV_SHRT'        , &
                                                 'RECVRBL_LOSS'    , &
                                                 'NON_RCVRBL_LOSS' , &
@@ -1951,9 +1955,9 @@ CONTAINS
             pLocation%cFullColumnHeaders(2:) = f_cDiverDetailColTitles
             ASSOCIATE (pColumnHeaders => pLocation%cColumnHeaders           , &
                        pFormatSpecs   => pLocation%cColumnHeadersFormatSpec )
-                pColumnHeaders(1:6,1) = ['                 ','              ','              ','              ','       Non    ','              ']
-                pColumnHeaders(1:6,2) = ['      Time       ','       Actual ','     Diversion','   Recoverable','   Recoverable','              ']
-                pColumnHeaders(1:6,3) = [      TextTime     ,'     Diversion','      Shortage','       Loss   ','       Loss   ','       Spills ']
+                pColumnHeaders(1:6,1) = [CHARACTER(LEN=LEN(pColumnHeaders(1:6,1))) :: '                 ','              ','              ','              ','       Non    ','              ']
+                pColumnHeaders(1:6,2) = [CHARACTER(LEN=LEN(pColumnHeaders(1:6,2))) :: '      Time       ','       Actual ','     Diversion','   Recoverable','   Recoverable','              ']
+                pColumnHeaders(1:6,3) = [CHARACTER(LEN=LEN(pColumnHeaders(1:6,3))) ::       TextTime     ,'     Diversion','      Shortage','       Loss   ','       Loss   ','       Spills ']
                 pColumnHeaders(:,4)   = ''
                 pFormatSpecs(1)       = '(A17,*(A14))'
                 pFormatSpecs(2)       = '(A17,*(A14))'

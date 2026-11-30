@@ -60,7 +60,7 @@ CONTAINS
     INTEGER,PARAMETER                    :: f_RepeatCount_2 = f_OPEN_SCREEN_LINE_LENGTH-2 
     CHARACTER(LEN=10)                    :: TodaysDate
     CHARACTER(f_OPEN_SCREEN_LINE_LENGTH) ::                                  &   !The text (line by line) of opening screen
-       f_L(34) =[         REPEAT('-',f_OPEN_SCREEN_LINE_LENGTH)             ,&
+       f_L(34) =[CHARACTER(LEN=f_OPEN_SCREEN_LINE_LENGTH) ::          REPEAT('-',f_OPEN_SCREEN_LINE_LENGTH)             ,&
                  '|             Integrated Water Flow Model              |' ,&
                  '|                       IWFM                           |' ,&
                  '|THIS PART OF ARRAY IS OVERWRITEN BY INDIVIDUAL PROGRAM|' ,&

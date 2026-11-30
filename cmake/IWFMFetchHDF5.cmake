@@ -230,6 +230,15 @@ set(hdf5_cmake_args
     -DHDF5_NO_PACKAGES:BOOL=ON
 )
 
+# Archiver: pass on the one IWFM found. A cross toolchain on Linux (e.g. conda's
+# gcc) has no plain ar on PATH, and HDF5's own search would fail.
+if(NOT WIN32 AND CMAKE_AR)
+    list(APPEND hdf5_cmake_args -DCMAKE_AR:FILEPATH=${CMAKE_AR})
+endif()
+if(NOT WIN32 AND CMAKE_RANLIB)
+    list(APPEND hdf5_cmake_args -DCMAKE_RANLIB:FILEPATH=${CMAKE_RANLIB})
+endif()
+
 # Windows: Use static CRT to match IWFM's /MT runtime
 # This avoids linker errors like "unresolved external symbol __imp_fdopen"
 # (IWFM_SHARED_RUNTIME: the DLL C runtime, /MD, and /libs:dll for Fortran;

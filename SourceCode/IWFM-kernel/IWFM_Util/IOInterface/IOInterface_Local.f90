@@ -174,7 +174,6 @@ MODULE IOInterface_Local
                                             ReadTSMatrixData                                               , &
                                             ReadTSData_ForTimeRange                                        , &
                                             ReadEntireTSD_FromDssFile                                      , &
-                                            ReadAttribute_FromHDFFile                                      , &
                                             Read1DArrayDataSet_FromHDFFile                                 , &
                                             Read2DArrayDataSet_FromHDFFile                                 , &
                                             ReadData_OneColumn_Or_OneLocation_FromHDFFile                  , &
@@ -182,6 +181,7 @@ MODULE IOInterface_Local
                                             ReadData_AllColumns_OneLocation_SeveralTimeSteps_FromHDFFile   , &
                                             ReadData_OneColumn_OneLocation_SeveralTimeSteps_FromHDFFile    , &
                                             ReadData_SomeColumns_OneLocation_SeveralTimeSteps_FromHDFFile
+    GENERIC        :: ReadAttribute      => ReadAttribute_FromHDFFile   !Not part of ReadData: a call could match ReadTSScalarData too (ambiguous generic)
     GENERIC        :: WriteData          => WriteScalarData                                                , &
                                             WriteArrayData                                                 , &
                                             WriteMatrixData                                                , &
@@ -1374,7 +1374,7 @@ CONTAINS
     
     SELECT TYPE (p => ThisFile%Me)
         TYPE IS (HDF5FileType)  
-            CALL p%ReadData(cGrpOrDset,cAttrName,ScalarAttrData,ArrayAttrData,iStat=iStat)
+            CALL p%ReadAttribute(cGrpOrDset,cAttrName,ScalarAttrData,ArrayAttrData,iStat=iStat)
 
             
         CLASS DEFAULT

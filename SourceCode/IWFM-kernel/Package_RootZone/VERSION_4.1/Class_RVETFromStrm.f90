@@ -193,7 +193,7 @@ CONTAINS
     
     !Store old data in temporary array and append new element ID
     ALLOCATE (iTempArray(iNElems+1))
-    iTempArray(1:iNElems) = StrmToElem%iElems
+    IF (iNElems .GT. 0) iTempArray(1:iNElems) = StrmToElem%iElems
     iNElems               = iNElems + 1
     iTempArray(iNElems  ) = iElem
     
@@ -229,7 +229,7 @@ CONTAINS
     DO indx=1,RVETFromStrm%iNStrmNodes
         DEALLOCATE (RVETFromStrm%StrmToElem(indx)%iElems ,STAT=iErrorCode)
     END DO
-    DO indx=1,SIZE(RVETFromStrm%ElemToStrm)
+    DO indx=1,NElemToStrm(RVETFromStrm)
         DEALLOCATE (RVETFromStrm%ElemToStrm(indx)%rETStrm_Required , RVETFromStrm%ElemToStrm(indx)%rETStrm_Actual ,STAT=iErrorCode)
     END DO
     DEALLOCATE (RVETFromStrm%StrmToElem , RVETFromStrm%ElemToStrm , STAT=iErrorCode)
@@ -346,7 +346,7 @@ CONTAINS
     !Local variables
     INTEGER :: indxElem
     
-    DO indxElem=1,SIZE(RVETFromStrm%ElemToStrm)
+    DO indxElem=1,NElemToStrm(RVETFromStrm)
         rElemET(indxElem) = SUM(RVETFromStrm%ElemToStrm(indxElem)%rETStrm_Actual)
     END DO
     
@@ -469,7 +469,7 @@ CONTAINS
     !Local variables
     INTEGER :: indxElem
     
-    DO indxElem=1,SIZE(RVETFromStrm%ElemToStrm)
+    DO indxElem=1,NElemToStrm(RVETFromStrm)
         RVETFromStrm%ElemToStrm(indxElem)%rETStrm_Required = rRVETRequired(:,indxElem)
     END DO
 
@@ -553,11 +553,23 @@ CONTAINS
     !Local variables
     INTEGER :: indxElem
     
-    DO indxElem=1,SIZE(RVETFromStrm%ElemToStrm)
+    DO indxElem=1,NElemToStrm(RVETFromStrm)
         RVETFromStrm%ElemToStrm(indxElem)%rETStrm_Required = 0.0
         RVETFromStrm%ElemToStrm(indxElem)%rETStrm_Actual   = 0.0
     END DO
     
   END SUBROUTINE AdvanceState
+
+  ! -------------------------------------------------------------
+  ! --- NUMBER OF ELEMENT-TO-STREAM CONNECTIONS (the list is not allocated when streams are not simulated)
+  ! -------------------------------------------------------------
+  PURE FUNCTION NElemToStrm(RVETFromStrm) RESULT(iN)
+    CLASS(RVETFromStrmType),INTENT(IN) :: RVETFromStrm
+    INTEGER                            :: iN
+    
+    iN = 0
+    IF (ALLOCATED(RVETFromStrm%ElemToStrm)) iN = SIZE(RVETFromStrm%ElemToStrm)
+    
+  END FUNCTION NElemToStrm
 
 END MODULE

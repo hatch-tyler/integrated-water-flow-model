@@ -31,10 +31,13 @@ MODULE Package_ComponentConnectors
                                           Supply_New                              , &
                                           Supply_GetDestination                   , &
                                           Supply_GetPurpose                       , &
+                                          Supply_GetPurpose_Values                , &
                                           Supply_GetSupply                        , &
+                                          Supply_GetSupply_Values                 , &
                                           Supply_SetIrigFracsRead                 , &
                                           Supply_SetSupplySpecs                   , &
                                           Supply_CheckSupplyDestinationConnection , &
+                                          Supply_CheckConnection_Values           , &
                                           Supply_ResetIrigFracs                   
   IMPLICIT NONE
   

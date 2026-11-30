@@ -874,7 +874,8 @@ CONTAINS
     SourcesRequired_Original = SourcesRequired
     SourcesRequired          = SourcesActual
     IrigFracs_Original       = IrigFracs
-    ALLOCATE (SupplyToDest_Original , SOURCE=SupplyDestConnector%SupplyToDestination)
+    ALLOCATE (SupplyToDest_Original(SupplyDestConnector%NSupply))   !Copied by assignment: gfortran's ALLOCATE(SOURCE=) does not
+    SupplyToDest_Original = SupplyDestConnector%SupplyToDestination  !copy the allocatable components, so freeing the copy freed them
 
     ASSOCIATE (pSupplyToDest => SupplyDestConnector%SupplyToDestination , &
                pDestToSupply => SupplyDestConnector%DestinationToSupply )
@@ -933,7 +934,7 @@ CONTAINS
             END DO
           
             !Adjust supply
-            CALL Adjust(f_iLandUse_Ag,Toler,lAdjustSuppliesForADest,SourcesMax,pDestToSupply(indxDest),pSupplyToDest,SourcesActual,SourcesRequired)
+            CALL AdjustDestSupplies(f_iLandUse_Ag,Toler,lAdjustSuppliesForADest,SourcesMax,pDestToSupply(indxDest),pSupplyToDest,SourcesActual,SourcesRequired)
           
           END DO Ag_Supply_Adjustment_Loop
 
@@ -975,7 +976,7 @@ CONTAINS
             END DO
           
             !Adjust supply
-            CALL Adjust(f_iLandUse_Urb,Toler,lAdjustSuppliesForADest,SourcesMax,pDestToSupply(indxDest),pSupplyToDest,SourcesActual,SourcesRequired)
+            CALL AdjustDestSupplies(f_iLandUse_Urb,Toler,lAdjustSuppliesForADest,SourcesMax,pDestToSupply(indxDest),pSupplyToDest,SourcesActual,SourcesRequired)
           
           END DO Urb_Supply_Adjustment_Loop
           
@@ -1037,7 +1038,7 @@ CONTAINS
     ! ############################################
     ! --- ADJUST SUPPLIES FOR AN ELEMENT
     ! ############################################
-    SUBROUTINE Adjust(iAdjustFor,Toler,lAdjustSupplies,SourcesMax,DestToSupply,SupplyToDest,SourcesActual,SourcesRequired)
+    SUBROUTINE AdjustDestSupplies(iAdjustFor,Toler,lAdjustSupplies,SourcesMax,DestToSupply,SupplyToDest,SourcesActual,SourcesRequired)
       INTEGER,INTENT(IN)                       :: iAdjustFor
       REAL(8),INTENT(IN)                       :: Toler,SourcesActual(:),SourcesMax(:)
       LOGICAL,INTENT(IN)                       :: lAdjustSupplies(:)
@@ -1113,7 +1114,7 @@ CONTAINS
           END ASSOCIATE
       END DO
 
-    END SUBROUTINE Adjust
+    END SUBROUTINE AdjustDestSupplies
     
   END SUBROUTINE AdjustSupplies
 
@@ -1285,8 +1286,8 @@ CONTAINS
     TYPE(SupplyAdjustmentType),INTENT(IN) :: SupplyAdjustment
     TYPE(AppGWType),INTENT(IN)            :: AppGW
     INTEGER,INTENT(IN)                    :: iSupplyType
-    LOGICAL                               :: lAdjustable
     LOGICAL,OPTIONAL,INTENT(IN)           :: lIgnoreIterLimit  !Ignore the maximum number of pumping adjustment iterations
+    LOGICAL                               :: lAdjustable
     
     !Local variables 
     INTEGER             :: iIter,NPumps,indxPump,iPumpType,ErrorCode

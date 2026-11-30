@@ -1065,7 +1065,7 @@ CONTAINS
     !Local variables
     INTEGER               :: iHydType,iFileReadCode,iNData,iErrorCode,iNDataReturn,iDeltaT_InMinutes,iNIntervals
     REAL(8)               :: rFactor,rDummy
-    CHARACTER             :: cDate*f_iTimeStampLength
+    CHARACTER             :: cDate*(f_iTimeStampLength)
     REAL(8),ALLOCATABLE   :: rDates_Local(:),rValues_Local(:)
     TYPE(GenericFileType) :: InFile
     
@@ -1077,7 +1077,7 @@ CONTAINS
     IF (iStat .EQ. -1) RETURN
     
     !Read hydrograph type (flow or stream surface elevation?)
-    CALL InFile%ReadData('/Stream_Hydrographs','HydrographType',ScalarAttrData=iHydType,iStat=iStat)
+    CALL InFile%ReadAttribute('/Stream_Hydrographs','HydrographType',ScalarAttrData=iHydType,iStat=iStat)
     
     !Data type and conversion factor
     IF (iHydType .EQ. iHydFlow) THEN
@@ -1510,7 +1510,18 @@ CONTAINS
     CLASS(AppStreamType),INTENT(IN)       :: AppStream
     TYPE(FlowDestinationType),ALLOCATABLE :: Destination(:)
     
-    IF (AppStream%lDefined) CALL Supply_GetDestination(AppStream%Me%AppDiverBypass%Diver%Deli , Destination)
+    !Local variables
+    INTEGER :: indx,ErrorCode
+    
+    !Copy the destinations diversion by diversion (what Supply_GetDestination does: gfortran mishandles
+    !the component section Diver%Deli passed as a polymorphic array)
+    IF (AppStream%lDefined) THEN
+        DEALLOCATE (Destination , STAT=ErrorCode)
+        ALLOCATE (Destination(AppStream%Me%AppDiverBypass%NDiver))
+        DO indx=1,AppStream%Me%AppDiverBypass%NDiver
+            Destination(indx) = AppStream%Me%AppDiverBypass%Diver(indx)%Deli%Destination
+        END DO
+    END IF
     
   END SUBROUTINE GetDiversionDestination
   

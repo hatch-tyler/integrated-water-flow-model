@@ -186,12 +186,14 @@ CONTAINS
     !Read tile drain data
     CALL TileDrain_New(AppTileDrain%Logger,TDFile,AppGrid,Stratigraphy,iStrmNodeIDs,TimeUnitConductance_TD,AppTileDrain%TileDrains,iStat)
     IF (iStat .EQ. -1) RETURN
+    IF (.NOT. ALLOCATED(AppTileDrain%TileDrains)) ALLOCATE (AppTileDrain%TileDrains(0))   !TileDrain_New leaves it unallocated when there are none
     NDrain              = SIZE(AppTileDrain%TileDrains)
     AppTileDrain%NDrain = NDrain
     
     !Read subsurface irrigation data
     CALL SubIrig_New(AppTileDrain%Logger,TDFile,AppGrid,Stratigraphy,TimeUnitConductance_SI,AppTileDrain%SubIrigs,iStat) 
     IF (iStat .EQ. -1) RETURN
+    IF (.NOT. ALLOCATED(AppTileDrain%SubIrigs)) ALLOCATE (AppTileDrain%SubIrigs(0))       !SubIrig_New leaves it unallocated when there are none
     NSubIrig              = SIZE(AppTileDrain%SubIrigs)
     AppTileDrain%NSubIrig = NSubIrig
     
@@ -213,8 +215,20 @@ CONTAINS
       END IF
     END IF
        
-    !Hydrograph print control data
-    CALL AppTileDrain%TileDrainHyd%New(AppTileDrain%Logger,IsForInquiry,cWorkingDirectory,AppGrid%AppNode%ID,AppTileDrain%SubIrigs%ID,AppTileDrain%TileDrains%ID,AppTileDrain%SubIrigs%iGWNode,AppTileDrain%TileDrains%iGWNode,TimeStep,TDFile,iStat)
+    !Hydrograph print control data (IDs and nodes as arrays: an empty list is not allocated)
+    BLOCK
+      INTEGER,ALLOCATABLE :: iSubIrigIDs(:),iSubIrigNodes(:),iTileDrainIDs(:),iTileDrainNodes(:)
+      ALLOCATE (iSubIrigIDs(NSubIrig) , iSubIrigNodes(NSubIrig) , iTileDrainIDs(NDrain) , iTileDrainNodes(NDrain))
+      IF (NSubIrig .GT. 0) THEN
+          iSubIrigIDs   = AppTileDrain%SubIrigs%ID
+          iSubIrigNodes = AppTileDrain%SubIrigs%iGWNode
+      END IF
+      IF (NDrain .GT. 0) THEN
+          iTileDrainIDs   = AppTileDrain%TileDrains%ID
+          iTileDrainNodes = AppTileDrain%TileDrains%iGWNode
+      END IF
+      CALL AppTileDrain%TileDrainHyd%New(AppTileDrain%Logger,IsForInquiry,cWorkingDirectory,AppGrid%AppNode%ID,iSubIrigIDs,iTileDrainIDs,iSubIrigNodes,iTileDrainNodes,TimeStep,TDFile,iStat)
+    END BLOCK
     IF (iStat .EQ. -1) RETURN
   
     !Close file

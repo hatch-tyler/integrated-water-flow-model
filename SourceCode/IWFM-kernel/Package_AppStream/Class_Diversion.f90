@@ -48,7 +48,8 @@ MODULE Class_Diversion
                                            LossDestination_New
   USE Package_ComponentConnectors  , ONLY: SupplyType               , &
                                            Supply_New               , &
-                                           Supply_GetPurpose  
+                                           Supply_GetPurpose        , &
+                                           Supply_GetPurpose_Values  
   IMPLICIT NONE
   
   
@@ -388,8 +389,13 @@ CONTAINS
         END IF
     END DO
     
-    !Instantiate deliveries as a Supply objects
-    CALL Supply_New(iColIrigFrac,iColAdjust,DeliDest,Diversions%Deli)
+    !Instantiate deliveries as a Supply objects (what Supply_New does, element by element: gfortran
+    !mishandles the component section Diversions%Deli passed as a polymorphic array)
+    DO indxDiver=1,NDiver
+        Diversions(indxDiver)%Deli%iColIrigFrac = iColIrigFrac(indxDiver)
+        Diversions(indxDiver)%Deli%iColAdjust   = iColAdjust(indxDiver)
+        Diversions(indxDiver)%Deli%Destination  = DeliDest(indxDiver)
+    END DO
     
     !Read the recharge zone data
     iDiverIDs = Diversions%Deli%ID
@@ -433,7 +439,8 @@ CONTAINS
     TYPE(DiversionType),INTENT(IN) :: Divers(:)
     INTEGER,INTENT(OUT)            :: iAgOrUrban(:),iStat
     
-    CALL Supply_GetPurpose(Divers%Deli,iAgOrUrban,iStat)
+    !The deliveries' values: gfortran mishandles the component section Divers%Deli passed as a polymorphic array
+    CALL Supply_GetPurpose_Values(Divers%Deli%IrigFracRead,iAgOrUrban,iStat)
     
   END SUBROUTINE Diversion_GetPurpose
 

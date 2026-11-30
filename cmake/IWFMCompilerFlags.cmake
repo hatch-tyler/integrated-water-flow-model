@@ -273,19 +273,36 @@ if(IWFM_USING_INTEL)
 elseif(IWFM_USING_GFORTRAN)
     # Note: Use -std=legacy to allow obsolete features (PAUSE, ASSIGN, assigned GOTO)
     # that exist in some IWFM source files (e.g., pgmres.f90, Ludcmp.f90)
+    # Reallocation on assignment stays on (the standard): IWFM relies on it for
+    # deferred-length character variables (cVersion = ALine(...)), which ifx's
+    # -assume norealloc_lhs still allocates but gfortran's -fno-realloc-lhs does
+    # not. Arrays then differ from ifx only where an allocatable array is assigned
+    # one of another shape, itself a bug (Debug -fcheck=bounds shows it).
     target_compile_options(iwfm_compiler_flags INTERFACE
         -std=legacy
         -ffree-line-length-none
         -cpp
-        -fno-realloc-lhs
         -fall-intrinsics
     )
 
-    # Static linking for gfortran
-    target_link_options(iwfm_compiler_flags INTERFACE
-        -static-libgfortran
-        -static-libgcc
-    )
+    # Position-independent code, so the kernel libraries can go into the
+    # shared library in the library layout (as for ifx)
+    if(NOT WIN32)
+        target_compile_options(iwfm_compiler_flags INTERFACE -fPIC)
+    endif()
+
+    # Preprocess every source (some use #ifdef _OPENMP). Without this, CMake
+    # adds -nocpp to .f90 files after -cpp, and the directives are rejected.
+    set(CMAKE_Fortran_PREPROCESS ON)
+
+    # Static linking for gfortran (IWFM_SHARED_RUNTIME: link them dynamically;
+    # needed for the shared library on Linux, whose libgfortran.a is not PIC)
+    if(NOT IWFM_SHARED_RUNTIME)
+        target_link_options(iwfm_compiler_flags INTERFACE
+            -static-libgfortran
+            -static-libgcc
+        )
+    endif()
 
     # Linker: 256MB stack for large models (C2VSimFG has 30,000+ nodes)
     target_link_options(iwfm_compiler_flags INTERFACE

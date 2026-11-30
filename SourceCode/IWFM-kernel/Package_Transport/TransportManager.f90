@@ -189,7 +189,7 @@ CONTAINS
      
     !--Create Particle Tracking Type
     IF (Transport%lParTrackDefined) THEN
-        Transport%LagrangianParticleTracking = CreateLagrangian(Transport%DataProvider, "ParticleTracking", IsForInquiry, STProjectFileNames(2), Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
+        CALL CreateLagrangian(Transport%LagrangianParticleTracking, Transport%DataProvider, "ParticleTracking", IsForInquiry, STProjectFileNames(2), Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
         IF (iStat .EQ. -1) RETURN
     END IF
         
@@ -231,8 +231,8 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- CREATE LAGRANGIAN TRANSPORT TYPES
   ! -------------------------------------------------------------
-  FUNCTION CreateLagrangian( DataProvider, LagrangianType, IsForInquiry, cFileName, cWorkingDirectory, AppGrid, Stratigraphy, TimeStep, iStat)   RESULT(Transport)
-    CLASS(TransportMethodType), ALLOCATABLE      :: Transport
+  SUBROUTINE CreateLagrangian( Transport, DataProvider, LagrangianType, IsForInquiry, cFileName, cWorkingDirectory, AppGrid, Stratigraphy, TimeStep, iStat)
+    CLASS(TransportMethodType), ALLOCATABLE, INTENT(OUT) :: Transport
     CLASS(TransportDataReaderType), INTENT(INOUT):: DataProvider
     CHARACTER(*), INTENT(IN)                     :: LagrangianType, cFileName, cWorkingDirectory
     LOGICAL, INTENT(IN)                          :: IsForInquiry
@@ -257,7 +257,7 @@ CONTAINS
             iStat = -1
     END SELECT
         
-  END FUNCTION CreateLagrangian
+  END SUBROUTINE CreateLagrangian
 
   
   ! -------------------------------------------------------------
@@ -309,7 +309,7 @@ CONTAINS
     
     SELECT CASE (Transport%iMethodSolTrans)
        CASE (1)  ! Instantiate Lagrangian Parcel Method
-           Transport%LagrangianSoluteTransport=CreateLagrangian(Transport%DataProvider, "SoluteTransport", IsForInquiry, cSolTransFile, Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
+           CALL CreateLagrangian(Transport%LagrangianSoluteTransport, Transport%DataProvider, "SoluteTransport", IsForInquiry, cSolTransFile, Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
            IF (iStat .EQ. -1) RETURN 
        CASE (2)  ! Instantiate FEM method
            

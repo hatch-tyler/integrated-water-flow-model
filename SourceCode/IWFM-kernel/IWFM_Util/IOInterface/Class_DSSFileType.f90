@@ -594,7 +594,7 @@ CONTAINS
   ! -------------------------------------------------------------
   SUBROUTINE SetParameters_DSSInFile(ThisFile,cPathNames,iNColumnsOfData,iStat,iNRowsOfData)
     CLASS(DSSInFileType)                               :: ThisFile
-    CHARACTER(LEN=f_iDefaultPathNameLength),INTENT(IN) :: cPathNames(:)
+    CHARACTER(LEN=*),INTENT(IN)                         :: cPathNames(:)   !Stored cut to f_iDefaultPathNameLength; the copy is used below
     INTEGER,INTENT(IN)                                 :: iNColumnsOfData
     INTEGER,INTENT(OUT)                                :: iStat
     INTEGER,OPTIONAL,INTENT(IN)                        :: iNRowsOfData
@@ -640,8 +640,8 @@ CONTAINS
                  cDPart,iDummyInt           , &
                  cEPart,iDummyInt           , &
                  cFPart,iDummyInt           , &
-                 cPathNames(indx)           , &
-                 LEN_TRIM(cPathNames(indx)) , &
+                 ThisFile%PathNames(indx)           , &
+                 LEN_TRIM(ThisFile%PathNames(indx)) , &
                  iErrorCode                 )
       IF (iErrorCode .NE. 0) THEN
           CALL ThisFile%Logger%SetLastMessage('Error in finding the interval length of a pathname in file '//ThisFile%pFileData%Name//'!',f_iFatal,ThisProcedure)
@@ -673,7 +673,7 @@ CONTAINS
       IF (SIZE(cPathNames) .LE. 1000) THEN
           iNVALS = 1
           CALL ZRRTS(ThisFile%pFileData%IFLTAB ,&
-                     cPathNames(indx)          ,&
+                     ThisFile%PathNames(indx)          ,&
                      '01JAN4000'               ,&
                      '0001'                    ,&
                      iNVALS                    ,&
@@ -691,7 +691,7 @@ CONTAINS
           IF (TRIM(UpperCase(cInterval)) .EQ. '1YEAR') THEN
               MessageArray(1) = 'Annual-interval data with Year-4000 flag is not allowed.'
               MessageArray(2) = 'It appears such a setup is used for pathname'
-              MessageArray(3) = TRIM(cPathNames(indx)) // '.'
+              MessageArray(3) = TRIM(ThisFile%PathNames(indx)) // '.'
               CALL ThisFile%Logger%SetLastMessage(MessageArray(1:3),f_iFatal,ThisProcedure)
               iStat = -1
               RETURN

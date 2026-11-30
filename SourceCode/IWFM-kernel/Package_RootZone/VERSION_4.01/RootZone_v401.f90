@@ -135,7 +135,7 @@ MODULE RootZone_v401
   ! -------------------------------------------------------------
   INTEGER,PARAMETER           :: f_iNLWUseZBudColumns                                  = 36  , &
                                  f_iNRootZoneZBudColumns                               = 79   
-  CHARACTER(LEN=43),PARAMETER :: f_cLWUseZBudgetColumnTitles(f_iNLWUseZBudColumns)     = ['Non-ponded Ag. Area'                           , &   
+  CHARACTER(LEN=43),PARAMETER :: f_cLWUseZBudgetColumnTitles(f_iNLWUseZBudColumns)     = [CHARACTER(LEN=43) :: 'Non-ponded Ag. Area'                           , &   
                                                                                           'Non-ponded Potential CUAW'                     , &   
                                                                                           'Non-ponded Ag. Supply Requirement (+)'         , &   
                                                                                           'Non-ponded Ag. Pumping (-)'                    , &   
@@ -171,7 +171,7 @@ MODULE RootZone_v401
                                                                                           'Urban Deliveries (-)'                          , &   
                                                                                           'Urban Inflow as Surface Runoff (-)'            , &   
                                                                                           'Urban Shortage (=)'                            ]     
-  CHARACTER(LEN=53),PARAMETER :: f_cRootZoneZBudgetColumnTitles(f_iNRootZoneZBudColumns) = ['Non-ponded Ag. Area'                                    , &     
+  CHARACTER(LEN=53),PARAMETER :: f_cRootZoneZBudgetColumnTitles(f_iNRootZoneZBudColumns) = [CHARACTER(LEN=53) :: 'Non-ponded Ag. Area'                                    , &     
                                                                                             'Non-ponded Ag. Potential ET'                            , &     
                                                                                             'Non-ponded Ag. Precipitation'                           , &     
                                                                                             'Non-ponded Ag. Runoff'                                  , &     
@@ -1067,7 +1067,7 @@ CONTAINS
     Header%ASCIIOutput%cNumberFormat    = '(A16,16(2X,F13.1),3X,17(2X,F13.1),3X,17(2X,F13.1),3X,16(2X,F13.1),3X,13(2X,F13.1))'
     
     !DSS pathnames
-    Header%cDSSFParts = ['NP_AG_AREA'            ,&
+    Header%cDSSFParts = [CHARACTER(LEN=LEN(Header%cDSSFParts)) :: 'NP_AG_AREA'            ,&
                          'NP_AG_POT_ET'          ,&   
                          'NP_AG_PRECIP'          ,&   
                          'NP_AG_RUNOFF'          ,&   
@@ -1371,7 +1371,7 @@ CONTAINS
     Header%ASCIIOutput%cNumberFormat    = '(A16,10(2X,F11.1),3X,10(2X,F11.1),3X,10(2X,F11.1),3X,6(2X,F11.1))'
     
     !DSS pathnames
-    Header%cDSSFParts = ['NP_AG_AREA'          ,&
+    Header%cDSSFParts = [CHARACTER(LEN=LEN(Header%cDSSFParts)) :: 'NP_AG_AREA'          ,&
                          'NP_AG_POTNL_CUAW'    ,&
                          'NP_AG_SUP_REQ'       ,&    
                          'NP_AG_PUMPING'       ,&
@@ -1645,7 +1645,7 @@ CONTAINS
     !Land and water use z-budget
     IF (iZBudgetType .EQ. f_iZBudgetType_LWU) THEN
         ALLOCATE (iColList(5) , iDataUnitTypes(5) , cFlowNames(5) , rValues(6,iNTimeSteps))
-        cFlowNames = ['Supply Requirement' , 'Pumping' , 'Deliveries' , 'Inflow as Surface Runoff' , 'Shortage']
+        cFlowNames = [CHARACTER(LEN=24) :: 'Supply Requirement' , 'Pumping' , 'Deliveries' , 'Inflow as Surface Runoff' , 'Shortage']
         SELECT CASE (iLUType)
             CASE (f_iLandUse_NonPondedAg)
                 iColList = [(indx,indx=3,7)]
@@ -1688,7 +1688,7 @@ CONTAINS
         SELECT CASE (iLUType)
             CASE (f_iLandUse_NonPondedAg)
                 ALLOCATE (iColList(7) , iDataUnitTypes(7) , cFlowNames(6) , rValues(8,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=9,15)]
                     
                 !Read data for the interval
@@ -1708,7 +1708,7 @@ CONTAINS
                 
             CASE (f_iLandUse_Rice)
                 ALLOCATE (iColList(8) , iDataUnitTypes(8) , cFlowNames(7) , rValues(9,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=25,32)]
                 
                 !Read data for the interval
@@ -1729,7 +1729,7 @@ CONTAINS
                 
             CASE (f_iLandUse_Refuge)
                 ALLOCATE (iColList(8) , iDataUnitTypes(8) , cFlowNames(7) , rValues(9,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=42,49)]
                 
                 !Read data for the interval
@@ -1750,7 +1750,7 @@ CONTAINS
                 
             CASE (f_iLandUse_Urb)
                 ALLOCATE (iColList(7) , iDataUnitTypes(7) , cFlowNames(6) , rValues(8,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=59,65)]
                 
                 !Read data for the interval
@@ -1770,7 +1770,7 @@ CONTAINS
                 
             CASE (f_iLandUse_NVRV)
                 ALLOCATE (iColList(7) , iDataUnitTypes(7) , cFlowNames(6) , rValues(8,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Stream Inflow for ET' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Stream Inflow for ET' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=72,78)]
                 
                 !Read data for the interval
@@ -1878,7 +1878,7 @@ CONTAINS
     !Land and water use z-budget
     IF (iZBudgetType .EQ. f_iZBudgetType_LWU) THEN
         ALLOCATE (iColList(5) , iDataUnitTypes(5) , cFlowNames(5) , rValues(6,iNTimeSteps))
-        cFlowNames = ['Supply Requirement' , 'Pumping' , 'Deliveries' , 'Inflow as Surface Runoff' , 'Shortage']
+        cFlowNames = [CHARACTER(LEN=24) :: 'Supply Requirement' , 'Pumping' , 'Deliveries' , 'Inflow as Surface Runoff' , 'Shortage']
         SELECT CASE (iLUType)
             CASE (f_iLandUse_NonPondedAg)
                 iColList = [(indx,indx=3,7)]
@@ -1921,7 +1921,7 @@ CONTAINS
         SELECT CASE (iLUType)
             CASE (f_iLandUse_NonPondedAg)
                 ALLOCATE (iColList(7) , iDataUnitTypes(7) , cFlowNames(6) , rValues(8,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=9,15)]
                     
                 !Read data for the interval
@@ -1941,7 +1941,7 @@ CONTAINS
                 
             CASE (f_iLandUse_Rice)
                 ALLOCATE (iColList(8) , iDataUnitTypes(8) , cFlowNames(7) , rValues(9,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=25,32)]
                 
                 !Read data for the interval
@@ -1962,7 +1962,7 @@ CONTAINS
                 
             CASE (f_iLandUse_Refuge)
                 ALLOCATE (iColList(8) , iDataUnitTypes(8) , cFlowNames(7) , rValues(9,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=42,49)]
                 
                 !Read data for the interval
@@ -1983,7 +1983,7 @@ CONTAINS
                 
             CASE (f_iLandUse_Urb)
                 ALLOCATE (iColList(7) , iDataUnitTypes(7) , cFlowNames(6) , rValues(8,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=59,65)]
                 
                 !Read data for the interval
@@ -2003,7 +2003,7 @@ CONTAINS
                 
             CASE (f_iLandUse_NVRV)
                 ALLOCATE (iColList(7) , iDataUnitTypes(7) , cFlowNames(6) , rValues(8,iNTimeSteps))
-                cFlowNames = ['Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Stream Inflow for ET' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Stream Inflow for ET' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=72,78)]
                 
                 !Read data for the interval

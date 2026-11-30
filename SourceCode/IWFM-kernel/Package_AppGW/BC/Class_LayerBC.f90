@@ -69,6 +69,7 @@ MODULE Class_LayerBC
             LayerBC_InitGeneralHeadBC              , &
             LayerBC_InitConstrainedGeneralHeadBC   , &
             LayerBC_Kill                           , &
+            LayerBC_AllocateEmptyLists             , &
             LayerBC_GetNNodesWithBC                , &
             LayerBC_GetNodesWithBC                 , &
             LayerBC_GetTSFlowBCColumns             , &
@@ -173,7 +174,7 @@ MODULE Class_LayerBC
                                  f_iSpHeadBCID         = 2 , &  !Specified head
                                  f_iGHBCID             = 3 , &  !General head boundary
                                  f_iConstrainedGHBCID  = 4      !Constrained general head boundary
-  CHARACTER(LEN=29),PARAMETER :: f_cBCDescriptor(4) = ['specified flow b.c.'          , &
+  CHARACTER(LEN=29),PARAMETER :: f_cBCDescriptor(4) = [CHARACTER(LEN=29) :: 'specified flow b.c.'          , &
                                                        'specified head b.c.'          , &
                                                        'general head b.c.'            , &
                                                        'constrained general head b.c.']
@@ -809,6 +810,26 @@ CONTAINS
 ! ******************************************************************
 
   ! -------------------------------------------------------------
+  ! --- GIVE EVERY LAYER EMPTY B.C. LISTS FOR THE B.C. TYPES IT DOES NOT HAVE
+  ! --- (the lists are used in array expressions, which an unallocated list makes undefined)
+  ! -------------------------------------------------------------
+  SUBROUTINE LayerBC_AllocateEmptyLists(LayerBC)
+    TYPE(LayerBCType) :: LayerBC(:)
+    
+    !Local variables
+    INTEGER :: indxLayer
+    
+    DO indxLayer=1,SIZE(LayerBC)
+        IF (.NOT. ALLOCATED(LayerBC(indxLayer)%SpecFlowBC))      ALLOCATE (LayerBC(indxLayer)%SpecFlowBC(0))
+        IF (.NOT. ALLOCATED(LayerBC(indxLayer)%SpecHeadBC))      ALLOCATE (LayerBC(indxLayer)%SpecHeadBC(0))
+        IF (.NOT. ALLOCATED(LayerBC(indxLayer)%GHBC))            ALLOCATE (LayerBC(indxLayer)%GHBC(0))
+        IF (.NOT. ALLOCATED(LayerBC(indxLayer)%ConstrainedGHBC)) ALLOCATE (LayerBC(indxLayer)%ConstrainedGHBC(0))
+    END DO
+    
+  END SUBROUTINE LayerBC_AllocateEmptyLists
+  
+  
+  ! -------------------------------------------------------------
   ! --- KILL LAYER B.C. DATA
   ! -------------------------------------------------------------
   SUBROUTINE LayerBC_Kill(LayerBC)
@@ -883,7 +904,10 @@ CONTAINS
     END DO
     
     !Return if there are no time series flow boundary conditions
-    IF (iCount .EQ. 0) RETURN
+    IF (iCount .EQ. 0) THEN
+        IF (.NOT. ALLOCATED(iTSColumns)) ALLOCATE (iTSColumns(0))   !An empty list, not an unallocated one (callers take its SIZE)
+        RETURN
+    END IF
     
     !Store unique column numbers in return array
     CALL GetUniqueArrayComponents(iTSColumnList(1:iCount),iTSColumns)
@@ -939,7 +963,10 @@ CONTAINS
     END DO
     
     !Return if there are no time series head boundary conditions
-    IF (iCount .EQ. 0) RETURN
+    IF (iCount .EQ. 0) THEN
+        IF (.NOT. ALLOCATED(iTSColumns)) ALLOCATE (iTSColumns(0))   !An empty list, not an unallocated one (callers take its SIZE)
+        RETURN
+    END IF
     
     !Store unique column numbers in return array
     CALL GetUniqueArrayComponents(iTSColumnList(1:iCount),iTSColumns)
@@ -973,22 +1000,22 @@ CONTAINS
     
     !Nodes with specified flow b.c.
     iCount_L           = LayerBC%NSpecFlowBC 
-    iNodes(1:iCount_L) = LayerBC%SpecFlowBC%iNode
+    IF (LayerBC%NSpecFlowBC .GT. 0) iNodes(1:iCount_L) = LayerBC%SpecFlowBC%iNode
     
     !Nodes with specified head b.c.
     iCount_S                  = iCount_L + 1
     iCount_L                  = iCount_L + LayerBC%NSpecHeadBC
-    iNodes(iCount_S:iCount_L) = LayerBC%SpecHeadBC%iNode
+    IF (LayerBC%NSpecHeadBC .GT. 0) iNodes(iCount_S:iCount_L) = LayerBC%SpecHeadBC%iNode
     
     !Nodes with general head b.c.
     iCount_S                  = iCount_L + 1
     iCount_L                  = iCount_L + LayerBC%NGHBC
-    iNodes(iCount_S:iCount_L) = LayerBC%GHBC%iNode
+    IF (LayerBC%NGHBC .GT. 0) iNodes(iCount_S:iCount_L) = LayerBC%GHBC%iNode
     
     !Nodes with constrained general head b.c.
     iCount_S                  = iCount_L + 1
     iCount_L                  = iCount_L + LayerBC%NConstrainedGHBC
-    iNodes(iCount_S:iCount_L) = LayerBC%ConstrainedGHBC%iNode
+    IF (LayerBC%NConstrainedGHBC .GT. 0) iNodes(iCount_S:iCount_L) = LayerBC%ConstrainedGHBC%iNode
     
   END FUNCTION LayerBC_GetNodesWithBC
   
@@ -1218,6 +1245,7 @@ CONTAINS
         CASE (f_iSpFlowBCID)
             !No specified flow b.c. listed yet
             IF (LayerBC%NSpecFlowBC .EQ. 0) THEN
+                IF (ALLOCATED(LayerBC%SpecFlowBC)) DEALLOCATE (LayerBC%SpecFlowBC)   !An empty list
                 ALLOCATE (LayerBC%SpecFlowBC(1))
                 LayerBC%SpecFlowBC(1)%iNode     = iNode
                 LayerBC%SpecFlowBC(1)%iTSColumn = iTSColLocal
@@ -1230,7 +1258,7 @@ CONTAINS
                     iNBC                = LayerBC%NSpecFlowBC
                     LayerBC%NSpecFlowBC = iNBC + 1
                     ALLOCATE (TempSpecFlowBC(iNBC+1))
-                    TempSpecFlowBC(1:iNBC)           = LayerBC%SpecFlowBC
+                    IF (iNBC .GT. 0) TempSpecFlowBC(1:iNBC)           = LayerBC%SpecFlowBC
                     TempSpecFlowBC(iNBC+1)%iNode     = iNode
                     TempSpecFlowBC(iNBC+1)%iTSColumn = iTSColLocal
                     CALL MOVE_ALLOC(TempSpecFlowBC , LayerBC%SpecFlowBC)
@@ -1251,6 +1279,7 @@ CONTAINS
         CASE (f_iSpHeadBCID)
             !No specified head b.c. listed yet
             IF (LayerBC%NSpecHeadBC .EQ. 0) THEN
+                IF (ALLOCATED(LayerBC%SpecHeadBC)) DEALLOCATE (LayerBC%SpecHeadBC)   !An empty list
                 ALLOCATE (LayerBC%SpecHeadBC(1))
                 LayerBC%SpecHeadBC(1)%iNode     = iNode
                 LayerBC%SpecHeadBC(1)%iTSColumn = iTSColLocal
@@ -1263,7 +1292,7 @@ CONTAINS
                     iNBC                = LayerBC%NSpecHeadBC
                     LayerBC%NSpecHeadBC = iNBC + 1
                     ALLOCATE (TempSpecHeadBC(iNBC+1))
-                    TempSpecHeadBC(1:iNBC)           = LayerBC%SpecHeadBC
+                    IF (iNBC .GT. 0) TempSpecHeadBC(1:iNBC)           = LayerBC%SpecHeadBC
                     TempSpecHeadBC(iNBC+1)%iNode     = iNode
                     TempSpecHeadBC(iNBC+1)%iTSColumn = iTSColLocal
                     CALL MOVE_ALLOC(TempSpecHeadBC , LayerBC%SpecHeadBC)
@@ -1284,6 +1313,7 @@ CONTAINS
         CASE (f_iGHBCID)
             !No general head b.c. listed yet
             IF (LayerBC%NGHBC .EQ. 0) THEN
+                IF (ALLOCATED(LayerBC%GHBC)) DEALLOCATE (LayerBC%GHBC)   !An empty list
                 ALLOCATE (LayerBC%GHBC(1))
                 LayerBC%GHBC(1)%iNode        = iNode
                 LayerBC%GHBC(1)%iTSColumn    = iTSColLocal
@@ -1294,7 +1324,7 @@ CONTAINS
                     iNBC          = LayerBC%NGHBC
                     LayerBC%NGHBC = iNBC + 1
                     ALLOCATE (TempGHBC(iNBC+1))
-                    TempGHBC(1:iNBC)              = LayerBC%GHBC
+                    IF (iNBC .GT. 0) TempGHBC(1:iNBC)              = LayerBC%GHBC
                     TempGHBC(iNBC+1)%iNode        = iNode
                     TempGHBC(iNBC+1)%iTSColumn    = iTSColLocal
                     TempGHBC(iNBC+1)%rConductance = rConductance
@@ -1307,6 +1337,7 @@ CONTAINS
         CASE (f_iConstrainedGHBCID)
             !No constrained general head b.c. listed yet
             IF (LayerBC%NConstrainedGHBC .EQ. 0) THEN
+                IF (ALLOCATED(LayerBC%ConstrainedGHBC)) DEALLOCATE (LayerBC%ConstrainedGHBC)   !An empty list
                 ALLOCATE (LayerBC%ConstrainedGHBC(1))
                 LayerBC%ConstrainedGHBC(1)%iNode               = iNode
                 LayerBC%ConstrainedGHBC(1)%iTSColumn           = iTSColLocal
@@ -1319,7 +1350,7 @@ CONTAINS
                     iNBC                     = LayerBC%NConstrainedGHBC
                     LayerBC%NConstrainedGHBC = iNBC + 1
                     ALLOCATE (TempConstrainedGHBC(iNBC+1))
-                    TempConstrainedGHBC(1:iNBC)                     = LayerBC%ConstrainedGHBC
+                    IF (iNBC .GT. 0) TempConstrainedGHBC(1:iNBC)                     = LayerBC%ConstrainedGHBC
                     TempConstrainedGHBC(iNBC+1)%iNode               = iNode
                     TempConstrainedGHBC(iNBC+1)%iTSColumn           = iTSColLocal
                     TempConstrainedGHBC(iNBC+1)%rConstrainingBCHead = rConstrainingBCHead
