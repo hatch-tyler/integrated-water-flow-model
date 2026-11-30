@@ -4686,7 +4686,7 @@ CONTAINS
         RDeli_Urb                     = RegionalDeliveries(NRegions,RootZone,f_iLandUse_Urb)
         RUpstrmRunoff_Ag(1:NRegions)  = UpstrmRunoffToLandUse(RootZone,AppGrid,f_iLandUse_Ag)     ;  RUpstrmRunoff_Ag(NRegions+1) = SUM(RUpstrmRunoff_Ag(1:NRegions))
         RUpstrmRunoff_Urb(1:NRegions) = UpstrmRunoffToLandUse(RootZone,AppGrid,f_iLandUse_Urb)    ;  RUpstrmRunoff_Urb(NRegions+1) = SUM(RUpstrmRunoff_Urb(1:NRegions))
-        RUpstrmRunoff_NV              = UpstrmRunoffToLandUse(RootZone,AppGrid,f_iLandUse_NVRV)   ;  RUpstrmRunoff_NV(NRegions+1) = SUM(RUpstrmRunoff_NV(1:NRegions))
+        RUpstrmRunoff_NV(1:NRegions)  = UpstrmRunoffToLandUse(RootZone,AppGrid,f_iLandUse_NVRV)   ;  RUpstrmRunoff_NV(NRegions+1) = SUM(RUpstrmRunoff_NV(1:NRegions))
         RLUArea_Ag                    = RegionalLUArea(NRegions,RootZone,f_iLandUse_Ag)
         RLUArea_Urb                   = RegionalLUArea(NRegions,RootZone,f_iLandUse_Urb)
         RLUArea_NV                    = RegionalLUArea(NRegions,RootZone,f_iLandUse_NVRV)

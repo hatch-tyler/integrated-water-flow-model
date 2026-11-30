@@ -642,6 +642,14 @@ CONTAINS
     CALL CheckTSDataPointers(RootZone,iElemIDs,Precip,ET,iStat,RootZone%Logger)
     IF (iStat .EQ. -1) RETURN
     
+    !This version does not compile the element surface flow destination lists of the earlier versions, whose
+    !procedures it inherits and which loop over them: empty lists rather than unallocated ones
+    IF (.NOT. ALLOCATED(RootZone%ElemFlowToElements))   ALLOCATE (RootZone%ElemFlowToElements(0))
+    IF (.NOT. ALLOCATED(RootZone%ElemFlowToSubregions)) ALLOCATE (RootZone%ElemFlowToSubregions(0))
+    IF (.NOT. ALLOCATED(RootZone%ElemFlowToStreams))    ALLOCATE (RootZone%ElemFlowToStreams(0))
+    IF (.NOT. ALLOCATED(RootZone%ElemFlowToLakes))      ALLOCATE (RootZone%ElemFlowToLakes(0))
+    IF (.NOT. ALLOCATED(RootZone%ElemFlowToOutside))    ALLOCATE (RootZone%ElemFlowToOutside(0))
+    
     !Close file
     CALL RootZoneParamFile%Kill()
         

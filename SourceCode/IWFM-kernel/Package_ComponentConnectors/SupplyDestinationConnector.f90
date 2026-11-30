@@ -485,7 +485,7 @@ CONTAINS
       
       ALLOCATE (iTempSupplies(nSupply+1) , iTempIndexInServedDest(nSupply+1))
       IF (nSupply .GT. 0) iTempSupplies(1:nSupply)          = Connector%iSupplies
-      iTempIndexInServedDest(1:nSupply) = Connector%iIndexInServedDest
+      IF (nSupply .GT. 0) iTempIndexInServedDest(1:nSupply) = Connector%iIndexInServedDest
       iTempSupplies(nSupply+1)          = indxSupply
       iTempIndexInServedDest(nSupply+1) = indxDest
       
