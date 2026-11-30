@@ -23,6 +23,8 @@
 MODULE Class_ZBudget
   USE,INTRINSIC :: ISO_C_BINDING , ONLY: C_INT                     , &
                                          C_CHAR                  
+  USE ISO_FORTRAN_ENV            , ONLY: IOSTAT_END               , &
+                                          IOSTAT_EOR
   USE MessageLogger              , ONLY: MessageLoggerType         , &
                                          MessageArray              , &
                                          f_iFatal                  , &
@@ -1062,30 +1064,20 @@ CONTAINS
     
     !If the output is to text file, merge temp files
     IF (lPrintToTextFile) THEN
-        cFile1 = cOutDirectory // 'Zone' // TRIM(IntToText(iPrintZones(1))) // '.dat'
-        CALL TempZoneOutFiles(1)%Kill()
-!DIR$ IF (linux .NE. 1)
-        DO indxPrint=2,iNPrintZones
-            cFile2 = cOutDirectory // 'Zone'// TRIM(IntToText(iPrintZones(indxPrint))) // '.dat'
-            CALL EXECUTE_COMMAND_LINE('ECHO. >> ' // TRIM(cFile1))
-            CALL EXECUTE_COMMAND_LINE('ECHO. >> ' // TRIM(cFile1))
-            CALL EXECUTE_COMMAND_LINE('TYPE ' // TRIM(cFile2) // ' >> ' // TRIM(cFile1))
-            CALL TempZoneOutFiles(indxPrint)%Kill('DELETE')
+        !Merge the zone files into the output file, in zone order with two blank lines between zones
+        !(in Fortran rather than with shell commands, which differ between platforms; the Intel
+        !!DIR$ IF (linux) selection between them is not seen by other compilers)
+        DO indxPrint=1,iNPrintZones
+            CALL TempZoneOutFiles(indxPrint)%Kill()
         END DO
-        CALL DummyFile%New(FileName=TRIM(cOutputFileName),InputFile=.FALSE.,iStat=iStat)
-        IF (iStat .EQ. -1) RETURN  
-        CALL DummyFile%Kill('DELETE')
-        CALL EXECUTE_COMMAND_LINE('RENAME ' // TRIM(cFile1) // ' ' // cPureOutFileName)
-!DIR$ ELSE
-        DO indxPrint=2,iNPrintZones
-            cFile2 = 'Zone'// TRIM(IntToText(iPrintZones(indxPrint))) // '.dat'
-            CALL EXECUTE_COMMAND_LINE('echo >> ' // TRIM(cFile1))
-            CALL EXECUTE_COMMAND_LINE('echo >> ' // TRIM(cFile1))
-            CALL EXECUTE_COMMAND_LINE('cat ' // TRIM(cFile2) // ' >> ' // TRIM(cFile1))
-            CALL TempZoneOutFiles(indxPrint)%Kill('DELETE')
-        END DO
-        CALL EXECUTE_COMMAND_LINE('mv -f ' // TRIM(cFile1) // ' ' // TRIM(cOutputFileName))
-!DIR$ END IF
+        BLOCK
+          CHARACTER(LEN=LEN(cFile1)) :: cZoneFiles(iNPrintZones)
+          DO indxPrint=1,iNPrintZones
+              cZoneFiles(indxPrint) = cOutDirectory // 'Zone' // TRIM(IntToText(iPrintZones(indxPrint))) // '.dat'
+          END DO
+          CALL MergeTextFiles(cZoneFiles , TRIM(cOutputFileName) , ZBudget%Logger , iStat)
+        END BLOCK
+        IF (iStat .EQ. -1) RETURN
     END IF
     
     !Close output files
@@ -1948,6 +1940,61 @@ CONTAINS
     END DO
     
   END SUBROUTINE ReplaceMarkers
+
+
+  ! -------------------------------------------------------------
+  ! --- MERGE TEXT FILES INTO ONE, TWO LINES OF ONE BLANK BETWEEN FILES, AND DELETE THEM
+  ! -------------------------------------------------------------
+  SUBROUTINE MergeTextFiles(cFiles,cOutFile,Logger,iStat)
+    CHARACTER(LEN=*),INTENT(IN)           :: cFiles(:),cOutFile
+    TYPE(MessageLoggerType),INTENT(INOUT) :: Logger
+    INTEGER,INTENT(OUT)                   :: iStat
+    
+    !Local variables
+    CHARACTER(LEN=ModNameLen+14),PARAMETER :: ThisProcedure = ModName // 'MergeTextFiles'
+    INTEGER                                :: iOut,iIn,indxFile,iErr,nChars
+    CHARACTER(LEN=4096)                    :: cBuffer
+    CHARACTER(:),ALLOCATABLE               :: cLine
+    
+    iStat = 0
+    OPEN (NEWUNIT=iOut,FILE=cOutFile,STATUS='REPLACE',ACTION='WRITE',FORM='FORMATTED',RECL=2**24,IOSTAT=iErr)
+    IF (iErr .NE. 0) THEN
+        CALL Logger%SetLastMessage('Error in opening file '//cOutFile//' for writing!',f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
+    END IF
+    DO indxFile=1,SIZE(cFiles)
+        OPEN (NEWUNIT=iIn,FILE=TRIM(cFiles(indxFile)),STATUS='OLD',ACTION='READ',FORM='FORMATTED',RECL=2**24,IOSTAT=iErr)
+        IF (iErr .NE. 0) THEN
+            CALL Logger%SetLastMessage('Error in opening file '//TRIM(cFiles(indxFile))//' for reading!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+        IF (indxFile .GT. 1) THEN
+            WRITE (iOut,'(A)') ' '   !As the Windows ECHO. >> file wrote: a single blank
+            WRITE (iOut,'(A)') ' '
+        END IF
+        !Copy line by line, each line whole (read in pieces of any length)
+        DO
+            cLine = ''
+            DO
+                READ (iIn,'(A)',ADVANCE='NO',SIZE=nChars,IOSTAT=iErr) cBuffer
+                cLine = cLine // cBuffer(1:nChars)
+                IF (iErr .NE. 0) EXIT
+            END DO
+            IF (iErr .EQ. IOSTAT_END) EXIT
+            IF (iErr .NE. IOSTAT_EOR) THEN
+                CALL Logger%SetLastMessage('Error in reading file '//TRIM(cFiles(indxFile))//'!',f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
+            WRITE (iOut,'(A)') cLine
+        END DO
+        CLOSE (iIn,STATUS='DELETE')
+    END DO
+    CLOSE (iOut)
+    
+  END SUBROUTINE MergeTextFiles
 
 
 END MODULE

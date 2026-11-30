@@ -1867,7 +1867,7 @@ CONTAINS
     ALLOCATE (cColumnHeaders(pLocation%NDataColumns+1,OutputData%ASCIIOutput%NColumnHeaderLines) , &
               cTempHeaders(pLocation%NDataColumns+1)                                             )
     cColumnHeaders    = pLocation%cColumnHeaders
-    ALLOCATE (CHARACTER(LEN=f_iColumnHeaderLen*(pLocation%NDataColumns+1)) :: cColumnHeaderLine)  
+    ALLOCATE (CHARACTER(LEN=f_iColumnHeaderLen*(pLocation%NDataColumns+1)+pLocation%NDataColumns+1) :: cColumnHeaderLine)   !+1 per column: see ReplaceA0  
     cColumnHeaderLine = REPEAT(' ',LEN(cColumnHeaderLine)) !Compiler bug: simply setting variable to '' re-allocates it as zero length string
     
     !Modify the titles for location name, area, area unit, volume unit and length unit
@@ -1895,7 +1895,9 @@ CONTAINS
     !Prepare column header lines and print
     DO indxLine=1,OutputData%ASCIIOutput%NColumnHeaderLines
         cTempHeaders = cColumnHeaders(:,indxLine)
-        WRITE (cColumnHeaderLine,TRIM(pLocation%cColumnHeadersFormatSpec(indxLine))) cTempHeaders 
+        !A0 (an Intel extension) writes the blank headers after the dashes of the last header line as
+        !nothing; ReplaceA0 makes it A1, a blank each, which TRIM removes below
+        WRITE (cColumnHeaderLine,ReplaceA0(TRIM(pLocation%cColumnHeadersFormatSpec(indxLine)))) cTempHeaders 
         CALL File%WriteData(TRIM(cColumnHeaderLine))
     END DO
     
@@ -2249,5 +2251,38 @@ CONTAINS
     END IF
 
   END SUBROUTINE AdjustOutputTimes
+
+  ! -------------------------------------------------------------
+  ! --- A FORMAT WITH THE ZERO-WIDTH A0 EDIT DESCRIPTOR (AN INTEL EXTENSION) WRITTEN WITH A1
+  ! -------------------------------------------------------------
+  PURE FUNCTION ReplaceA0(cFormat) RESULT(cOut)
+    CHARACTER(LEN=*),INTENT(IN) :: cFormat
+    CHARACTER(:),ALLOCATABLE    :: cOut
+    
+    !Local variables
+    INTEGER   :: i,n
+    CHARACTER :: cBefore,cAfter
+    
+    n    = LEN(cFormat)
+    cOut = ''
+    i    = 1
+    DO WHILE (i .LE. n)
+        IF (i .LT. n) THEN
+            IF (cFormat(i:i+1) .EQ. 'A0') THEN
+                cBefore = ','  ;  IF (i .GT. 1)   cBefore = cFormat(i-1:i-1)
+                cAfter  = ')'  ;  IF (i+2 .LE. n) cAfter  = cFormat(i+2:i+2)
+                IF (INDEX('0123456789(,',cBefore).GT.0  .AND.  INDEX('),',cAfter).GT.0) THEN
+                    cOut = cOut // 'A1'
+                    i    = i + 2
+                    CYCLE
+                END IF
+            END IF
+        END IF
+        cOut = cOut // cFormat(i:i)
+        i    = i + 1
+    END DO
+    
+  END FUNCTION ReplaceA0
+
 
 END MODULE
