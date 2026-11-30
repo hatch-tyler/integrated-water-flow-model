@@ -1431,7 +1431,7 @@ CONTAINS
     iStat = 0
     
     !Return if ag lands are not simulated
-    IF (.NOT.ALLOCATED(AgLand%AgData%SMax) .EQ. 0) RETURN
+    IF (.NOT.ALLOCATED(AgLand%AgData%SMax)) RETURN
     
     !Initialize
     RootDepth = AgLand%AvgCrop%RootDepth
