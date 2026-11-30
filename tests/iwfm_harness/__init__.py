@@ -1,0 +1,342 @@
+"""Test harness: copy a model, edit its inputs, run it through the IWFM
+library in a separate process, and read back what it did.
+
+The library under test is the one named by IWFM_DLL (default: the fork's
+Bin/IWFM_C_x64.dll or Bin/libiwfm_c.so); it is driven through pywfm, which
+must be importable (installed, or on PYTHONPATH).
+
+The input editing helpers know the layout of the IWFM 2026 SampleModel
+(file names under Simulation/, the column order of the 4.x specification
+files); they raise if a file doesn't look as expected rather than guess.
+"""
+import calendar
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+
+
+# ----------------------------------------------------------------------
+# library and sample model
+# ----------------------------------------------------------------------
+def library_path():
+    """The IWFM library under test, or None if there is none."""
+    if os.environ.get("IWFM_DLL"):
+        p = Path(os.environ["IWFM_DLL"])
+        return p if p.exists() else None
+    for name in ("IWFM_C_x64.dll", "libiwfm_c.so"):
+        p = REPO / "Bin" / name
+        if p.exists():
+            return p
+    return None
+
+
+def sample_model_dir():
+    """The IWFM 2026 SampleModel folder, or None.
+
+    IWFM_SAMPLE_MODEL_DIR names it; otherwise the first of ../samplemodel,
+    ../samplemodel/SampleModel and ../iwfm-2026.0.1848/SampleModel (next to
+    the repository) that has Preprocessor/PreProcessor_MAIN.IN.
+    """
+    if os.environ.get("IWFM_SAMPLE_MODEL_DIR"):
+        candidates = [Path(os.environ["IWFM_SAMPLE_MODEL_DIR"])]
+    else:
+        up = REPO.parent
+        candidates = [up / "samplemodel", up / "samplemodel" / "SampleModel",
+                      up / "iwfm-2026.0.1848" / "SampleModel"]
+    for c in candidates:
+        if (c / "Preprocessor" / "PreProcessor_MAIN.IN").exists():
+            return c
+    return None
+
+
+# ----------------------------------------------------------------------
+# input files
+# ----------------------------------------------------------------------
+def _is_comment(line):
+    return line[:1] in ("C", "c", "*")
+
+
+def _read(path):
+    with open(path, encoding="latin-1") as f:
+        return f.read().splitlines(keepends=True)
+
+
+def _write(path, lines):
+    with open(path, "w", encoding="latin-1", newline="") as f:
+        f.writelines(lines)
+
+
+def _data_lines(lines):
+    return [i for i, line in enumerate(lines) if line.strip() and not _is_comment(line)]
+
+
+def set_tagged_value(path, tag, value):
+    """Replace the value on the (non-comment) line labelled ``/ TAG``."""
+    lines = _read(path)
+    pat = re.compile(r"^(\s*)(\S+)(\s+/\s*" + re.escape(tag) + r"\b.*)$", re.S)
+    hits = [i for i, line in enumerate(lines) if not _is_comment(line) and pat.match(line)]
+    if len(hits) != 1:
+        raise ValueError(f"{path}: expected one '/ {tag}' line, found {len(hits)}")
+    i = hits[0]
+    m = pat.match(lines[i])
+    old = m.group(2)
+    new = str(value)
+    # keep the column the label starts in
+    pad = max(1, len(old) + len(m.group(3)) - len(m.group(3).lstrip()) - len(new))
+    lines[i] = m.group(1) + new + " " * pad + m.group(3).lstrip()
+    _write(path, lines)
+
+
+def get_tagged_value(path, tag):
+    pat = re.compile(r"^\s*(\S+)\s+/\s*" + re.escape(tag) + r"\b")
+    for line in _read(path):
+        if not _is_comment(line):
+            m = pat.match(line)
+            if m:
+                return m.group(1)
+    raise ValueError(f"{path}: no '/ {tag}' line")
+
+
+def _numbers(line):
+    """Leading numeric fields of a data line, and the rest (a name)."""
+    toks = line.split()
+    nums = []
+    for t in toks:
+        try:
+            float(t)
+        except ValueError:
+            break
+        nums.append(t)
+    return nums, toks[len(nums):]
+
+
+@dataclass
+class ElemPumpSpec:
+    id: int
+    icol: int       # ICOLSK: pumping data column
+    frac: float     # FRACSK
+    iopt: int       # IOPTSK: 0 = FRACSK times the column
+    icadj: int      # ICADJSK: supply adjustment column (0 = none)
+    icmax: int      # ICSKMAX
+    fmax: float
+
+
+@dataclass
+class DiversionSpec:
+    id: int
+    irdv: int       # stream node (0 = outside the model)
+    icmax: int      # ICDVMAX
+    fmax: float
+    components: list  # [(column, fraction)] recoverable loss, non-recoverable loss, [spill,] delivery
+    icadj: int      # ICADJ
+    name: str
+
+
+class SampleModel:
+    """A private copy of the SampleModel, set up to be edited and run."""
+
+    PP_FILE = "PreProcessor_MAIN.IN"
+    SIM_FILE = "Simulation_Daily_MAIN.IN"
+
+    def __init__(self, source, dest):
+        self.dir = Path(dest)
+        for sub in ("Preprocessor", "Simulation"):
+            shutil.copytree(Path(source) / sub, self.dir / sub,
+                            ignore=shutil.ignore_patterns("*.out", "*.log", "Results*"))
+        (self.dir / "Results").mkdir(exist_ok=True)
+        self.sim = self.dir / "Simulation"
+        self.main = self.sim / self.SIM_FILE
+
+    # --- simulation main file ---------------------------------------
+    def set_main(self, tag, value):
+        set_tagged_value(self.main, tag, value)
+
+    def set_end(self, date):
+        """EDT, as MM/DD/YYYY_24:00."""
+        self.set_main("EDT", date)
+
+    # --- supply adjustment specification -----------------------------
+    @property
+    def supply_adjust_file(self):
+        return self.sim / "SupplyAdjust.dat"
+
+    def supply_adjust_flags(self):
+        """The adjustment code of each SupplyAdjust.dat column (one record)."""
+        lines = _read(self.supply_adjust_file)
+        rows = self._supply_adjust_rows(lines)
+        return lines[rows[0]].split()[1:]
+
+    def set_supply_adjust_flags(self, flags):
+        """Set every column's code: '00' none, '10' ag only, '01' urban only, '11' both."""
+        lines = _read(self.supply_adjust_file)
+        i = self._supply_adjust_rows(lines)[0]
+        toks = lines[i].split()
+        if len(flags) != len(toks) - 1:
+            raise ValueError(f"SupplyAdjust.dat has {len(toks) - 1} columns, got {len(flags)} flags")
+        lines[i] = "  " + toks[0] + "".join(f"    {f}" for f in flags) + "\n"
+        _write(self.supply_adjust_file, lines)
+
+    @staticmethod
+    def _supply_adjust_rows(lines):
+        data = _data_lines(lines)
+        ncol, nsp = int(lines[data[0]].split()[0]), int(lines[data[1]].split()[0])
+        rows = [i for i in data if "_24:00" in lines[i]]
+        if nsp != 1 or len(rows) != 1 or len(lines[rows[0]].split()) != ncol + 1:
+            raise ValueError("SupplyAdjust.dat: expected one constant record (NSPADJ 1)")
+        return rows
+
+    # --- element pumps -----------------------------------------------
+    @property
+    def elem_pump_file(self):
+        return self.sim / "GW" / "ElemPump.dat"
+
+    def elem_pumps(self):
+        lines = _read(self.elem_pump_file)
+        data = _data_lines(lines)
+        n = int(lines[data[0]].split()[0])
+        out = []
+        for i in data[1:1 + n]:
+            nums, _ = _numbers(lines[i])
+            nl = len(nums) - 10          # ID ICOLSK FRACSK IOPTSK FRACSKL(nl) TYPDSTSK DSTSK ICFIRIGSK ICADJSK ICSKMAX FSKMAX
+            if nl < 1:
+                raise ValueError(f"unexpected element pumping record: {lines[i]!r}")
+            out.append(ElemPumpSpec(int(nums[0]), int(nums[1]), float(nums[2]), int(nums[3]),
+                                    int(nums[7 + nl]), int(nums[8 + nl]), float(nums[9 + nl])))
+        return out
+
+    def set_elem_pump_icadj(self, icadj):
+        """Set every element pump's ICADJSK (a value or one per pump)."""
+        self._set_field(self.elem_pump_file, icadj, lambda nums: 7 + len(nums) - 10)
+
+    # --- diversions --------------------------------------------------
+    @property
+    def diversion_spec_file(self):
+        return self.sim / "Stream" / "DiverSpecs.dat"
+
+    def diversions(self):
+        lines = _read(self.diversion_spec_file)
+        data = _data_lines(lines)
+        n = int(lines[data[0]].split()[0])
+        out = []
+        for i in data[1:1 + n]:
+            nums, rest = _numbers(lines[i])
+            pairs = self._diversion_pairs(nums, lines[i])
+            out.append(DiversionSpec(int(nums[0]), int(nums[1]), int(nums[2]), float(nums[3]),
+                                     [(int(nums[c]), float(nums[f])) for c, f in pairs],
+                                     int(nums[-1]), " ".join(rest)))
+        return out
+
+    def set_diversion_icadj(self, icadj):
+        """Set every diversion's ICADJ (a value or one per diversion)."""
+        self._set_field(self.diversion_spec_file, icadj, lambda nums: len(nums) - 1)
+
+    @staticmethod
+    def _diversion_pairs(nums, line):
+        if len(nums) == 14:     # ...ICOLRL FRACRL ICOLNL FRACNL TYPDSTDL DSTDL ICOLDL FRACDL ICFSIRIG ICADJ
+            return [(4, 5), (6, 7), (10, 11)]
+        if len(nums) == 16:     # ...with ICOLSL FRACSL after the non-recoverable loss
+            return [(4, 5), (6, 7), (8, 9), (12, 13)]
+        raise ValueError(f"unexpected diversion record: {line!r}")
+
+    def _set_field(self, path, values, index):
+        lines = _read(path)
+        data = _data_lines(lines)
+        n = int(lines[data[0]].split()[0])
+        if np.isscalar(values):
+            values = [values] * n
+        if len(values) != n:
+            raise ValueError(f"{path}: {n} records, got {len(values)} values")
+        for i, v in zip(data[1:1 + n], values):
+            nums, rest = _numbers(lines[i])
+            nums[index(nums)] = str(v)
+            lines[i] = "    " + "    ".join(nums + rest) + "\n"
+        _write(path, lines)
+
+    # --- time series data -------------------------------------------
+    def read_ascii_time_series(self, relpath, factor_tag):
+        """A 4.0 ASCII time series data file: (factor, [(MM, DD, YYYY, values)])."""
+        path = self.sim / relpath
+        lines = _read(path)
+        factor = float(get_tagged_value(path, factor_tag))
+        rows = []
+        for i in _data_lines(lines):
+            toks = lines[i].split()
+            if toks and re.match(r"\d\d/\d\d/\d{4}_\d\d:\d\d$", toks[0]):
+                mm, dd, yyyy = (int(x) for x in toks[0][:10].split("/"))
+                rows.append((mm, dd, yyyy, np.array([float(x) for x in toks[1:]])))
+        return factor, rows
+
+    # --- running -----------------------------------------------------
+    def run(self, n_steps=None, supply_adjust=None, timeout=600):
+        """Simulate n_steps time steps (default: to EDT); returns a Run."""
+        out = self.dir / "run.npz"
+        log = self.dir / "runner.log"
+        for p in (out, log):
+            p.unlink(missing_ok=True)
+        spec = dict(model_dir=str(self.dir), pp_file=self.PP_FILE, sim_file=self.SIM_FILE,
+                    n_steps=n_steps, supply_adjust=supply_adjust, out=str(out))
+        spec_file = self.dir / "run.json"
+        spec_file.write_text(json.dumps(spec), encoding="utf-8")
+        env = dict(os.environ)
+        lib = library_path()
+        if lib is not None:
+            env["PYWFM_DLL"] = str(lib)
+        proc = subprocess.run([sys.executable, str(HERE / "runner.py"), str(spec_file)],
+                              cwd=self.dir, env=env, capture_output=True, text=True,
+                              timeout=timeout)
+        if proc.returncode != 0 or not out.exists():
+            tail = "\n".join((proc.stdout + proc.stderr).splitlines()[-30:])
+            raise RuntimeError(f"model run failed (exit {proc.returncode}) in {self.dir}:\n{tail}")
+        return Run(dict(np.load(out)), log.read_text(encoding="latin-1"))
+
+
+@dataclass
+class Run:
+    rec: dict
+    log: str
+
+    def __getitem__(self, key):
+        return self.rec[key]
+
+    @property
+    def n_steps(self):
+        return len(self.rec["dates"])
+
+    def solves_per_step(self):
+        """Solves of the physical system per time step: the number of
+        'SUPPLY ADJUSTMENT ITERATION' passes, or 1 for a step without any."""
+        counts = []
+        for block in re.split(r"\n\*\s+TIME STEP \d+ AT ", self.log)[1:]:
+            counts.append(max(1, block.count("SUPPLY ADJUSTMENT ITERATION:")))
+        if len(counts) != self.n_steps:
+            raise ValueError(f"log has {len(counts)} time steps, record has {self.n_steps}")
+        return np.array(counts)
+
+    def step_logs(self):
+        return re.split(r"\n\*\s+TIME STEP \d+ AT ", self.log)[1:]
+
+
+def days_in_month(date):
+    """Days in the month of an IWFM time stamp MM/DD/YYYY_hh:mm."""
+    mm, _, yyyy = (int(x) for x in date[:10].split("/"))
+    return calendar.monthrange(yyyy, mm)[1]
+
+
+def monthly_value(rows, date):
+    """Values of a monthly time series (year 4000 = every year) for the
+    month of an IWFM time stamp."""
+    mm, _, yyyy = (int(x) for x in date[:10].split("/"))
+    for rm, _, ry, vals in rows:
+        if rm == mm and ry in (yyyy, 4000):
+            return vals
+    raise KeyError(date)
