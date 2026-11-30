@@ -22,6 +22,7 @@
 !***********************************************************************
 MODULE TSDFileHandler
   USE MessageLogger        , ONLY: MessageLoggerType              , &
+                                   DefaultLogger                  , &
                                    MessageArray                   , &
                                    f_iFatal
   USE IOInterface_Local    , ONLY: GenericFileType                , &
@@ -193,6 +194,7 @@ CONTAINS
     
     !Initialize
     iStat = 0
+    IF (.NOT. ASSOCIATED(TSFile%Logger)) TSFile%Logger => DefaultLogger   !Report errors even if the file's owner set no Logger
     
     ASSOCIATE (pFile => TSFile%File)
       IF (ASSOCIATED(TSFile%Logger)) pFile%Logger => TSFile%Logger
@@ -241,6 +243,7 @@ CONTAINS
     
     !Initialize
     iStat = 0
+    IF (.NOT. ASSOCIATED(TSFile%Logger)) TSFile%Logger => DefaultLogger   !Report errors even if the file's owner set no Logger
     
     ASSOCIATE (pFile => TSFile%File)
       IF (ASSOCIATED(TSFile%Logger)) pFile%Logger => TSFile%Logger
@@ -291,6 +294,7 @@ CONTAINS
     
     !Initialize 
     iStat = 0
+    IF (.NOT. ASSOCIATED(TSFile%Logger)) TSFile%Logger => DefaultLogger   !Report errors even if the file's owner set no Logger
     IF (lFactorDefined) Factor = 1.0
     
     ASSOCIATE (pFile => TSFile%File)
@@ -356,6 +360,7 @@ CONTAINS
     
     !Initialize
     iStat = 0
+    IF (.NOT. ASSOCIATED(TSFile%Logger)) TSFile%Logger => DefaultLogger   !Report errors even if the file's owner set no Logger
     
     !Propagate Logger and open file
     IF (ASSOCIATED(TSFile%Logger)) TSFile%File%Logger => TSFile%Logger
@@ -399,6 +404,7 @@ CONTAINS
     
     !Initialize
     iStat = 0
+    IF (.NOT. ASSOCIATED(TSFile%Logger)) TSFile%Logger => DefaultLogger   !Report errors even if the file's owner set no Logger
 
     !Check if it is a time-tracking simulation
     IF (.NOT. TrackTime) THEN
@@ -461,6 +467,7 @@ CONTAINS
 
     !Initialize 
     iStat  = 0
+    IF (.NOT. ASSOCIATED(TSFile%Logger)) TSFile%Logger => DefaultLogger   !Report errors even if the file's owner set no Logger
     Factor = 1.0
     
     ASSOCIATE (pFile => TSFile%File)
@@ -540,6 +547,7 @@ CONTAINS
     
     !Initialize
     iStat = 0
+    IF (.NOT. ASSOCIATED(TSFile%Logger)) TSFile%Logger => DefaultLogger   !Report errors even if the file's owner set no Logger
     
     !Propagate Logger and open file
     IF (ASSOCIATED(TSFile%Logger)) TSFile%File%Logger => TSFile%Logger
@@ -587,6 +595,7 @@ CONTAINS
     
     !Initialize
     iStat = 0
+    IF (.NOT. ASSOCIATED(TSFile%Logger)) TSFile%Logger => DefaultLogger   !Report errors even if the file's owner set no Logger
 
     !Check if it is a time-tracking simulation
     IF (.NOT. TrackTime) THEN
