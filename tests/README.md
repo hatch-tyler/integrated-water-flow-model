@@ -29,6 +29,11 @@ Layout:
 - `conftest.py` caches named scenarios for the session, so tests that need the
   same run share it.
 - one folder per component (`supply_adjustment/`, `budgets/`, ...).
+- `iwfm_harness/rootzone.py` rewrites the SampleModel's root zone (v4.12) in
+  other versions: `convert_to_v413` writes the same system as v4.13 (crop
+  coefficients 1.0, so it must reproduce v4.12 exactly), with options for the
+  v4.13 features; `convert_to_v50` builds a v5.0 root zone (one average crop per
+  subregion) from the SampleModel's land use, soil and ET data.
 
 Coverage (Linux, gfortran and gcovr):
 

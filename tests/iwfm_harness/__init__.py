@@ -424,6 +424,38 @@ class Run:
         return re.split(r"\n\*\s+TIME STEP \d+ AT ", self.log)[1:]
 
 
+def output_differences(dir_a, dir_b):
+    """Differences between two Results folders: text outputs (.out) compared byte
+    for byte, HDF outputs dataset by dataset (attributes, which name the program
+    version, are not compared). Returns a list of descriptions, empty when equal."""
+    import h5py
+
+    def datasets(path):
+        d = {}
+        with h5py.File(path, "r") as f:
+            f.visititems(lambda n, o: d.__setitem__(n, o[()]) if isinstance(o, h5py.Dataset) else None)
+        return d
+
+    dir_a, dir_b = Path(dir_a), Path(dir_b)
+    names = sorted({p.name for p in dir_a.iterdir()} | {p.name for p in dir_b.iterdir()})
+    diffs = []
+    for name in names:
+        a, b = dir_a / name, dir_b / name
+        if not (a.exists() and b.exists()):
+            diffs.append(f"{name}: only in {dir_a if a.exists() else dir_b}")
+        elif name.endswith(".out"):
+            if a.read_bytes() != b.read_bytes():
+                diffs.append(f"{name}: differs")
+        elif name.endswith(".hdf"):
+            da, db = datasets(a), datasets(b)
+            for k in sorted(set(da) | set(db)):
+                if k not in da or k not in db:
+                    diffs.append(f"{name}/{k}: only in one file")
+                elif da[k].shape != db[k].shape or not np.array_equal(da[k], db[k]):
+                    diffs.append(f"{name}/{k}: differs")
+    return diffs
+
+
 def days_in_month(date):
     """Days in the month of an IWFM time stamp MM/DD/YYYY_hh:mm."""
     mm, _, yyyy = (int(x) for x in date[:10].split("/"))
