@@ -632,8 +632,9 @@ CONTAINS
     INTEGER :: iAdjustFlagsLocal(0:SIZE(iAdjustFlags)),iColAdjust(NDiver),     &
                iDiverRank(NDiver),iDiverAdjustFlags(NDiver)
     REAL(8) :: DeliRequired(NDiver),DeliMax(NDiver),DeliActual(NDiver),IrigFracs(NDiver)
-    
+
     !Initialize
+    lAdjusted             = .FALSE.
     iAdjustFlagsLocal(0)  = 0
     iAdjustFlagsLocal(1:) = iAdjustFlags
     
@@ -755,14 +756,16 @@ CONTAINS
     REAL(8) :: Diff,SourcesRequired_Original(SupplyDestConnector%NSupply),Toler,IrigFracs_Original(SupplyDestConnector%NSupply), &
                rSum_Ag,rSum_Urb
     LOGICAL :: lAdjustSuppliesForADest(500),lAdjustedSupplies(SupplyDestConnector%NSupply)
-    
+    TYPE(SupplyToDestinationType),ALLOCATABLE :: SupplyToDest_Original(:)
+
     !Initialize
     lAdjusted                = .FALSE.
     lAdjustedSupplies        = .FALSE.
     SourcesRequired_Original = SourcesRequired
     SourcesRequired          = SourcesActual
     IrigFracs_Original       = IrigFracs
-    
+    ALLOCATE (SupplyToDest_Original , SOURCE=SupplyDestConnector%SupplyToDestination)
+
     ASSOCIATE (pSupplyToDest => SupplyDestConnector%SupplyToDestination , &
                pDestToSupply => SupplyDestConnector%DestinationToSupply )
         
@@ -893,6 +896,18 @@ CONTAINS
                 ELSE
                     IrigFracs(indxSupply) = IrigFracs_Original(indxSupply)
                 END IF
+            END IF
+            !A supply that serves more than one destination keeps its supply-to-destination fractions if it is not adjusted,
+            !or if it is adjusted to zero; rebuilding them from its volumes would lose them where the volumes are zero (e.g.
+            !a supply with no actual flow, or a land use that the supply does not serve)
+            IF (pSupplyToDest(indxSupply)%nDest .GT. 1) THEN
+                IF (.NOT. lAdjustedSupplies(indxSupply)  .OR.  (rSum_Ag.EQ.0.0  .AND.  rSum_Urb.EQ.0.0)) THEN
+                    pSupplyToDest(indxSupply)%SupplyToDestFracs_Ag  = SupplyToDest_Original(indxSupply)%SupplyToDestFracs_Ag
+                    pSupplyToDest(indxSupply)%SupplyToDestFracs_Urb = SupplyToDest_Original(indxSupply)%SupplyToDestFracs_Urb
+                    CYCLE
+                END IF
+                IF (rSum_Ag  .EQ. 0.0) pSupplyToDest(indxSupply)%SupplyToDestFracs_Ag  = SupplyToDest_Original(indxSupply)%SupplyToDestFracs_Ag
+                IF (rSum_Urb .EQ. 0.0) pSupplyToDest(indxSupply)%SupplyToDestFracs_Urb = SupplyToDest_Original(indxSupply)%SupplyToDestFracs_Urb
             END IF
             IF (pSupplyToDest(indxSupply)%nDest .EQ. 1) THEN
                 pSupplyToDest(indxSupply)%SupplyToDestFracs_Ag  = 1.0

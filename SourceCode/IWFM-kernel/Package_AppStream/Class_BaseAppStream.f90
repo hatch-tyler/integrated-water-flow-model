@@ -1985,10 +1985,11 @@ CONTAINS
     REAL(8),INTENT(IN)                       :: DeliRequired(:),IrigFracs(:)
     TYPE(SupplyToDestinationType),INTENT(IN) :: DeliToDest(:)
     
-    CALL Supply_SetSupplySpecs(AppStream%AppDiverBypass%Diver%Deli,DeliDestConnector,DeliRequired,IrigFracs,DeliToDest)
-        
+    !Required diversions first: they are recomputed only where the required delivery changes
     CALL AppStream%AppDiverBypass%SetDiverRequired(DeliRequired)
-        
+
+    CALL Supply_SetSupplySpecs(AppStream%AppDiverBypass%Diver%Deli,DeliDestConnector,DeliRequired,IrigFracs,DeliToDest)
+
   END SUBROUTINE SetSupplySpecs
   
   

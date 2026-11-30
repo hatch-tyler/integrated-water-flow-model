@@ -1359,7 +1359,10 @@ CONTAINS
 ! ******************************************************************
 
   ! -------------------------------------------------------------
-  ! --- SET REQUIRED DIVERSIONS 
+  ! --- SET REQUIRED DIVERSIONS
+  ! --- (Call before the required deliveries are updated: a diversion whose required delivery
+  ! ---  does not change keeps its required diversion; recomputing it as delivery/fraction
+  ! ---  would change it by round-off)
   ! -------------------------------------------------------------
   SUBROUTINE SetDiverRequired(AppDiverBypass,DeliRequired)
     CLASS(AppDiverBypassType) :: AppDiverBypass
@@ -1374,7 +1377,7 @@ CONTAINS
       DO indx=1,AppDiverBypass%NDiver
           rFrac                       = 1d0 - pDivers(indx)%Ratio_RecvLoss - pDivers(indx)%Ratio_NonRecvLoss - pDivers(indx)%Ratio_Spills
           IF (rFrac .LE. 1d-8) CYCLE  !Don't compare it zero as this seems to cause issues due to floating point inaccuracy in certain cases
-          pDivers(indx)%DiverRequired = DeliRequired(indx) / rFrac
+          IF (DeliRequired(indx) .NE. pDivers(indx)%Deli%SupplyRequired) pDivers(indx)%DiverRequired = DeliRequired(indx) / rFrac
           pDivers(indx)%DiverActual   = pDivers(indx)%DiverRequired
       END DO
       
