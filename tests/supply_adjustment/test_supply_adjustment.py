@@ -287,19 +287,22 @@ def test_all_passes_bounded(scenarios):
     assert np.any(solves < free), "MXITERSP 2 never stopped a time step"
 
 
-@pytest.mark.xfail(strict=True, reason="IWFM doesn't report a time step that stops at MXITERSP "
-                                        "with demand still unmet (11 C2VSimFG drought steps did)")
 def test_reaching_mxitersp_is_reported(scenarios):
     """A time step that stops adjusting because it reached MXITERSP, not
-    because supply met demand, is reported in the messages."""
+    because supply met demand, is reported in the messages; a time step
+    that stopped for any other reason is not."""
     _, solves, free, run = limit_runs(scenarios)
+    _, free_run = scenarios.run("limit_both_50")
     logs = run.step_logs()
-    cut = np.nonzero(solves < free)[0]
-    assert cut.size
-    unreported = [int(i) + 1 for i in cut
-                  if not any(w in logs[i].upper() for w in ("MXITERSP", "MAXIMUM NUMBER OF SUPPLY", "WARN"))]
-    assert not unreported, (f"{len(unreported)} of {cut.size} time steps stopped at MXITERSP "
+    warned = np.array(["MXITERSP" in log for log in logs])
+    cut = solves < free
+    assert cut.any()
+    unreported = [int(i) + 1 for i in np.nonzero(cut & ~warned)[0]]
+    assert not unreported, (f"{len(unreported)} of {cut.sum()} time steps stopped at MXITERSP "
                             f"without a message, e.g. steps {unreported[:5]}")
+    false_alarms = [int(i) + 1 for i in np.nonzero(~cut & warned)[0]]
+    assert not false_alarms, f"MXITERSP reported for steps it did not stop: {false_alarms[:5]}"
+    assert not any("MXITERSP" in log for log in free_run.step_logs()),         "MXITERSP reported in the run whose limit (50) was never reached"
 
 
 # ----------------------------------------------------------------------

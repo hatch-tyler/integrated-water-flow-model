@@ -25,7 +25,8 @@ MODULE SupplyAdjustment
                                           SetLastMessage                 , &
                                           EchoProgress                   , &
                                           MessageArray                   , &
-                                          f_iFatal
+                                          f_iFatal                       , &
+                                          f_iWarn
   USE GeneralUtilities            , ONLY: NormalizeArray                 , &
                                           IntToText
   USE TimeSeriesUtilities         , ONLY: TimeStepType
@@ -549,7 +550,7 @@ CONTAINS
         IF (.NOT. lAdjusted) THEN
             SupplyAdjustment%iDiverAdjustIter = AppStream%GetMaxDiversionRank() + 1
             IF (.NOT. IsMoreAdjustmentPossible(SupplyAdjustment,AppGW,AppStream)) THEN
-                SupplyAdjustment%lAdjust = .FALSE.
+                CALL StopAdjustment()
                 RETURN
             END IF
         ELSE
@@ -578,7 +579,7 @@ CONTAINS
         IF (.NOT. lAdjusted) THEN
             SupplyAdjustment%iWellPumpAdjustIter = SupplyAdjustment%NMaxPumpAdjustIter + 1
             IF (.NOT. IsMoreAdjustmentPossible(SupplyAdjustment,AppGW,AppStream)) THEN
-                SupplyAdjustment%lAdjust = .FALSE.
+                CALL StopAdjustment()
                 RETURN
             END IF
         ELSE
@@ -606,15 +607,124 @@ CONTAINS
         !If nothing is adjusted, is it possible to adjust other supplies?
         IF (.NOT. lAdjusted) THEN
             SupplyAdjustment%iElemPumpAdjustIter = SupplyAdjustment%NMaxPumpAdjustIter + 1
-            SupplyAdjustment%lAdjust             = .FALSE.
+            CALL StopAdjustment()
         END IF
         RETURN
     END IF
     
     !If made to this point, no more adjustment is possible
-    SupplyAdjustment%lAdjust = .FALSE.
+    CALL StopAdjustment()
+    
+    
+  CONTAINS
+  
+  
+    ! ############################################
+    ! --- END THE ADJUSTMENT FOR THIS TIME STEP; WARN IF THE PUMPING ITERATION LIMIT CUT IT SHORT
+    ! ############################################
+    SUBROUTINE StopAdjustment()
+    
+      SupplyAdjustment%lAdjust = .FALSE.
+      CALL ReportPumpAdjustLimit(SupplyAdjustment,AppGW,WellDestConnector,ElemPumpDestConnector,AgDiff,UrbDiff,AgToler,UrbToler)
+      
+    END SUBROUTINE StopAdjustment
     
   END SUBROUTINE Adjust
+  
+  
+  ! -------------------------------------------------------------
+  ! --- WARN IF SUPPLY ADJUSTMENT STOPS AT THE MAXIMUM NUMBER OF PUMPING ADJUSTMENT ITERATIONS
+  ! --- WHILE ANOTHER PUMPING ADJUSTMENT WOULD STILL CHANGE PUMPING
+  ! -------------------------------------------------------------
+  SUBROUTINE ReportPumpAdjustLimit(SupplyAdjustment,AppGW,WellDestConnector,ElemPumpDestConnector,AgDiff,UrbDiff,AgToler,UrbToler)
+    TYPE(SupplyAdjustmentType)           :: SupplyAdjustment
+    TYPE(AppGWType)                      :: AppGW
+    TYPE(SupplyDestinationConnectorType) :: WellDestConnector,ElemPumpDestConnector
+    REAL(8),INTENT(IN)                   :: AgDiff(:),UrbDiff(:),AgToler(:),UrbToler(:)
+    
+    !Local variables
+    CHARACTER(LEN=ModNameLen+21),PARAMETER :: ThisProcedure = ModName // 'ReportPumpAdjustLimit'
+    CHARACTER(LEN=30)                      :: cPumps
+    LOGICAL                                :: lWells,lElemPumps
+    REAL(8)                                :: rShort,rSurplus
+    INTEGER                                :: nShort,nSurplus
+    
+    !Only when pumping is adjusted
+    IF (SupplyAdjustment%iAdjust.NE.f_iAdjustPump  .AND.  SupplyAdjustment%iAdjust.NE.f_iAdjustPumpDiver) RETURN
+    
+    !A pumping type stopped by the limit has made NMaxPumpAdjustIter adjusting passes (a pumping type that 
+    !converged is marked with NMaxPumpAdjustIter+1); was the limit what stopped it?
+    lWells     = .FALSE.
+    lElemPumps = .FALSE.
+    IF (SupplyAdjustment%iWellPumpAdjustIter .EQ. SupplyAdjustment%NMaxPumpAdjustIter)  &
+        lWells = WouldAdjustPumping(SupplyAdjustment,AppGW,WellDestConnector,f_iSupply_Well,AgDiff,UrbDiff,AgToler,UrbToler)
+    IF (SupplyAdjustment%iElemPumpAdjustIter .EQ. SupplyAdjustment%NMaxPumpAdjustIter)  &
+        lElemPumps = WouldAdjustPumping(SupplyAdjustment,AppGW,ElemPumpDestConnector,f_iSupply_ElemPump,AgDiff,UrbDiff,AgToler,UrbToler)
+    IF (.NOT. (lWells .OR. lElemPumps)) RETURN
+    
+    !Demand-supply differences left
+    nShort   = COUNT(AgDiff .GT. AgToler)       + COUNT(UrbDiff .GT. UrbToler)
+    nSurplus = COUNT(-AgDiff .GT. AgToler)      + COUNT(-UrbDiff .GT. UrbToler)
+    rShort   = SUM(AgDiff , MASK=AgDiff .GT. AgToler)   + SUM(UrbDiff , MASK=UrbDiff .GT. UrbToler)
+    rSurplus = SUM(-AgDiff , MASK=-AgDiff .GT. AgToler) + SUM(-UrbDiff , MASK=-UrbDiff .GT. UrbToler)
+    IF (lWells .AND. lElemPumps) THEN
+        cPumps = 'well and element pumping'
+    ELSEIF (lWells) THEN
+        cPumps = 'well pumping'
+    ELSE
+        cPumps = 'element pumping'
+    END IF
+    
+    MessageArray(1) = 'Supply adjustment stopped at the maximum number of pumping adjustment iterations (MXITERSP = ' // &
+                      TRIM(IntToText(SupplyAdjustment%NMaxPumpAdjustIter)) // ') before supplies matched demand;'
+    MessageArray(2) = 'another adjustment would still change ' // TRIM(cPumps) // '.'
+    WRITE (MessageArray(3),'(A,I0,A,ES11.4,A,I0,A,ES11.4,A)')  'Shortage at ',nShort,' demand locations (total ',rShort, &
+                                                                 '), surplus at ',nSurplus,' (total ',rSurplus,') in simulation volume units.'
+    CALL SupplyAdjustment%Logger%LogMessage(MessageArray(1:3),f_iWarn,ThisProcedure)
+    
+  END SUBROUTINE ReportPumpAdjustLimit
+  
+  
+  ! -------------------------------------------------------------
+  ! --- WOULD A PUMPING ADJUSTMENT CHANGE PUMPING? (A TRIAL ADJUSTMENT ON COPIES; NOTHING IS CHANGED)
+  ! -------------------------------------------------------------
+  FUNCTION WouldAdjustPumping(SupplyAdjustment,AppGW,PumpDestConnector,iSupplyType,AgDiff,UrbDiff,AgToler,UrbToler) RESULT(lAdjusted)
+    TYPE(SupplyAdjustmentType),INTENT(IN)            :: SupplyAdjustment
+    TYPE(AppGWType),INTENT(IN)                       :: AppGW
+    TYPE(SupplyDestinationConnectorType),INTENT(IN)  :: PumpDestConnector
+    INTEGER,INTENT(IN)                               :: iSupplyType
+    REAL(8),INTENT(IN)                               :: AgDiff(:),UrbDiff(:),AgToler(:),UrbToler(:)
+    LOGICAL                                          :: lAdjusted
+    
+    !Local variables
+    INTEGER                                          :: NPump
+    INTEGER,PARAMETER                                :: iDummyArray(1) = [0]
+    INTEGER,ALLOCATABLE                              :: iAdjustFlagsLocal(:),iColAdjust(:),iPumpAdjustFlags(:)
+    REAL(8),ALLOCATABLE                              :: PumpRequired(:),PumpMax(:),PumpActual(:),IrigFracs(:)
+    TYPE(SupplyDestinationConnectorType),ALLOCATABLE :: TrialConnector
+    
+    !Initialize
+    lAdjusted = .FALSE.
+    IF (.NOT. IsPumpingAdjustable(SupplyAdjustment,AppGW,iSupplyType,lIgnoreIterLimit=.TRUE.)) RETURN
+    IF (iSupplyType .EQ. f_iSupply_Well) THEN
+        NPump = AppGW%GetNWells()
+    ELSE
+        NPump = AppGW%GetNElemPumps()
+    END IF
+    ALLOCATE (iAdjustFlagsLocal(0:SIZE(SupplyAdjustment%SpecFile%iValues)) , iColAdjust(NPump) , iPumpAdjustFlags(NPump) , &
+              PumpRequired(NPump) , PumpMax(NPump) , PumpActual(NPump) , IrigFracs(NPump))
+    iAdjustFlagsLocal(0)  = 0
+    iAdjustFlagsLocal(1:) = SupplyAdjustment%SpecFile%iValues
+    
+    !Trial adjustment on copies of the pumping data and the supply-destination connections
+    CALL AppGW%GetSupplyAdjustData(iSupplyType,iColAdjust,PumpRequired,PumpMax,PumpActual,IrigFracs)
+    iPumpAdjustFlags = iAdjustFlagsLocal(iColAdjust)
+    ALLOCATE (TrialConnector)                                       !Copied by assignment (see AdjustSupplies)
+    TrialConnector = PumpDestConnector
+    CALL AdjustSupplies(iSupplyType,iDummyArray,0,iPumpAdjustFlags,AgDiff,UrbDiff,AgToler,UrbToler,PumpActual,PumpMax, &
+                        TrialConnector,PumpRequired,IrigFracs,lAdjusted)
+    
+  END FUNCTION WouldAdjustPumping
   
   
   ! -------------------------------------------------------------
@@ -1171,11 +1281,12 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- CAN PUMPING BE ADJUSTED?
   ! -------------------------------------------------------------
-  FUNCTION IsPumpingAdjustable(SupplyAdjustment,AppGW,iSupplyType) RESULT(lAdjustable)
+  FUNCTION IsPumpingAdjustable(SupplyAdjustment,AppGW,iSupplyType,lIgnoreIterLimit) RESULT(lAdjustable)
     TYPE(SupplyAdjustmentType),INTENT(IN) :: SupplyAdjustment
     TYPE(AppGWType),INTENT(IN)            :: AppGW
     INTEGER,INTENT(IN)                    :: iSupplyType
     LOGICAL                               :: lAdjustable
+    LOGICAL,OPTIONAL,INTENT(IN)           :: lIgnoreIterLimit  !Ignore the maximum number of pumping adjustment iterations
     
     !Local variables 
     INTEGER             :: iIter,NPumps,indxPump,iPumpType,ErrorCode
@@ -1203,7 +1314,13 @@ CONTAINS
     IF (SupplyAdjustment%iAdjust.EQ.f_iAdjustNone .OR. SupplyAdjustment%iAdjust.EQ.f_iAdjustDiver) RETURN
     
     !Is the iteration number less than the maximum?
-    IF (iIter .GE. SupplyAdjustment%nMaxPumpAdjustIter) RETURN
+    IF (PRESENT(lIgnoreIterLimit)) THEN
+        IF (.NOT. lIgnoreIterLimit) THEN
+            IF (iIter .GE. SupplyAdjustment%nMaxPumpAdjustIter) RETURN
+        END IF
+    ELSE
+        IF (iIter .GE. SupplyAdjustment%nMaxPumpAdjustIter) RETURN
+    END IF
     
     !Are any of the wells/element pumps adjustable for the currrent time step?
     ALLOCATE (iColAdjust(NPumps))
