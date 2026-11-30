@@ -816,7 +816,7 @@ CONTAINS
     
     !Compute initial subregional groundwater storages
     CALL ComputeRegionalStorage(AppGrid,Stratigraphy,AppGW)
-    AppGW%RegionalStorage_P = AppGW%RegionalStorage
+    IF (ALLOCATED(AppGW%RegionalStorage)) AppGW%RegionalStorage_P = AppGW%RegionalStorage   !Only allocated with a gw budget
     
     !Compile nodes where gw return flow will be computed
     CALL CompileNodesWithGWReturnFlow(Stratigraphy,AppGW%AppBC,StrmGWConnector,LakeGWConnector,AppGW%rGWReturnFlow,AppGW%lComputeGWReturnFlowAtNode)
@@ -5505,7 +5505,7 @@ CONTAINS
     END DO
     
     !Advance subregional storages
-    AppGW%RegionalStorage_P = AppGW%RegionalStorage
+    IF (ALLOCATED(AppGW%RegionalStorage)) AppGW%RegionalStorage_P = AppGW%RegionalStorage   !Only allocated with a gw budget
     
     !Advance state for subsidence
     CALL AppGW%AppSubsidence%AdvanceState()

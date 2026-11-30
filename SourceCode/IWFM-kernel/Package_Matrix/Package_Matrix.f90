@@ -411,7 +411,15 @@ CONTAINS
     CLASS(MatrixType),INTENT(IN) :: Matrix
     INTEGER                      :: N
     
-    N = SIZE(Matrix%JND)
+    !JND is built from the connectivity lists when they are flattened; a model built from its
+    !input files (rather than the preprocessor binary file) reports its size before that
+    IF (ALLOCATED(Matrix%JND)) THEN
+        N = SIZE(Matrix%JND)
+    ELSEIF (ALLOCATED(Matrix%ConnectivityList)) THEN
+        N = SUM(Matrix%ConnectivityList%nConnectedNodes)
+    ELSE
+        N = 0
+    END IF
     
   END FUNCTION GetConnectivitySize
   

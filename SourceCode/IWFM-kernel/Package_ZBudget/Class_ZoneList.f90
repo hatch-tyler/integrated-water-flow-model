@@ -301,6 +301,8 @@ CONTAINS
                         pCurrentZone%NAdjacentZones = SIZE(OrderedAdjZoneList)
                         ALLOCATE (pCurrentZone%AdjacentZoneNumbers(pCurrentZone%NAdjacentZones))
                         pCurrentZone%AdjacentZoneNumbers = OrderedAdjZoneList
+                    ELSE
+                        ALLOCATE (pCurrentZone%AdjacentZoneNumbers(0))   !No adjacent zones (no zone exchange flows): an empty list
                     END IF
                     
                     !Zone area
@@ -343,6 +345,8 @@ CONTAINS
                         pCurrentZone%NAdjacentZones = SIZE(OrderedAdjZoneList)
                         ALLOCATE (pCurrentZone%AdjacentZoneNumbers(pCurrentZone%NAdjacentZones))
                         pCurrentZone%AdjacentZoneNumbers = OrderedAdjZoneList
+                    ELSE
+                        ALLOCATE (pCurrentZone%AdjacentZoneNumbers(0))   !No adjacent zones (no zone exchange flows): an empty list
                     END IF
                     
                     !Zone area (plan-view area for 3-D zones)
@@ -655,14 +659,17 @@ CONTAINS
     TYPE(ZoneListType) :: Dummy
     
     !Traverse through the zone list and clear memory associated with each zone data
-    DO indx=1,SIZE(This%iOrderedZoneList)
+    !(the ordered list is not allocated for a zone list that was never built)
+    IF (ALLOCATED(This%iOrderedZoneList)) THEN
+      DO indx=1,SIZE(This%iOrderedZoneList)
         iZone =  This%iOrderedZoneList(indx)
         pZone => This%GetPointerToNode(iZone)
         SELECT TYPE (pZone)
             TYPE IS (ZoneType)
                 CALL pZone%Kill()
         END SELECT
-    END DO
+      END DO
+    END IF
     
     !Clear the nodes of the binary tree
     CALL This%BinaryTreeType%Kill()
@@ -699,8 +706,10 @@ CONTAINS
                 CALL pAdjZone%Kill()
         END SELECT
     END DO
-    CALL Zone%AdjacentZoneList%Kill()
-    DEALLOCATE (Zone%AdjacentZoneList , STAT=ErrorCode)
+    IF (ASSOCIATED(Zone%AdjacentZoneList)) THEN   !Not associated for a zone without adjacent zones
+        CALL Zone%AdjacentZoneList%Kill()
+        DEALLOCATE (Zone%AdjacentZoneList , STAT=ErrorCode)
+    END IF
     
     !Deallocate arrays
     IF (ALLOCATED(Zone%LayerZoneElements)) THEN
@@ -733,8 +742,10 @@ CONTAINS
     TYPE(AdjacentZoneType) :: Dummy
     
     !Clear memory from face number list
-    CALL AdjZone%iFaceNumberList%Kill()
-    DEALLOCATE (AdjZone%iFAceNumberList , STAT=ErrorCode)
+    IF (ASSOCIATED(AdjZone%iFaceNumberList)) THEN   !Not associated for zones without faces between them
+        CALL AdjZone%iFaceNumberList%Kill()
+        DEALLOCATE (AdjZone%iFAceNumberList , STAT=ErrorCode)
+    END IF
     
     !Revert to defaults
     AdjZone%ZoneNumber = Dummy%ZoneNumber

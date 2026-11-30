@@ -335,7 +335,8 @@ endif()
 # them into a report (see tests/README.md). Use a Debug build: optimization
 # merges and drops lines, so the line counts are no longer the source's.
 # IWFM_RUNTIME_CHECKS adds -fcheck=all (array bounds and shapes, pointers,
-# recursion, ...), which stops the program at the first violation.
+# recursion, ...), which stops the program at the first violation; the notices
+# for array temporaries are left out (no-array-temps), as they are not errors.
 option(IWFM_COVERAGE "Instrument IWFM for code coverage (gfortran/gcov)" OFF)
 option(IWFM_RUNTIME_CHECKS "Check array bounds, shapes and pointers at run time (gfortran -fcheck=all)" OFF)
 if(IWFM_COVERAGE OR IWFM_RUNTIME_CHECKS)
@@ -349,7 +350,7 @@ if(IWFM_COVERAGE)
     message(STATUS "Code coverage: ON (gcov)")
 endif()
 if(IWFM_RUNTIME_CHECKS)
-    target_compile_options(iwfm_compiler_flags INTERFACE -fcheck=all -fbacktrace -g)
+    target_compile_options(iwfm_compiler_flags INTERFACE -fcheck=all,no-array-temps -fbacktrace -g)
     message(STATUS "Runtime checks: ON (-fcheck=all)")
 endif()
 
