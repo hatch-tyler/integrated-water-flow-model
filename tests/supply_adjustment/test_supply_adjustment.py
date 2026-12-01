@@ -316,3 +316,58 @@ def test_code_11_is_rejected(scenarios):
     m.set_supply_adjust_flags(["11"] * len(m.supply_adjust_flags()))
     with pytest.raises(RuntimeError, match="no longer supported"):
         m.run()
+
+
+# ----------------------------------------------------------------------
+# 10. holding diversions short of stream flow (KOPTDV 110, 111)
+# ----------------------------------------------------------------------
+HOLD = "111"
+
+
+def short_steps(run):
+    """Time steps in which some diversion delivered less than required (by
+    any amount: the hold acts on any shortage)."""
+    return np.any(run["div_act"] < run["div_req"], axis=1)
+
+
+@pytest.mark.parametrize("value", ["100", "101"])
+def test_hold_needs_pumping_adjustment(scenarios, value):
+    """A leading digit 1 (hold diversions while pumping is adjusted) is
+    accepted only with pumping adjustment on (110, 111)."""
+    m = scenarios.model(f"hold_{value}")
+    m.set_end("10/05/1990_24:00")
+    m.set_main("KOPTDV", value)
+    with pytest.raises(RuntimeError, match="needs pumping adjustment"):
+        m.run()
+
+
+def test_hold_changes_nothing_until_a_diversion_is_short(scenarios):
+    """KOPTDV 111 holds a diversion only after the diversion passes left it
+    short of stream flow, and a held diversion stays short in the results.
+    So every time step before the first one with a diversion shortage is
+    identical to KOPTDV 11, and the run log says diversions are held."""
+    _, both = scenarios.run("both", koptdv(ON))
+    _, held = scenarios.run("held", koptdv(HOLD))
+    short = short_steps(held)
+    first = int(np.argmax(short)) if short.any() else len(short)
+    for key in ("elem_req", "elem_act", "div_req", "div_act"):
+        assert np.array_equal(held[key][:first], both[key][:first]), key
+    assert "WERE HELD AT THEIR DELIVERIES" in held.log
+    if not short.any():
+        pytest.skip("no diversion was short of stream flow in this run")
+
+
+def test_held_diversions_report_their_shortage(scenarios):
+    """A held diversion's requirement is restored when adjustment ends, so
+    the results report the shortage against the requirement set by the
+    diversion passes: at the first short time step, the required
+    diversions are exactly those of KOPTDV 11, whose pumping passes leave
+    diversions alone, and the delivered ones are less."""
+    _, both = scenarios.run("both", koptdv(ON))
+    _, held = scenarios.run("held", koptdv(HOLD))
+    short = short_steps(held)
+    if not short.any():
+        pytest.skip("no diversion was short of stream flow in this run")
+    t = int(np.argmax(short))
+    np.testing.assert_array_equal(held["div_req"][t], both["div_req"][t])
+    assert np.any(held["div_act"][t] < held["div_req"][t])

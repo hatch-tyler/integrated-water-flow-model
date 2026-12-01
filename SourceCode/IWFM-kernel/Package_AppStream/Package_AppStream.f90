@@ -218,8 +218,10 @@ MODULE Package_AppStream
       PROCEDURE,PASS   :: ResetIrigFracs                                  
       PROCEDURE,PASS   :: SetHeads
       PROCEDURE,PASS   :: SetIrigFracsRead                              
-      PROCEDURE,PASS   :: SetSupplySpecs                                  
-      PROCEDURE,PASS   :: SetStreamFlow                                  
+      PROCEDURE,PASS   :: SetSupplySpecs
+      PROCEDURE,PASS   :: GetDiversionRequirements
+      PROCEDURE,PASS   :: RestoreDiversionRequirements
+      PROCEDURE,PASS   :: SetStreamFlow                                
       PROCEDURE,PASS   :: SetStreamInflow                 
       PROCEDURE,PASS   :: SetBypassFlows_AtABypass
       PROCEDURE,PASS   :: SetDiversionRead
@@ -2514,8 +2516,32 @@ CONTAINS
     TYPE(SupplyToDestinationType),INTENT(IN) :: DeliToDest(:)
     
     IF (AppStream%lDefined) CALL AppStream%Me%SetSupplySpecs(DeliDestConnector,DeliRequired,IrigFracs,DeliToDest)
-    
+
   END SUBROUTINE SetSupplySpecs
+
+
+  ! -------------------------------------------------------------
+  ! --- GET REQUIRED DIVERSIONS AND REQUIRED DELIVERIES OF ALL DIVERSIONS
+  ! -------------------------------------------------------------
+  SUBROUTINE GetDiversionRequirements(AppStream,rDiverRequired,rDeliRequired)
+    CLASS(AppStreamType),INTENT(IN) :: AppStream
+    REAL(8),INTENT(OUT)             :: rDiverRequired(:),rDeliRequired(:)
+
+    IF (AppStream%lDefined) CALL AppStream%Me%GetDiversionRequirements(rDiverRequired,rDeliRequired)
+
+  END SUBROUTINE GetDiversionRequirements
+
+
+  ! -------------------------------------------------------------
+  ! --- RESTORE REQUIRED DIVERSIONS AND REQUIRED DELIVERIES (ACTUAL VALUES ARE NOT CHANGED)
+  ! -------------------------------------------------------------
+  SUBROUTINE RestoreDiversionRequirements(AppStream,rDiverRequired,rDeliRequired)
+    CLASS(AppStreamType) :: AppStream
+    REAL(8),INTENT(IN)   :: rDiverRequired(:),rDeliRequired(:)
+
+    IF (AppStream%lDefined) CALL AppStream%Me%RestoreDiversionRequirements(rDiverRequired,rDeliRequired)
+
+  END SUBROUTINE RestoreDiversionRequirements
   
   
   ! -------------------------------------------------------------
