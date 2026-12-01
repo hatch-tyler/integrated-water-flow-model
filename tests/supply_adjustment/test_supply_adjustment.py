@@ -371,3 +371,17 @@ def test_held_diversions_report_their_shortage(scenarios):
     t = int(np.argmax(short))
     np.testing.assert_array_equal(held["div_req"][t], both["div_req"][t])
     assert np.any(held["div_act"][t] < held["div_req"][t])
+
+
+def test_turning_adjustment_on_through_the_library_keeps_the_hold(scenarios):
+    """IW_Model_TurnSupplyAdjustOnOff keeps holding diversions (KOPTDV
+    111) while pumping adjustment is on: turning both adjustments on before
+    the first time step changes nothing, so the run is identical to the
+    KOPTDV 111 run, and differs from KOPTDV 11 (it used to drop the hold)."""
+    _, both = scenarios.run("both", koptdv(ON))
+    _, held = scenarios.run("held", koptdv(HOLD))
+    _, toggled = scenarios.run("held_turned_on", koptdv(HOLD), supply_adjust={"1": [1, 1]})
+    for key in ("elem_req", "elem_act", "div_req", "div_act"):
+        assert np.array_equal(toggled[key], held[key]), key
+    if all(np.array_equal(held[k], both[k]) for k in ("elem_req", "div_act")):
+        pytest.skip("holding diversions changed nothing in this run")

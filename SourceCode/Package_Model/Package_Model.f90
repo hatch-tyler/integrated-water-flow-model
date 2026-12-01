@@ -8651,6 +8651,9 @@ CONTAINS
             iAdjust = f_iAdjustNone
         END IF
     END IF
+    
+    !Keep holding diversions (KOPTDV 110 or 111) while pumping is adjusted
+    IF (lPumpAdjustOn  .AND.  Model%SupplyAdjust%IsHoldRequested()) iAdjust = iAdjust + f_iAdjustHoldDiver
     CALL Model%SupplyAdjust%SetAdjustFlag(iAdjust,iStat)
     
   END SUBROUTINE TurnSupplyAdjustOnOff

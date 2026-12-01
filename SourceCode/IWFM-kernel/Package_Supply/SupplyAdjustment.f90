@@ -108,6 +108,7 @@ MODULE SupplyAdjustment
     REAL(8)                   :: Tolerance             = 0.0            !Tolerance as a fraction of demand that supply will be adjusted to (has to be a number between 0 and 1)
     LOGICAL                   :: lAdjust               = .FALSE.        !Flag to check further adjustment runs will be performed
     LOGICAL                   :: lHoldDiversions       = .FALSE.        !Hold diversions that deliver less than required at their delivery while pumping is adjusted (KOPTDV 110 or 111)
+    LOGICAL                   :: lHoldRequested        = .FALSE.        !Holding diversions was asked for; kept while pumping adjustment is turned off, so turning it back on (TurnSupplyAdjustOnOff) holds diversions again
     LOGICAL                   :: lHoldChecked          = .FALSE.        !Diversions to hold have been looked for in this time step
     LOGICAL                   :: lDiversionsHeld       = .FALSE.        !Some diversion requirements are currently lowered to their deliveries
     REAL(8),ALLOCATABLE       :: rDiverRequired_Held(:)                 !Required diversions before they were held, restored when the adjustment ends
@@ -121,6 +122,7 @@ MODULE SupplyAdjustment
     PROCEDURE,PASS :: IsDiversionAdjusted       
     PROCEDURE,PASS :: IsPumpingAdjusted         
     PROCEDURE,PASS :: GetAdjustFlag             
+    PROCEDURE,PASS :: IsHoldRequested
     PROCEDURE,PASS :: GetAdjustIter
     PROCEDURE,PASS :: GetFileName
     PROCEDURE,PASS :: SetTolerance              
@@ -236,6 +238,12 @@ CONTAINS
     SupplyAdjust%iGlobalAdjustIter   = DummyData%iGlobalAdjustIter   
     SupplyAdjust%Tolerance           = DummyData%Tolerance           
     SupplyAdjust%lAdjust             = DummyData%lAdjust             
+    SupplyAdjust%lHoldDiversions     = DummyData%lHoldDiversions
+    SupplyAdjust%lHoldRequested      = DummyData%lHoldRequested
+    SupplyAdjust%lHoldChecked        = DummyData%lHoldChecked
+    SupplyAdjust%lDiversionsHeld     = DummyData%lDiversionsHeld
+    IF (ALLOCATED(SupplyAdjust%rDiverRequired_Held)) DEALLOCATE(SupplyAdjust%rDiverRequired_Held)
+    IF (ALLOCATED(SupplyAdjust%rDeliRequired_Held)) DEALLOCATE(SupplyAdjust%rDeliRequired_Held)
     
     !Close the attached time-series data
     CALL SupplyAdjust%SpecFile%Close()
@@ -277,6 +285,18 @@ CONTAINS
     iFlag = SupplyAdjustment%iAdjust
     
   END FUNCTION GetAdjustFlag
+  
+  
+  ! -------------------------------------------------------------
+  ! --- HAS HOLDING DIVERSIONS BEEN ASKED FOR (KOPTDV 110 OR 111)?
+  ! -------------------------------------------------------------
+  PURE FUNCTION IsHoldRequested(SupplyAdjustment) RESULT(lHold)
+    CLASS(SupplyAdjustmentType),INTENT(IN) :: SupplyAdjustment
+    LOGICAL                                :: lHold
+    
+    lHold = SupplyAdjustment%lHoldRequested
+    
+  END FUNCTION IsHoldRequested
   
 
   ! -------------------------------------------------------------
@@ -428,6 +448,7 @@ CONTAINS
             RETURN
         END IF
         SupplyAdjustment%lHoldDiversions = .TRUE.
+        SupplyAdjustment%lHoldRequested  = .TRUE.
     END IF
 
     !Make sure that adjustment flag is recognised
