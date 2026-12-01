@@ -37,6 +37,7 @@ MODULE Package_Supply
                                           f_iAdjustPump                     , &
                                           f_iAdjustDiver                    , &
                                           f_iAdjustPumpDiver                , &
+                                          f_iAdjustHoldDiver                , &
                                           f_iAdjustForNone                  , &
                                           f_iAdjustForAg                    , &
                                           f_iAdjustForUrb                   , &
@@ -54,6 +55,7 @@ MODULE Package_Supply
             f_iAdjustPump                              ,  &
             f_iAdjustDiver                             ,  &
             f_iAdjustPumpDiver                         ,  &
+            f_iAdjustHoldDiver                         ,  &
             f_iAdjustForNone                           ,  &
             f_iAdjustForAg                             ,  &
             f_iAdjustForUrb                            ,  &

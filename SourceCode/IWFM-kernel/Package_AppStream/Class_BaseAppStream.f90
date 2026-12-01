@@ -217,6 +217,8 @@ MODULE Class_BaseAppStream
       PROCEDURE,PASS                                                   :: GetElemsWithRecvLoss
       PROCEDURE,PASS                                                   :: SetHeads
       PROCEDURE,PASS                                                   :: SetSupplySpecs
+      PROCEDURE,PASS                                                   :: GetDiversionRequirements
+      PROCEDURE,PASS                                                   :: RestoreDiversionRequirements
       PROCEDURE,PASS                                                   :: SetIrigFracsRead
       PROCEDURE,PASS                                                   :: SetStreamInflow
       PROCEDURE,PASS                                                   :: SetBypassFlows_AtABypass
@@ -2009,6 +2011,30 @@ CONTAINS
     END DO
 
   END SUBROUTINE SetSupplySpecs
+
+
+  ! -------------------------------------------------------------
+  ! --- GET REQUIRED DIVERSIONS AND REQUIRED DELIVERIES OF ALL DIVERSIONS
+  ! -------------------------------------------------------------
+  SUBROUTINE GetDiversionRequirements(AppStream,rDiverRequired,rDeliRequired)
+    CLASS(BaseAppStreamType),INTENT(IN) :: AppStream
+    REAL(8),INTENT(OUT)                 :: rDiverRequired(:),rDeliRequired(:)
+
+    CALL AppStream%AppDiverBypass%GetDiversionRequirements(rDiverRequired,rDeliRequired)
+
+  END SUBROUTINE GetDiversionRequirements
+
+
+  ! -------------------------------------------------------------
+  ! --- RESTORE REQUIRED DIVERSIONS AND REQUIRED DELIVERIES (ACTUAL VALUES ARE NOT CHANGED)
+  ! -------------------------------------------------------------
+  SUBROUTINE RestoreDiversionRequirements(AppStream,rDiverRequired,rDeliRequired)
+    CLASS(BaseAppStreamType) :: AppStream
+    REAL(8),INTENT(IN)       :: rDiverRequired(:),rDeliRequired(:)
+
+    CALL AppStream%AppDiverBypass%RestoreDiversionRequirements(rDiverRequired,rDeliRequired)
+
+  END SUBROUTINE RestoreDiversionRequirements
   
   
   ! -------------------------------------------------------------

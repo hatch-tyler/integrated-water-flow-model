@@ -156,6 +156,8 @@ MODULE Class_AppDiverBypass
     PROCEDURE,PASS :: SetBypassFlows_AtABypass
     PROCEDURE,PASS :: SetDiversionRead
     PROCEDURE,PASS :: SetDiverRequired
+    PROCEDURE,PASS :: GetDiversionRequirements
+    PROCEDURE,PASS :: RestoreDiversionRequirements
     PROCEDURE,PASS :: IsBypassNode
     PROCEDURE,PASS :: IsRatingTableTypeBypassNode
     PROCEDURE,PASS :: AddBypass
@@ -1389,8 +1391,44 @@ CONTAINS
     
     AppDiverBypass%lDiverRequired_Updated = .TRUE.
     CALL AppDiverBypass%CompileNodalDiversions()
-    
+
   END SUBROUTINE SetDiverRequired
+
+
+  ! -------------------------------------------------------------
+  ! --- GET REQUIRED DIVERSIONS AND REQUIRED DELIVERIES OF ALL DIVERSIONS
+  ! -------------------------------------------------------------
+  SUBROUTINE GetDiversionRequirements(AppDiverBypass,rDiverRequired,rDeliRequired)
+    CLASS(AppDiverBypassType),INTENT(IN) :: AppDiverBypass
+    REAL(8),INTENT(OUT)                  :: rDiverRequired(:),rDeliRequired(:)
+
+    rDiverRequired = AppDiverBypass%Diver%DiverRequired
+    rDeliRequired  = AppDiverBypass%Diver%Deli%SupplyRequired
+
+  END SUBROUTINE GetDiversionRequirements
+
+
+  ! -------------------------------------------------------------
+  ! --- RESTORE REQUIRED DIVERSIONS AND REQUIRED DELIVERIES SAVED WITH GetDiversionRequirements
+  ! --- (Actual diversions and deliveries are not changed, so diversion shortages are reported
+  ! ---  against the restored requirements)
+  ! -------------------------------------------------------------
+  SUBROUTINE RestoreDiversionRequirements(AppDiverBypass,rDiverRequired,rDeliRequired)
+    CLASS(AppDiverBypassType) :: AppDiverBypass
+    REAL(8),INTENT(IN)        :: rDiverRequired(:),rDeliRequired(:)
+
+    !Local variables
+    INTEGER :: indx
+
+    DO indx=1,AppDiverBypass%NDiver
+        AppDiverBypass%Diver(indx)%DiverRequired       = rDiverRequired(indx)
+        AppDiverBypass%Diver(indx)%Deli%SupplyRequired = rDeliRequired(indx)
+    END DO
+
+    AppDiverBypass%lDiverRequired_Updated = .TRUE.
+    CALL AppDiverBypass%CompileNodalDiversions()
+
+  END SUBROUTINE RestoreDiversionRequirements
   
   
   ! -------------------------------------------------------------

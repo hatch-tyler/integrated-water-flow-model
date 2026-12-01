@@ -166,7 +166,8 @@ MODULE Package_Model
                                           f_iAdjustNone                               , &
                                           f_iAdjustDiver                              , &
                                           f_iAdjustPump                               , &
-                                          f_iAdjustPumpDiver                            
+                                          f_iAdjustPumpDiver                          , &
+                                          f_iAdjustHoldDiver
   USE Package_ZBudget             , ONLY: ZBudgetType                                 , &
                                           ZoneListType                                          
   USE Class_Model_ForInquiry      , ONLY: Model_ForInquiry_Type                       , &
@@ -977,7 +978,7 @@ CONTAINS
         CALL PrintProjectTitleAndFiles(Model%Logger,ProjectTitles,ProjectFileNames)
 
         !Print out the supply adjustment option
-        SELECT CASE (iAdjustFlag)
+        SELECT CASE (MOD(iAdjustFlag,f_iAdjustHoldDiver))
             CASE (f_iAdjustNone)
                 Text = 'NOTE: NEITHER SURFACE WATER DIVERSION NOR PUMPING WERE ADJUSTED.'      
             CASE (f_iAdjustDiver)
@@ -988,6 +989,7 @@ CONTAINS
                 Text = 'NOTE: BOTH SURFACE WATER DIVERSION AND PUMPING WERE ADJUSTED.'
         END SELECT
         CALL Model%Logger%LogMessage(f_cLineFeed//Text,f_iMessage,'',f_iFILE)
+        IF (iAdjustFlag .GE. f_iAdjustHoldDiver) CALL Model%Logger%LogMessage('NOTE: DIVERSIONS SHORT OF STREAM FLOW WERE HELD AT THEIR DELIVERIES WHILE PUMPING WAS ADJUSTED.',f_iMessage,'',f_iFILE)
     END IF
 
 
@@ -1390,7 +1392,7 @@ CONTAINS
         CALL PrintProjectTitleAndFiles(Model%Logger,ProjectTitles,ProjectFileNames)
 
         !Print out the supply adjustment option
-        SELECT CASE (iAdjustFlag)
+        SELECT CASE (MOD(iAdjustFlag,f_iAdjustHoldDiver))
             CASE (f_iAdjustNone)
                 Text = 'NOTE: NEITHER SURFACE WATER DIVERSION NOR PUMPING WERE ADJUSTED.'      
             CASE (f_iAdjustDiver)
@@ -1401,6 +1403,7 @@ CONTAINS
                 Text = 'NOTE: BOTH SURFACE WATER DIVERSION AND PUMPING WERE ADJUSTED.'
         END SELECT
         CALL Model%Logger%LogMessage(f_cLineFeed//Text,f_iMessage,'',f_iFILE)
+        IF (iAdjustFlag .GE. f_iAdjustHoldDiver) CALL Model%Logger%LogMessage('NOTE: DIVERSIONS SHORT OF STREAM FLOW WERE HELD AT THEIR DELIVERIES WHILE PUMPING WAS ADJUSTED.',f_iMessage,'',f_iFILE)
     END IF
     
 
@@ -1767,7 +1770,7 @@ CONTAINS
         CALL PrintProjectTitleAndFiles(Model%Logger,cProjectTitles,cSIMFileNames)
 
         !Print out the supply adjustment option
-        SELECT CASE (iAdjustFlag)
+        SELECT CASE (MOD(iAdjustFlag,f_iAdjustHoldDiver))
             CASE (f_iAdjustNone)
                 Text = 'NOTE: NEITHER SURFACE WATER DIVERSION NOR PUMPING WERE ADJUSTED.'      
             CASE (f_iAdjustDiver)
@@ -1778,6 +1781,7 @@ CONTAINS
                 Text = 'NOTE: BOTH SURFACE WATER DIVERSION AND PUMPING WERE ADJUSTED.'
         END SELECT
         CALL Model%Logger%LogMessage(f_cLineFeed//Text,f_iMessage,'',f_iFILE)
+        IF (iAdjustFlag .GE. f_iAdjustHoldDiver) CALL Model%Logger%LogMessage('NOTE: DIVERSIONS SHORT OF STREAM FLOW WERE HELD AT THEIR DELIVERIES WHILE PUMPING WAS ADJUSTED.',f_iMessage,'',f_iFILE)
     END IF
     
 

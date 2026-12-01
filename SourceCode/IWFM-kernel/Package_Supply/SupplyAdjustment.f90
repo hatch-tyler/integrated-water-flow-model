@@ -70,6 +70,7 @@ MODULE SupplyAdjustment
             f_iAdjustPump                              ,  &
             f_iAdjustDiver                             ,  &
             f_iAdjustPumpDiver                         ,  &
+            f_iAdjustHoldDiver                         ,  &
             f_iAdjustForNone                           ,  &
             f_iAdjustForAg                             ,  &
             f_iAdjustForUrb                            ,  &
@@ -84,6 +85,7 @@ MODULE SupplyAdjustment
                        f_iAdjustPump      = 10  , &   !Adjust pumping only
                        f_iAdjustDiver     = 01  , &   !Adjust diversions only
                        f_iAdjustPumpDiver = 11  , &   !Adjust both diversion and pumping
+                       f_iAdjustHoldDiver = 100 , &   !Added to 10 or 11: while pumping is adjusted, hold diversions that deliver less than required at what they deliver
                        f_iAdjustForNone   = 00  , &   !Do not adjust supply for ag or urban 
                        f_iAdjustForAg     = 10  , &   !Adjust supply for ag only
                        f_iAdjustForUrb    = 01  , &   !Adjust supply for urban only
@@ -105,6 +107,11 @@ MODULE SupplyAdjustment
     INTEGER                   :: iGlobalAdjustIter     = 1              !Current global iteration counting all pumping and diversion adjustment iterations
     REAL(8)                   :: Tolerance             = 0.0            !Tolerance as a fraction of demand that supply will be adjusted to (has to be a number between 0 and 1)
     LOGICAL                   :: lAdjust               = .FALSE.        !Flag to check further adjustment runs will be performed
+    LOGICAL                   :: lHoldDiversions       = .FALSE.        !Hold diversions that deliver less than required at their delivery while pumping is adjusted (KOPTDV 110 or 111)
+    LOGICAL                   :: lHoldChecked          = .FALSE.        !Diversions to hold have been looked for in this time step
+    LOGICAL                   :: lDiversionsHeld       = .FALSE.        !Some diversion requirements are currently lowered to their deliveries
+    REAL(8),ALLOCATABLE       :: rDiverRequired_Held(:)                 !Required diversions before they were held, restored when the adjustment ends
+    REAL(8),ALLOCATABLE       :: rDeliRequired_Held(:)                  !Required deliveries before they were held, restored when the adjustment ends
     TYPE(IntTSDataInFileType) :: SpecFile                               !Supply adjustment specifications file
   CONTAINS
     PROCEDURE,PASS :: SetLogger
@@ -403,15 +410,31 @@ CONTAINS
     
     !Local variables
     CHARACTER(LEN=ModNameLen+13) :: ThisProcedure = ModName // 'SetAdjustFlag'
-    
+    INTEGER                      :: iAdjustPumpDiver
+
     !Initialize
     iStat = 0
-    
+
+    !An optional leading digit 1 (110 or 111) holds diversions while pumping is adjusted
+    iAdjustPumpDiver                 = iAdjust
+    SupplyAdjustment%lHoldDiversions = .FALSE.
+    IF (iAdjust .GE. f_iAdjustHoldDiver) THEN
+        iAdjustPumpDiver = iAdjust - f_iAdjustHoldDiver
+        IF (iAdjustPumpDiver.NE.f_iAdjustPump  .AND.  iAdjustPumpDiver.NE.f_iAdjustPumpDiver) THEN
+            MessageArray(1) = 'Supply adjustment flag '//TRIM(IntToText(iAdjust))//' is not recognized!'
+            MessageArray(2) = 'Holding diversions (leading digit 1) needs pumping adjustment: use 110 or 111.'
+            CALL SupplyAdjustment%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+        SupplyAdjustment%lHoldDiversions = .TRUE.
+    END IF
+
     !Make sure that adjustment flag is recognised
-    IF (iAdjust .NE. f_iAdjustNone) THEN      
-        IF (iAdjust .NE. f_iAdjustPump) THEN      
-            IF (iAdjust .NE. f_iAdjustDiver) THEN
-                IF (iAdjust .NE. f_iAdjustPumpDiver) THEN
+    IF (iAdjustPumpDiver .NE. f_iAdjustNone) THEN
+        IF (iAdjustPumpDiver .NE. f_iAdjustPump) THEN
+            IF (iAdjustPumpDiver .NE. f_iAdjustDiver) THEN
+                IF (iAdjustPumpDiver .NE. f_iAdjustPumpDiver) THEN
                     CALL SupplyAdjustment%Logger%SetLastMessage('Supply adjustment flag to adjust pumping, diversions or both is not recognized!',f_iFatal,ThisProcedure)
                     iStat = -1
                     RETURN
@@ -420,10 +443,10 @@ CONTAINS
         END IF
     END IF 
     
-    SupplyAdjustment%iAdjust = iAdjust
-    
+    SupplyAdjustment%iAdjust = iAdjustPumpDiver
+
     !Set the flag to check if adjustment runs will be performed
-    IF (iAdjust .NE. f_iAdjustNone) THEN
+    IF (iAdjustPumpDiver .NE. f_iAdjustNone) THEN
         SupplyAdjustment%lAdjust = .TRUE.
     ELSE
         SupplyAdjustment%lAdjust = .FALSE.
@@ -559,6 +582,11 @@ CONTAINS
       
     END IF
       
+    !Diversions are final for this time step: if asked, hold those that deliver less than required at what they deliver,
+    !so that return flow from the pumping adjustments below is not diverted back as new supply
+    IF (SupplyAdjustment%lHoldDiversions  .AND.  .NOT. SupplyAdjustment%lHoldChecked) &
+        CALL HoldDiversions(SupplyAdjustment,AppStream,DiverDestConnector)
+
     !Then adjust wells
     IF (IsPumpingAdjustable(SupplyAdjustment,AppGW,f_iSupply_Well)) THEN
         NPump = AppGW%GetNWells()
@@ -626,10 +654,53 @@ CONTAINS
     
       SupplyAdjustment%lAdjust = .FALSE.
       CALL ReportPumpAdjustLimit(SupplyAdjustment,AppGW,WellDestConnector,ElemPumpDestConnector,AgDiff,UrbDiff,AgToler,UrbToler)
+
+      !Restore the requirements of held diversions (their shortages are reported against the original requirements)
+      IF (SupplyAdjustment%lDiversionsHeld) THEN
+          CALL AppStream%RestoreDiversionRequirements(SupplyAdjustment%rDiverRequired_Held,SupplyAdjustment%rDeliRequired_Held)
+          SupplyAdjustment%lDiversionsHeld = .FALSE.
+      END IF
       
     END SUBROUTINE StopAdjustment
     
   END SUBROUTINE Adjust
+
+
+  ! -------------------------------------------------------------
+  ! --- HOLD DIVERSIONS THAT DELIVER LESS THAN REQUIRED AT WHAT THEY DELIVER
+  ! --- (Called once per time step, after the diversion adjustments and before the pumping adjustments.
+  ! ---  A diversion short of stream flow would otherwise take up return flow that the pumping
+  ! ---  adjustments create in the same time step and deliver it back as new supply.)
+  ! -------------------------------------------------------------
+  SUBROUTINE HoldDiversions(SupplyAdjustment,AppStream,DiverDestConnector)
+    TYPE(SupplyAdjustmentType)           :: SupplyAdjustment
+    TYPE(AppStreamType)                  :: AppStream
+    TYPE(SupplyDestinationConnectorType) :: DiverDestConnector
+
+    !Local variables
+    INTEGER             :: NDiver
+    INTEGER,ALLOCATABLE :: iDiverRank(:),iColAdjust(:)
+    REAL(8),ALLOCATABLE :: DeliRequired(:),DeliMax(:),DeliActual(:),IrigFracs(:)
+
+    SupplyAdjustment%lHoldChecked = .TRUE.
+    NDiver = AppStream%GetNDiver()
+    IF (NDiver .EQ. 0) RETURN
+
+    ALLOCATE (iDiverRank(NDiver) , iColAdjust(NDiver) , DeliRequired(NDiver) , DeliMax(NDiver) , DeliActual(NDiver) , IrigFracs(NDiver))
+    CALL AppStream%GetSupplyAdjustData(iDiverRank,iColAdjust,DeliRequired,DeliMax,DeliActual,IrigFracs)
+    IF (.NOT. ANY(DeliActual .LT. DeliRequired)) RETURN
+
+    !Save the requirements to restore them when the adjustment ends
+    IF (ALLOCATED(SupplyAdjustment%rDiverRequired_Held)) DEALLOCATE (SupplyAdjustment%rDiverRequired_Held , SupplyAdjustment%rDeliRequired_Held)
+    ALLOCATE (SupplyAdjustment%rDiverRequired_Held(NDiver) , SupplyAdjustment%rDeliRequired_Held(NDiver))
+    CALL AppStream%GetDiversionRequirements(SupplyAdjustment%rDiverRequired_Held,SupplyAdjustment%rDeliRequired_Held)
+
+    !Lower the requirements to the deliveries; the supply-to-destination split is kept
+    WHERE (DeliActual .LT. DeliRequired) DeliRequired = DeliActual
+    CALL AppStream%SetSupplySpecs(DiverDestConnector,DeliRequired,IrigFracs,DiverDestConnector%SupplyToDestination)
+    SupplyAdjustment%lDiversionsHeld = .TRUE.
+
+  END SUBROUTINE HoldDiversions
   
   
   ! -------------------------------------------------------------
@@ -1229,6 +1300,7 @@ CONTAINS
     SupplyAdjustment%iDiverAdjustIter    = DefaultData%iDiverAdjustIter
     SupplyAdjustment%iGlobalAdjustIter   = DefaultData%iGlobalAdjustIter
     SupplyAdjustment%lAdjust             = .TRUE.
+    SupplyAdjustment%lHoldChecked        = .FALSE.
     
   END SUBROUTINE ResetState
   
