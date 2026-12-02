@@ -467,7 +467,7 @@ CONTAINS
                pTopElev    => Stratigraphy%TopElev     )
       Well%rLayerFactor = 0.0
       Top               = PerfTopWork
-      AquiferTop        = SUM(pTopElev(Nodes,1) * rFactor)
+      AquiferTop        = SUM(pTopElev(Nodes,PerfTopLayer) * rFactor)   !Top of the layer the screen starts in (was layer 1, which made deeper layers look thicker)
       DO indxLayer=PerfTopLayer,PerfBottomLayer
         AquiferBot   = SUM(pBottomElev(Nodes,indxLayer) * rFactor)
         Bottom       = MAX(PerfBottomWork , AquiferBot)

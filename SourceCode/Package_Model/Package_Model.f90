@@ -1348,6 +1348,9 @@ CONTAINS
     CALL SetStaticComponent(Model,cPPFileName,lRoutedStreams,lPrintBinFile=.FALSE.,iStat=iStat)
     IF (iStat .EQ. -1) RETURN
     
+    !SetStaticComponent's INTENT(OUT) reset the model, including the inquiry flag set above
+    Model%lIsForInquiry = lForInquiry
+    
     !Simulation working directory (Pre-processor working directory is established in the call above to set the static component)
     CALL GetFileDirectory(cSIMFileName,Model%cSIMWorkingDirectory)
     
@@ -2699,6 +2702,77 @@ CONTAINS
   
   
   ! -------------------------------------------------------------
+  ! --- WHOLE WATER (OR CALENDAR) YEARS IN A PERIOD, FOR ANNUAL AND MONTHLY AVERAGE BUDGET VALUES
+  ! -------------------------------------------------------------
+  SUBROUTINE GetWholeYears(Model,cBeginDate,cEndDate,lForCalendarYear,cYearStart,cAdjustedBeginDate,cAdjustedEndDate)
+    CLASS(ModelType),INTENT(IN)                   :: Model
+    CHARACTER(LEN=*),INTENT(IN)                   :: cBeginDate,cEndDate
+    LOGICAL,INTENT(IN)                            :: lForCalendarYear
+    CHARACTER(LEN=f_iTimeStampLength),INTENT(OUT) :: cYearStart          !Start of the first whole year (e.g. 09/30/1990_24:00)
+    CHARACTER(LEN=f_iTimeStampLength),INTENT(OUT) :: cAdjustedBeginDate  !End of the first simulation time step in that year
+    CHARACTER(LEN=f_iTimeStampLength),INTENT(OUT) :: cAdjustedEndDate    !End of the last whole year (e.g. 09/30/1995_24:00)
+    
+    !Local variables
+    INTEGER                           :: iDay,iMonth,iYear,iJulianDate
+    CHARACTER(LEN=f_iTimeStampLength) :: cBeginDate_Local,cEndDate_Local
+    
+    !First year starts in the month (Oct, or Jan for calendar years) of the beginning date or after it
+    IF (cBeginDate .TSLT. Model%TimeStep%CurrentDateAndTime) THEN
+        cBeginDate_Local = Model%TimeStep%CurrentDateAndTime
+    ELSE
+        cBeginDate_Local = cBeginDate
+    END IF
+    iMonth = ExtractMonth(cBeginDate_Local)
+    iYear  = ExtractYear(cBeginDate_Local)
+    IF (lForCalendarYear) THEN
+        IF (iMonth .NE. 1) iYear = iYear + 1
+        iDay   = 31
+        iMonth = 12
+        iYear  = iYear - 1
+    ELSE
+        IF (iMonth .GT. 10) iYear = iYear + 1
+        iDay   = 30
+        iMonth = 9
+    END IF
+    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
+    iJulianDate = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
+    cYearStart  = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
+    
+    !The first output time stamp of the year is the end of its first time step (10/31 for a monthly model, 10/01 for a daily one);
+    !if the period starts later in that month, the first whole year is the next one
+    cAdjustedBeginDate = IncrementTimeStamp(cYearStart,Model%TimeStep%DeltaT_InMinutes,1)
+    IF (cAdjustedBeginDate .TSLT. cBeginDate_Local) THEN
+        CALL DayMonthYearToJulianDate(iDay,iMonth,iYear+1,iJulianDate)
+        cYearStart         = JulianDateAndMinutesToTimeStamp(iJulianDate+1,0)
+        cAdjustedBeginDate = IncrementTimeStamp(cYearStart,Model%TimeStep%DeltaT_InMinutes,1)
+    END IF
+    
+    !Last year ends in Sep (Dec for calendar years) of the ending date or before it
+    cEndDate_Local = IncrementTimeStamp(Model%TimeStep%CurrentDateAndTime,Model%TimeStep%DeltaT_InMinutes,Model%NTIME)
+    IF (.NOT. (cEndDate .TSGT. cEndDate_Local)) cEndDate_Local = cEndDate
+    iMonth = ExtractMonth(cEndDate_Local)
+    iYear  = ExtractYear(cEndDate_Local)
+    IF (lForCalendarYear) THEN
+        iDay = 31
+        IF (iMonth .NE. 12) THEN
+            iYear  = iYear - 1
+            iMonth = 12
+        END IF
+    ELSE
+        iDay = 30
+        IF (iMonth .NE. 9) THEN
+            IF (iMonth .LT. 9) iYear = iYear - 1
+            iMonth = 9
+        END IF
+    END IF
+    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
+    iJulianDate      = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
+    cAdjustedEndDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
+    
+  END SUBROUTINE GetWholeYears
+
+
+  ! -------------------------------------------------------------
   ! --- GET AVERAGE MONTHLY BUDGET OUTPUTS FROM A BUDGET FILE FOR A SELECTED LOCATION
   ! -------------------------------------------------------------
   SUBROUTINE GetBudget_MonthlyAverageFlows(Model,iBudgetType,iLocationIndex,iLUType,iSWShedBudType,cBeginDate,cEndDate,rFactVL,rFlows,rSDFlows,cFlowNames,iStat)
@@ -2716,51 +2790,15 @@ CONTAINS
                                     iDeltaT_InMinutes
     REAL(8)                      :: rDummy,rDiff  
     CHARACTER                    :: cBeginDate_Local*(f_iTimeStampLength),cEndDate_Local*(f_iTimeStampLength)    , &
-                                    cAdjustedBeginDate*(f_iTimeStampLength),cAdjustedEndDate*(f_iTimeStampLength)
+                                    cAdjustedBeginDate*(f_iTimeStampLength),cYearStart*(f_iTimeStampLength),cAdjustedEndDate*(f_iTimeStampLength)
     REAL(8),ALLOCATABLE          :: rFlowsWork(:,:)
     
-    !Adjust beginning date so that we start from Oct
-    IF (cBeginDate .TSLT. Model%TimeStep%CurrentDateAndTime) THEN
-        cBeginDate_Local = Model%TimeStep%CurrentDateAndTime
-    ELSE
-        cBeginDate_Local = cBeginDate
-    END IF
-    iDay   = 31
-    iMonth = ExtractMonth(cBeginDate_Local)
-    IF (iMonth .NE. 10) THEN
-        iYear = ExtractYear(cBeginDate_Local)
-        IF (iMonth .GT. 10) iYear = iYear + 1
-        iMonth = 10
-    ELSE
-        iYear = ExtractYear(cBeginDate_Local)
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate        = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedBeginDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
-
-    !Adjust ending date so that we end at Sep
-    cEndDate_Local = IncrementTimeStamp(Model%TimeStep%CurrentDateAndTime,Model%TimeStep%DeltaT_InMinutes,Model%NTIME)
-    IF (cEndDate .TSGT. cEndDate_Local) THEN
-        !Do nothing
-    ELSE
-        cEndDate_Local = cEndDate
-    END IF
-    iDay   = 30
-    iMonth = ExtractMonth(cEndDate_Local)
-    IF (iMonth .NE. 9) THEN
-        iYear = ExtractYear(cEndDate_Local)
-        IF (iMonth .LT. 9) iYear = iYear - 1
-        iMonth = 9
-    ELSE
-        iYear = ExtractYear(cEndDate_Local)
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate      = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedEndDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
+    !Whole water (or calendar) years in the requested period
+    CALL GetWholeYears(Model,cBeginDate,cEndDate,.FALSE.,cYearStart,cAdjustedBeginDate,cAdjustedEndDate)
     
     !Make sure we have at least 1 year to process
     CALL CTimeStep_To_RTimeStep('1MON',rDummy,iDeltaT_InMinutes,iStat)
-    IF (NPeriods(iDeltaT_InMinutes,cAdjustedBeginDate,cAdjustedEndDate) .LT. 12) THEN
+    IF (NPeriods(iDeltaT_InMinutes,cYearStart,cAdjustedEndDate) .LT. 12) THEN
                     CALL Model%Logger%SetLastMessage('At least 1 year of simulation period must be selected to obtain monthly average Budget flows!',f_iFatal,ThisProcedure)
         iStat = -1
         RETURN
@@ -2859,63 +2897,16 @@ CONTAINS
     INTEGER                      :: indx,iDay,iMonth,iYear,iJulianDate,iDELTAT_InMinutes,iNCols,indxTime,     &
                                     iNYears,iYearBegin,iYearEnd,iErrorCode
     CHARACTER                    :: cBeginDate_Local*(f_iTimeStampLength),cEndDate_Local*(f_iTimeStampLength),    &
-                                    cAdjustedBeginDate*(f_iTimeStampLength),cAdjustedEndDate*(f_iTimeStampLength)
+                                    cAdjustedBeginDate*(f_iTimeStampLength),cYearStart*(f_iTimeStampLength),cAdjustedEndDate*(f_iTimeStampLength)
     REAL(8)                      :: rDummy
     REAL(8),ALLOCATABLE          :: rFlowsWork(:,:)
     
-    !Adjust beginning date so that we start from Oct
-    IF (cBeginDate .TSLT. Model%TimeStep%CurrentDateAndTime) THEN
-        cBeginDate_Local = Model%TimeStep%CurrentDateAndTime
-    ELSE
-        cBeginDate_Local = cBeginDate
-    END IF
-    iDay   = 31
-    iMonth = ExtractMonth(cBeginDate_Local)
-    iYear  = ExtractYear(cBeginDate_Local)
-    IF (lForCalendarYear) THEN
-        IF (iMonth .NE. 1) THEN
-            iYear  = iYear + 1
-            iMonth = 1
-        END IF
-    ELSE
-        IF (iMonth .NE. 10) THEN
-            IF (iMonth .GT. 10) iYear = iYear + 1
-            iMonth = 10
-        END IF
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate        = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedBeginDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
-    
-    !Adjust ending date so that we end at Sep
-    cEndDate_Local = IncrementTimeStamp(Model%TimeStep%CurrentDateAndTime,Model%TimeStep%DeltaT_InMinutes,Model%NTIME)
-    IF (cEndDate .TSGT. cEndDate_Local) THEN
-        !Do nothing
-    ELSE
-        cEndDate_Local = cEndDate
-    END IF
-    iMonth = ExtractMonth(cEndDate_Local)
-    iYear  = ExtractYear(cEndDate_Local)
-    IF (lForCalendarYear) THEN
-        iDay = 31
-        IF (iMonth .NE. 12) THEN
-            iYear  = iYear - 1
-            iMonth = 12
-        END IF
-    ELSE
-        iDay = 30
-        IF (iMonth .NE. 9) THEN
-            IF (iMonth .LT. 9) iYear = iYear - 1
-            iMonth = 9
-        END IF
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate      = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedEndDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
+    !Whole water (or calendar) years in the requested period
+    CALL GetWholeYears(Model,cBeginDate,cEndDate,lForCalendarYear,cYearStart,cAdjustedBeginDate,cAdjustedEndDate)
     
     !Make sure we have at least 1 year to process
     CALL CTimeStep_To_RTimeStep('1YEAR',rDummy,iDELTAT_InMinutes,iStat)
-    IF (NPeriods(iDELTAT_InMinutes,cAdjustedBeginDate,cAdjustedEndDate) .LT. 1) THEN
+    IF (NPeriods(iDELTAT_InMinutes,cYearStart,cAdjustedEndDate) .LT. 1) THEN
         IF (lForCalendarYear) THEN
                             CALL Model%Logger%SetLastMessage('At least 1 calendar year of simulation period must be selected to obtain annual ZBudget flows!',f_iFatal,ThisProcedure)
         ELSE
@@ -3097,62 +3088,15 @@ CONTAINS
     CHARACTER(LEN=ModNameLen+31)      :: ThisProcedure = ModName // 'GetBudget_AnnualCumGWStorChange'
     INTEGER                           :: iDay,iMonth,iYear,iJulianDate,iDeltaT_InMinutes,iYearBegin,iYearEnd,iNYears,indx,iErrorCode  
     REAL(8)                           :: rDummy
-    CHARACTER(LEN=f_iTimeStampLength) :: cBeginDate_Local,cEndDate_Local,cAdjustedBeginDate,cAdjustedEndDate
+    CHARACTER(LEN=f_iTimeStampLength) :: cBeginDate_Local,cEndDate_Local,cAdjustedBeginDate,cAdjustedEndDate,cYearStart
     REAL(8),ALLOCATABLE               :: rDates(:)
 
-    !Adjust beginning date so that we start from Oct
-    IF (cBeginDate .TSLT. Model%TimeStep%CurrentDateAndTime) THEN
-        cBeginDate_Local = Model%TimeStep%CurrentDateAndTime
-    ELSE
-        cBeginDate_Local = cBeginDate
-    END IF
-    iDay   = 31
-    iMonth = ExtractMonth(cBeginDate_Local)
-    iYear  = ExtractYear(cBeginDate_Local)
-    IF (lForCalendarYear) THEN
-        IF (iMonth .NE. 1) THEN
-            iYear  = iYear + 1
-            iMonth = 1
-        END IF
-    ELSE
-        IF (iMonth .NE. 10) THEN
-            IF (iMonth .GT. 10) iYear = iYear + 1
-            iMonth = 10
-        END IF
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate        = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedBeginDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
-    
-    !Adjust ending date so that we end at Sep
-    cEndDate_Local = IncrementTimeStamp(Model%TimeStep%CurrentDateAndTime,Model%TimeStep%DeltaT_InMinutes,Model%NTIME)
-    IF (cEndDate .TSGT. cEndDate_Local) THEN
-        !Do nothing
-    ELSE
-        cEndDate_Local = cEndDate
-    END IF
-    iMonth = ExtractMonth(cEndDate_Local)
-    iYear  = ExtractYear(cEndDate_Local)
-    IF (lForCalendarYear) THEN
-        iDay = 31
-        IF (iMonth .NE. 12) THEN
-            iYear  = iYear - 1
-            iMonth = 12
-        END IF
-    ELSE
-        iDay = 30
-        IF (iMonth .NE. 9) THEN
-            IF (iMonth .LT. 9) iYear = iYear - 1
-            iMonth = 9
-        END IF
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate      = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedEndDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
+    !Whole water (or calendar) years in the requested period
+    CALL GetWholeYears(Model,cBeginDate,cEndDate,lForCalendarYear,cYearStart,cAdjustedBeginDate,cAdjustedEndDate)
     
     !Make sure we have at least 1 year to process
     CALL CTimeStep_To_RTimeStep('1YEAR',rDummy,iDELTAT_InMinutes,iStat)
-    IF (NPeriods(iDELTAT_InMinutes,cAdjustedBeginDate,cAdjustedEndDate) .LT. 1) THEN
+    IF (NPeriods(iDELTAT_InMinutes,cYearStart,cAdjustedEndDate) .LT. 1) THEN
         IF (lForCalendarYear) THEN
                             CALL Model%Logger%SetLastMessage('At least 1 calendar year of simulation period must be selected to obtain annual cumulative change in groundwater storage!',f_iFatal,ThisProcedure)
         ELSE
@@ -3371,7 +3315,7 @@ CONTAINS
     INTEGER                      :: iDay,iMonth,iYear,iJulianDate,iDELTAT_InMinutes,iNCols, &
                                     iNTime,indxTime,indxCol
     REAL(8)                      :: rDummy,rNYears,rDiff
-    CHARACTER                    :: cAdjustedBeginDate*(f_iTimeStampLength),cAdjustedEndDate*(f_iTimeStampLength),cBeginDate_Local*(f_iTimeStampLength), &
+    CHARACTER                    :: cAdjustedBeginDate*(f_iTimeStampLength),cYearStart*(f_iTimeStampLength),cAdjustedEndDate*(f_iTimeStampLength),cBeginDate_Local*(f_iTimeStampLength), &
                                     cEndDate_Local*(f_iTimeStampLength)
     REAL(8),ALLOCATABLE          :: rFlows_Work(:,:)
 
@@ -3382,48 +3326,12 @@ CONTAINS
         RETURN
     END IF
     
-    !Adjust beginning date so that we start from Oct
-    IF (cBeginDate .TSLT. Model%TimeStep%CurrentDateAndTime) THEN
-        cBeginDate_Local = Model%TimeStep%CurrentDateAndTime
-    ELSE
-        cBeginDate_Local = cBeginDate
-    END IF
-    iDay   = 31
-    iMonth = ExtractMonth(cBeginDate_Local)
-    IF (iMonth .NE. 10) THEN
-        iYear = ExtractYear(cBeginDate_Local)
-        IF (iMonth .GT. 10) iYear = iYear + 1
-        iMonth = 10
-    ELSE
-        iYear = ExtractYear(cBeginDate_Local)
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate        = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedBeginDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
-    
-    !Adjust ending date so that we end at Sep
-    cEndDate_Local = IncrementTimeStamp(Model%TimeStep%CurrentDateAndTime,Model%TimeStep%DeltaT_InMinutes,Model%NTIME)
-    IF (cEndDate .TSGT. cEndDate_Local) THEN
-        !Do nothing
-    ELSE
-        cEndDate_Local = cEndDate
-    END IF
-    iDay   = 30
-    iMonth = ExtractMonth(cEndDate_Local)
-    IF (iMonth .NE. 9) THEN
-        iYear = ExtractYear(cEndDate_Local)
-        IF (iMonth .LT. 9) iYear = iYear - 1
-        iMonth = 9
-    ELSE
-        iYear = ExtractYear(cEndDate_Local)
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate      = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedEndDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
+    !Whole water (or calendar) years in the requested period
+    CALL GetWholeYears(Model,cBeginDate,cEndDate,.FALSE.,cYearStart,cAdjustedBeginDate,cAdjustedEndDate)
     
     !Make sure we have at least 1 year to process
     CALL CTimeStep_To_RTimeStep('1MON',rDummy,iDELTAT_InMinutes,iStat)
-    IF (NPeriods(iDELTAT_InMinutes,cAdjustedBeginDate,cAdjustedEndDate) .LT. 12) THEN
+    IF (NPeriods(iDELTAT_InMinutes,cYearStart,cAdjustedEndDate) .LT. 12) THEN
                     CALL Model%Logger%SetLastMessage('At least 1 year of simulation period must be selected to obtain monthly average ZBudget flows!',f_iFatal,ThisProcedure)
         iStat = -1
         RETURN
@@ -3505,63 +3413,16 @@ CONTAINS
     INTEGER                      :: iDay,iMonth,iYear,iJulianDate,iDELTAT_InMinutes,iYearBegin,iYearEnd,iNYears, &
                                     indx,iNCols,indxTime,iErrorCode
     REAL(8)                      :: rDummy
-    CHARACTER                    :: cAdjustedBeginDate*(f_iTimeStampLength),cAdjustedEndDate*(f_iTimeStampLength),cBeginDate_Local*(f_iTimeStampLength), &
+    CHARACTER                    :: cAdjustedBeginDate*(f_iTimeStampLength),cYearStart*(f_iTimeStampLength),cAdjustedEndDate*(f_iTimeStampLength),cBeginDate_Local*(f_iTimeStampLength), &
                                     cEndDate_Local*(f_iTimeStampLength)
     REAL(8),ALLOCATABLE          :: rFlows_Work(:,:)
     
-    !Adjust beginning date so that we start from Oct (or Jan if for calendar year)
-    IF (cBeginDate .TSLT. Model%TimeStep%CurrentDateAndTime) THEN
-        cBeginDate_Local = Model%TimeStep%CurrentDateAndTime
-    ELSE
-        cBeginDate_Local = cBeginDate
-    END IF
-    iDay   = 31
-    iMonth = ExtractMonth(cBeginDate_Local)
-    iYear  = ExtractYear(cBeginDate_Local)
-    IF (lForCalendarYear) THEN
-        IF (iMonth .NE. 1) THEN
-            iYear  = iYear + 1
-            iMonth = 1
-        END IF
-    ELSE
-        IF (iMonth .NE. 10) THEN
-            IF (iMonth .GT. 10) iYear = iYear + 1
-            iMonth = 10
-        END IF
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate        = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedBeginDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
-    
-    !Adjust ending date so that we end at Sep
-    cEndDate_Local = IncrementTimeStamp(Model%TimeStep%CurrentDateAndTime,Model%TimeStep%DeltaT_InMinutes,Model%NTIME)
-    IF (cEndDate .TSGT. cEndDate_Local) THEN
-        !Do nothing
-    ELSE
-        cEndDate_Local = cEndDate
-    END IF
-    iMonth = ExtractMonth(cEndDate_Local)
-    iYear  = ExtractYear(cEndDate_Local)
-    IF (lForCalendarYear) THEN
-        iDay = 31
-        IF (iMonth .NE. 12) THEN
-            iYear  = iYear - 1
-            iMonth = 12
-        END IF
-    ELSE
-        iDay = 30
-        IF (iMonth .NE. 9) THEN
-            IF (iMonth .LT. 9) iYear = iYear - 1
-            iMonth = 9
-        END IF
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate      = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedEndDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
+    !Whole water (or calendar) years in the requested period
+    CALL GetWholeYears(Model,cBeginDate,cEndDate,lForCalendarYear,cYearStart,cAdjustedBeginDate,cAdjustedEndDate)
     
     !Make sure we have at least 1 year to process
     CALL CTimeStep_To_RTimeStep('1YEAR',rDummy,iDELTAT_InMinutes,iStat)
-    IF (NPeriods(iDELTAT_InMinutes,cAdjustedBeginDate,cAdjustedEndDate) .LT. 1) THEN
+    IF (NPeriods(iDELTAT_InMinutes,cYearStart,cAdjustedEndDate) .LT. 1) THEN
         IF (lForCalendarYear) THEN
                             CALL Model%Logger%SetLastMessage('At least 1 calendar year of simulation period must be selected to obtain annual ZBudget flows!',f_iFatal,ThisProcedure)
         ELSE
@@ -3716,63 +3577,16 @@ CONTAINS
     !Local variables
     CHARACTER(LEN=ModNameLen+32)      :: ThisProcedure = ModName // 'GetZBudget_AnnualCumGWStorChange'
     INTEGER                           :: iDay,iMonth,iYear,iJulianDate,iDELTAT_InMinutes,iYearBegin,iYearEnd,iNYears,indx
-    CHARACTER(LEN=f_iTimeStampLength) :: cBeginDate_Local,cEndDate_Local,cAdjustedBeginDate,cAdjustedEndDate
+    CHARACTER(LEN=f_iTimeStampLength) :: cBeginDate_Local,cEndDate_Local,cAdjustedBeginDate,cAdjustedEndDate,cYearStart
     REAL(8)                           :: rDummy
     REAL(8),ALLOCATABLE               :: rDates(:)
     
-    !Adjust beginning date so that we start from Oct
-    IF (cBeginDate .TSLT. Model%TimeStep%CurrentDateAndTime) THEN
-        cBeginDate_Local = Model%TimeStep%CurrentDateAndTime
-    ELSE
-        cBeginDate_Local = cBeginDate
-    END IF
-    iDay   = 31
-    iMonth = ExtractMonth(cBeginDate_Local)
-    iYear  = ExtractYear(cBeginDate_Local)
-    IF (lForCalendarYear) THEN
-        IF (iMonth .NE. 1) THEN
-            iYear  = iYear + 1
-            iMonth = 1
-        END IF
-    ELSE
-        IF (iMonth .NE. 10) THEN
-            IF (iMonth .GT. 10) iYear = iYear + 1
-            iMonth = 10
-        END IF
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate        = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedBeginDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
-    
-    !Adjust ending date so that we end at Sep
-    cEndDate_Local = IncrementTimeStamp(Model%TimeStep%CurrentDateAndTime,Model%TimeStep%DeltaT_InMinutes,Model%NTIME)
-    IF (cEndDate .TSGT. cEndDate_Local) THEN
-        !Do nothing
-    ELSE
-        cEndDate_Local = cEndDate
-    END IF
-    iMonth = ExtractMonth(cEndDate_Local)
-    iYear  = ExtractYear(cEndDate_Local)
-    IF (lForCalendarYear) THEN
-        iDay = 31
-        IF (iMonth .NE. 12) THEN
-            iYear  = iYear - 1
-            iMonth = 12
-        END IF
-    ELSE
-        iDay = 30
-        IF (iMonth .NE. 9) THEN
-            IF (iMonth .LT. 9) iYear = iYear - 1
-            iMonth = 9
-        END IF
-    END IF
-    CALL DayMonthYearToJulianDate(iDay,iMonth,iYear,iJulianDate)
-    iJulianDate      = iJulianDate + 1  !Add 1 because above procedure returns Julian date for 1 day before what we want
-    cAdjustedEndDate = JulianDateAndMinutesToTimeStamp(iJulianDate,0)
+    !Whole water (or calendar) years in the requested period
+    CALL GetWholeYears(Model,cBeginDate,cEndDate,lForCalendarYear,cYearStart,cAdjustedBeginDate,cAdjustedEndDate)
     
     !Make sure we have at least 1 year to process
     CALL CTimeStep_To_RTimeStep('1YEAR',rDummy,iDELTAT_InMinutes,iStat)
-    IF (NPeriods(iDELTAT_InMinutes,cAdjustedBeginDate,cAdjustedEndDate) .LT. 1) THEN
+    IF (NPeriods(iDELTAT_InMinutes,cYearStart,cAdjustedEndDate) .LT. 1) THEN
         IF (lForCalendarYear) THEN
                             CALL Model%Logger%SetLastMessage('At least 1 calendar year of simulation period must be selected to obtain annual cumulative change in groundwater storage!',f_iFatal,ThisProcedure)
         ELSE

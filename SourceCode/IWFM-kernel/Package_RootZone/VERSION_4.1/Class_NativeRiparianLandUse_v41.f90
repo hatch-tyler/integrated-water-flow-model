@@ -1070,7 +1070,7 @@ CONTAINS
     REAL(8)                               :: rAchievedConv,rETc(NVRVLand%iNNVRV),rHydCond,rTotalPorosity,rArea,rETc_effect,    &
                                              rFieldCapacity,rTotalPorosityCrop,rFieldCapacityCrop,rLambda,rRootDepth,rSupply,  &
                                              rWiltingPoint,rExcess,rWiltingPointCrop,rSoilM,rSoilM_P,rGM,rMultip,rInflow,      &
-                                             rRatio(2),rPrecipD,rRiparianETStrm(AppGrid%NElements),rInfilt(3), &
+                                             rRatio(2),rPrecipD,rRiparianETStrm(NVRVLand%iNRiparian,AppGrid%NElements),rInfilt(3), &
                                              rSoilM_P_Array(3),rSoilM_Array(3),rETPartition(3)
     LOGICAL                               :: lElemFlowToGW
     
@@ -1087,7 +1087,7 @@ CONTAINS
     
     !Riparian ET from streams
     rRiparianETStrm = 0.0
-    IF (NVRVLand%lRVETFromStrm_Simulated) CALL NVRVLand%RVETFromStrm%GetActualET_AtElements(rRiparianETStrm)
+    IF (NVRVLand%lRVETFromStrm_Simulated) CALL NVRVLand%RVETFromStrm%GetActualET_AtElements_ByVeg(rRiparianETStrm)
 
     !ET values (and crop/habitat coefficients) change only when ETData is re-read for a
     !new time step, but Simulate runs every Newton iteration: refresh the cache only then.
@@ -1248,8 +1248,8 @@ CONTAINS
             NVRVLand%NVRV%ETFromGW_Actual(indxVeg,indxElem) = NVRVLand%NVRV%ETFromGW_Actual(indxVeg,indxElem) * rMultip
             NVRVLand%NVRV%ETa(indxVeg,indxElem)             = NVRVLand%NVRV%ETa(indxVeg,indxElem)             * rMultip + NVRVLand%NVRV%ETFromGW_Actual(indxVeg,indxElem)    !Includes ET from groundwater 
             
-            !Add ripraian ET to actual ET
-            IF (indxVeg .GT. NVRVLand%iNNative) NVRVLand%NVRV%ETa(indxVeg,indxElem) = NVRVLand%NVRV%ETa(indxVeg,indxElem) + rRiparianETStrm(indxElem)
+            !Add riparian ET from streams to actual ET (each riparian vegetation its own share)
+            IF (indxVeg .GT. NVRVLand%iNNative) NVRVLand%NVRV%ETa(indxVeg,indxElem) = NVRVLand%NVRV%ETa(indxVeg,indxElem) + rRiparianETStrm(indxVeg-NVRVLand%iNNative,indxElem)
             
             !If surface flow goes to groundwater, update the runoff processes
             IF (lElemFlowToGW) THEN

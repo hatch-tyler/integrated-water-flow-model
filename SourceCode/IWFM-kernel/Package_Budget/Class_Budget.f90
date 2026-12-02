@@ -1600,7 +1600,7 @@ CONTAINS
                         END IF
                     CASE (f_iVR_lwu_AgSupplyReq)
                         IF (NAccumIntervals .EQ. 1) THEN
-                            rValues(indxCol,iOutputTimeCounter) = rTempValues(indxCol,iOutputTimeCounter) * rFact_VL
+                            rValues(indxCol,iOutputTimeCounter) = rTempValues(iCol,iTimeCounter) * rFact_VL
                         ELSE
                             !Special accumulation method 
                             rValues(indxCol,iOutputTimeCounter) = rValues(indxCol,iOutputTimeCounter) + rAgSupReq_Modified * rFact_VL

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import _is_comment, _read, _write
+from . import _is_comment, _read, _write, get_tagged_value, set_tagged_value
 
 PONDED_CODES = ["RICE_FL", "RICE_NFL", "RICE_NDC", "REFUGE_SL", "REFUGE_PR"]  # v4.12's fixed crops
 RICE_NONFLOOD_DECOMP = 1  # index (from 0) of the crop whose decomposition water v4.12 reads
@@ -140,6 +140,46 @@ def _native_v413(path, ne):
     out += _insert_columns(d.table(), 5, [1, 1])
     out += d.rest()
     return out
+
+
+def split_riparian_v413(model):
+    """Split the riparian vegetation of a v4.13 root zone written by convert_to_v413
+    into two categories with the same parameters (RV and RV2), each with half the
+    riparian area of every element: the same system, described differently."""
+    path = model.sim / "RootZone" / "NativeVeg" / "NativeVeg_MAIN.dat"
+    d = _Data(path, len(model.elements()[0]))
+    if (d.value(), d.value()) != ("1", "1"):
+        raise ValueError(f"{path}: expected one native and one riparian category")
+    codes = [d.scalar(), d.scalar()]
+    out = ["    1  / NNTV", "    2  / NRPN"] + codes + ["    RV2"]
+    out += [d.scalar(), d.scalar(), d.scalar()]                   # LUFLNVRV, FACT, ROOTNV
+    rootrv = d.scalar()
+    out += [rootrv, rootrv]
+    for r in d.table():          # IE CNNV CNRV ICETNV ICETRV ICCFFNV ICCFFRV ISTRMRV
+        f = r.split()
+        if len(f) != 8:
+            raise ValueError(f"{path}: unexpected row {r!r}")
+        out.append("    " + "  ".join(f[:3] + [f[2]] + f[3:5] + [f[4]] + f[5:7] + [f[6]] + f[7:]))
+    for r in d.rest():           # initial conditions: IE SMNV SMRV
+        f = r.split()
+        out.append("    " + "  ".join(f + [f[2]]))
+    _write_data(path, out)
+    area = model.sim / "RootZone" / "NativeVeg" / "NativeVegArea.dat"
+    rows = _element_rows(area)
+    lines = _read(area)
+    for i, l in enumerate(lines):
+        f = l.split()
+        if _is_comment(l) or not f:
+            continue
+        stamp = f[0] if "_" in f[0] else None
+        if stamp is None and "/" in l:
+            continue
+        rest = f[1:] if stamp else f
+        e = int(rest[0])
+        nv, rv = rows[e]
+        new = "   ".join([str(e), repr(nv), repr(rv / 2), repr(rv / 2)])
+        lines[i] = (f"   {stamp}   " if stamp else " " * 25) + new + "\n"
+    _write(area, lines)
 
 
 def convert_to_v413(model, crop_coeffs=(1.0,), nonponded_kc_column=1, nonponded_ia=None,
@@ -593,3 +633,227 @@ def convert_to_v50(model, ag_initial=(0.25, 0.40), ag_root_depths=None):
                       native_area=sum(area[e] * native[e][0] / total[e] for e in elems),
                       riparian_area=sum(area[e] * native[e][1] / total[e] for e in elems))
     return out
+
+
+# ----------------------------------------------------------------------
+# v4.12 inputs the SampleModel leaves at their defaults: surface flow
+# destinations, soil parameters, land use areas, riparian ET from streams
+# ----------------------------------------------------------------------
+# Element rows of the v4.12 main file (RootZone_v412_New):
+#   IE WP FC TN LAMBDA K KPonded RHC CPRISE IRNE FRNE IMSRC ICDSTAG ICDSTURBIN ICDSTURBOUT ICDSTNVRV
+# The four ICDST* are columns of the surface flow destination file, whose (constant)
+# record lists one (type, ID) pair per column. Destination types (Package_Misc.f90):
+DEST_OUTSIDE, DEST_STREAM, DEST_ELEMENT, DEST_LAKE, DEST_SUBREGION, DEST_GW = 0, 1, 2, 3, 4, 5
+SOIL_FIELDS = {"WP": 1, "FC": 2, "TN": 3, "LAMBDA": 4, "K": 5, "KPONDED": 6, "RHC": 7, "CPRISE": 8,
+               "IRNE": 9, "FRNE": 10, "IMSRC": 11}
+
+
+def _main_element_rows(path):
+    """(lines, {element id: line index}) of a root zone main file's element rows
+    (v4.12: 16 fields; v4.1 and v4.11: 14)."""
+    lines = _read(path)
+    rows = {int(l.split()[0]): i for i, l in enumerate(lines)
+            if not _is_comment(l) and len(l.split()) in (14, 16) and "/" not in l}
+    return lines, rows
+
+
+def _edit_main_rows(model, edit):
+    """Apply ``edit(element id, fields)`` (in place) to every element row of the
+    root zone main file."""
+    path = model.sim / "RootZone" / "RootZone_MAIN.dat"
+    lines, rows = _main_element_rows(path)
+    for e, i in rows.items():
+        f = lines[i].split()
+        edit(e, f)
+        lines[i] = "   " + "   ".join(f) + "\n"
+    _write(path, lines)
+
+
+def set_main_entry(model, tag, value):
+    """Set the entry labelled ``/ TAG`` of the root zone main file, which may be
+    blank (an optional output file such as ARSCLFL)."""
+    path = model.sim / "RootZone" / "RootZone_MAIN.dat"
+    lines = _read(path)
+    hits = [i for i, l in enumerate(lines)
+            if not _is_comment(l) and "/" in l and l.split("/")[-1].split()[:1] == [tag]]
+    if len(hits) != 1:
+        raise ValueError(f"{path}: expected one '/ {tag}' line, found {len(hits)}")
+    lines[hits[0]] = f"          {value}   / {tag}\n"
+    _write(path, lines)
+
+
+def destination_columns(model):
+    """{element id: (ag, urban indoors, urban outdoors, native/riparian) destination
+    columns} of the v4.12 root zone."""
+    lines, rows = _main_element_rows(model.sim / "RootZone" / "RootZone_MAIN.dat")
+    return {e: tuple(int(v) for v in lines[i].split()[12:16]) for e, i in rows.items()}
+
+
+def set_surface_flow_destinations(model, columns, element_columns=None):
+    """Rewrite the v4.12 surface flow destination file as one constant record of
+    ``columns`` [(type, ID), ...]; ``element_columns`` ({element id: (ag, urban
+    indoors, urban outdoors, native/riparian)} for the elements to change) points
+    elements at them."""
+    _write_data(model.sim / "RootZone" / "SurfaceFlowDest.dat",
+                [f"    {len(columns)}   / NDSTN", "    1   / NSPDSTN", "    0   / NFQDSTN",
+                 "    12/31/2500_24:00   " + "  ".join(f"({t},{d})" for t, d in columns)])
+    if element_columns:
+        def edit(e, f):
+            if e in element_columns:
+                f[12:16] = [str(c) for c in element_columns[e]]
+        _edit_main_rows(model, edit)
+
+
+def set_v4x_destinations(model, destinations):
+    """Set the surface flow destination (type, ID) of elements of a v4.1x root zone
+    main file (written by convert_to_v4x): ``destinations`` {element id: (type, ID)}."""
+    def edit(e, f):
+        if e in destinations:
+            assert len(f) == 14, f      # ... IRNE FRNE IMSRC TYPDST DST KPonded
+            f[11:13] = [str(v) for v in destinations[e]]
+    _edit_main_rows(model, edit)
+
+
+def set_soil_values(model, field, values):
+    """Set a v4.12 element parameter (a SOIL_FIELDS name) to ``values`` ({element
+    id: value}, or one value for every element)."""
+    k = SOIL_FIELDS[field]
+
+    def edit(e, f):
+        if np.isscalar(values):
+            f[k] = str(values)
+        elif e in values:
+            f[k] = str(values[e])
+    _edit_main_rows(model, edit)
+
+
+def land_use_fractions(model, relpath):
+    """{element id: [values]} of a single-time land use area file under
+    Simulation/RootZone (the SampleModel's give fractions of the element area)."""
+    return _element_rows(model.sim / "RootZone" / relpath)
+
+
+def set_land_use_fractions(model, relpath, values):
+    """Set the values of elements in a single-time land use area file (``relpath``
+    under Simulation/RootZone, e.g. 'NativeVeg/NativeVegArea.dat'): ``values`` is
+    {element id: [value per land use column]}."""
+    path = model.sim / "RootZone" / relpath
+    lines = _read(path)
+    done = set()
+    for i, l in enumerate(lines):
+        f = l.split()
+        if _is_comment(l) or not f:
+            continue
+        stamp = f[0] if "_" in f[0] else None          # the time stamp on the first row
+        if stamp is None and "/" in l:                 # header values
+            continue
+        rest = f[1:] if stamp else f
+        e = int(rest[0])
+        if e not in values:
+            continue
+        if e in done or len(rest) - 1 != len(values[e]):
+            raise ValueError(f"{path}: element {e} listed twice, or not with {len(values[e])} values")
+        done.add(e)
+        new = "   ".join([str(e)] + [repr(float(v)) for v in values[e]])
+        lines[i] = (f"   {stamp}   " if stamp else " " * 25) + new + "\n"
+    if set(values) - done:
+        raise ValueError(f"{path}: elements {sorted(set(values) - done)} not found")
+    _write(path, lines)
+
+
+PONDED_TABLES = ("ET", "DEMAND", "IRIGPERIOD", "PONDDEPTH", "DECOMP", "RETURN", "REUSE")
+
+
+def set_ponded_columns(model, table, columns):
+    """Set a column pointer table of the v4.12 ponded crop file to one row for all
+    elements: ``table`` is one of PONDED_TABLES (ETc, water supply requirement,
+    irrigation period, ponding depth, non-flooded rice decomposition water, return
+    flow and re-use depth columns), ``columns`` one column per ponded crop (in
+    PONDED_CODES order), or for DECOMP the one column."""
+    path = model.sim / "RootZone" / "PondedAg" / "PondedAg_MAIN.dat"
+    lines = _read(path)
+    raw = [i for i, l in enumerate(lines) if l.strip() and not _is_comment(l)]
+    d = _Data(path, len(model.elements()[0]))
+    d.scalar()                                                    # LUFLP
+    nb = int(d.value())
+    d.k += nb + 3 + len(PONDED_CODES)                             # budget crops, CLWUBUDFL, CRZBUDFL, FACT, root depths
+    d.table()                                                     # curve numbers
+    starts = {}
+    for name in PONDED_TABLES:
+        if name == "PONDDEPTH":
+            d.k += 2                                              # PNDTHFL, FLOWFL
+        starts[name] = d.k
+        if len(d.table()) != 1:
+            raise ValueError(f"{path}: the {name} table is not one row for all elements")
+    n = 1 if table == "DECOMP" else len(PONDED_CODES)
+    if len(columns) != n:
+        raise ValueError(f"{table}: expected {n} columns, got {columns}")
+    i = raw[starts[table]]
+    assert lines[i].split()[0] == "0" and len(lines[i].split()) == n + 1, lines[i]
+    lines[i] = "    0   " + "   ".join(str(c) for c in columns) + "\n"
+    _write(path, lines)
+
+
+def add_monthly_column(path, ncol_tag, values):
+    """Append a column to a monthly time series file whose 12 records are stamped
+    MM/DD/4000_24:00 (every year) and whose column count is labelled ``ncol_tag``:
+    ``values`` {month (1-12): value}, 0 for the months not given. Returns the new
+    column's number."""
+    ncol = int(get_tagged_value(path, ncol_tag)) + 1
+    set_tagged_value(path, ncol_tag, ncol)
+    lines = _read(path)
+    months = set()
+    for i, l in enumerate(lines):
+        f = l.split()
+        if _is_comment(l) or not f or not f[0].endswith("_24:00") or "/4000_" not in f[0]:
+            continue
+        if len(f) != ncol:
+            raise ValueError(f"{path}: record {f[0]} has {len(f) - 1} columns, expected {ncol - 1}")
+        month = int(f[0][:2])
+        months.add(month)
+        lines[i] = "   " + "   ".join(f + [repr(float(values.get(month, 0.0)))]) + "\n"
+    if months != set(range(1, 13)):
+        raise ValueError(f"{path}: expected one record per month, found months {sorted(months)}")
+    _write(path, lines)
+    return ncol
+
+
+def set_riparian_stream_nodes(model, nodes):
+    """Set ISTRMRV, the stream node that meets the riparian ET the soil can't, of
+    elements (v4.12 native/riparian file, last column; 0 = none): ``nodes``
+    {element id: stream node}."""
+    path = model.sim / "RootZone" / "NativeVeg" / "NativeVeg_MAIN.dat"
+    lines = _read(path)
+    done = set()
+    for i, l in enumerate(lines):
+        f = l.split()
+        if _is_comment(l) or len(f) != 6 or "/" in l:
+            continue
+        e = int(f[0])
+        if e in nodes:
+            f[5] = str(nodes[e])
+            lines[i] = "   " + "   ".join(f) + "\n"
+            done.add(e)
+    if set(nodes) - done:
+        raise ValueError(f"{path}: elements {sorted(set(nodes) - done)} not found")
+    _write(path, lines)
+
+
+def budget_totals(path):
+    """{column title: values per time step} of a budget HDF file summed over its
+    locations; a location named 'ENTIRE MODEL AREA' (the sum of the others) is left
+    out."""
+    import pywfm
+    b = pywfm.IWFMBudget(str(path))
+    try:
+        out = {}
+        for i, name in enumerate(b.get_location_names(), 1):
+            if name.strip().upper() == "ENTIRE MODEL AREA":
+                continue
+            v = b.get_values(i)
+            for c in v.columns:
+                if c != "Time":
+                    out[c] = out.get(c, 0.0) + v[c].to_numpy(float)
+        return out
+    finally:
+        b.close_budget_file()

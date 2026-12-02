@@ -13,6 +13,9 @@ process. SPEC is a JSON object:
     n_steps      number of time steps to simulate (null: to the end)
     supply_adjust  optional {"step": [diversions_on, pumping_on]} applied
                  with IW_Model_TurnSupplyAdjustOnOff before that 1-based step
+    pump_dist_heads  optional: also record, per time step, the heads the model
+                 last split pumping among element nodes with and whether they
+                 were the start-of-step heads (pd_heads, pd_flag)
     out          .npz file to write
 
 The record holds, per time step: the time stamp, required and actual
@@ -63,6 +66,10 @@ def main(spec_path):
             rec["div_req"].append(model.get_stream_required_diversions())
             rec["div_act"].append(model.get_actual_stream_diversions_at_some_locations(div_ids))
             rec["div_data"].append(model.get_stream_diversion_data_values())
+        if spec.get("pump_dist_heads"):
+            flag, heads = model.get_pumping_distribution_heads()
+            rec.setdefault("pd_flag", []).append(flag)
+            rec.setdefault("pd_heads", []).append(heads)
         model.print_results()
         model.advance_state()
         if model.is_end_of_simulation():

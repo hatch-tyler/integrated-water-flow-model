@@ -1427,7 +1427,7 @@ CONTAINS
     
     !Print end-of-simulation flows
     IF (lEndOfSimulation) THEN
-        IF (AppStream%FinalFlowFile%iGetFileType() .NE. f_iUNKNOWN) CALL PrintFinalFlows(AppStream%State%Flow,TimeStep,AppStream%FinalFlowFile)
+        IF (AppStream%FinalFlowFile%iGetFileType() .NE. f_iUNKNOWN) CALL PrintFinalFlows(AppStream%State%Flow,AppStream%Nodes%ID,TimeStep,AppStream%FinalFlowFile)
     END IF
     
   END SUBROUTINE AppStream_v50_PrintResults
@@ -1436,8 +1436,9 @@ CONTAINS
   ! -------------------------------------------------------------
   ! ---PRINT END-OF-SIMULATION FLOWS
   ! -------------------------------------------------------------
-  SUBROUTINE PrintFinalFlows(Flows,TimeStep,OutFile)
+  SUBROUTINE PrintFinalFlows(Flows,iNodeIDs,TimeStep,OutFile)
     REAL(8),INTENT(IN)            :: Flows(:)
+    INTEGER,INTENT(IN)            :: iNodeIDs(:)      !Stream node IDs; the initial conditions reader expects IDs
     TYPE(TimeStepType),INTENT(IN) :: TimeStep
     TYPE(GenericFileType)         :: OutFile
     
@@ -1470,7 +1471,7 @@ CONTAINS
     
     !Print final flows
     DO indxNode=1,SIZE(Flows)
-        WRITE (Text,'(I8,F18.3)') indxNode,Flows(indxNode)
+        WRITE (Text,'(I8,F18.3)') iNodeIDs(indxNode),Flows(indxNode)
         CALL OutFile%WriteData(TRIM(Text))
     END DO
 
@@ -2468,7 +2469,7 @@ CONTAINS
                 
                 !Slope
                 IF (indxNode .GT. iUpstrmNode) THEN
-                    pNodes(indxNode)%Slope = (pNodes(indxNode-1)%BottomElev - pNodes(indxNode)%BottomElev) / B_Distance
+                    pNodes(indxNode)%Slope = (pNodes(indxNode-1)%BottomElev - pNodes(indxNode)%BottomElev) / (2d0*B_Distance)   !B_Distance is half the distance between the nodes
                     IF (pNodes(indxNode)%Slope .LE. 0.0) THEN
                         CALL AppStream%Logger%SetLastMessage('Slope at stream node '//TRIM(IntToText(AppStream%Nodes(indxNode)%ID))//' must be greater than zero!',f_iFatal,ThisProcedure)
                         iStat = -1
@@ -2484,7 +2485,7 @@ CONTAINS
             pNodes(iDownstrmNode)%rLength = B_Distance 
             
             !Slope at the first and last node of reach
-            pNodes(iDownstrmNode)%Slope = (pNodes(iDownstrmNode-1)%BottomElev - pNodes(iDownstrmNode)%BottomElev) / B_Distance
+            pNodes(iDownstrmNode)%Slope = (pNodes(iDownstrmNode-1)%BottomElev - pNodes(iDownstrmNode)%BottomElev) / (2d0*B_Distance)
             pNodes(iUpstrmNode)%Slope   = pNodes(iUpstrmNode+1)%Slope
             IF (pNodes(iUpstrmNode)%Slope .LE. 0.0) THEN
                 CALL AppStream%Logger%SetLastMessage('Slope at stream node '//TRIM(IntToText(AppStream%Nodes(iUpstrmNode)%ID))//' must be greater than zero!',f_iFatal,ThisProcedure)

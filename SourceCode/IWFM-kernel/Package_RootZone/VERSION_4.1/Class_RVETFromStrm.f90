@@ -80,6 +80,7 @@ MODULE Class_RVETFromStrm
       PROCEDURE,PASS :: New
       PROCEDURE,PASS :: Kill
       PROCEDURE,PASS :: GetActualET_AtElements        
+      PROCEDURE,PASS :: GetActualET_AtElements_ByVeg
       PROCEDURE,PASS :: GetActualET_AtStrmNodes      
       PROCEDURE,PASS :: GetActualET_AtRegions         
       PROCEDURE,PASS :: GetRequiredET_AtStrmNodes
@@ -351,6 +352,23 @@ CONTAINS
     END DO
     
   END SUBROUTINE GetActualET_AtElements
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET ACTUAL RIPARIAN ET AT ELEMENTS FOR EACH RIPARIAN VEGETATION
+  ! -------------------------------------------------------------
+  SUBROUTINE GetActualET_AtElements_ByVeg(RVETFromStrm,rElemET)
+    CLASS(RVETFromStrmType),INTENT(IN) :: RVETFRomStrm
+    REAL(8),INTENT(OUT)                :: rElemET(:,:)    !In (riparian veg,element) format
+    
+    !Local variables
+    INTEGER :: indxElem
+    
+    DO indxElem=1,NElemToStrm(RVETFromStrm)
+        rElemET(:,indxElem) = RVETFromStrm%ElemToStrm(indxElem)%rETStrm_Actual
+    END DO
+    
+  END SUBROUTINE GetActualET_AtElements_ByVeg
   
   
   ! -------------------------------------------------------------

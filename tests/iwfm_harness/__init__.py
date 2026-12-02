@@ -369,6 +369,31 @@ class SampleModel:
             raise RuntimeError(f"inquiry failed (exit {proc.returncode}) in {self.dir}:\n{tail}")
         return dict(np.load(out, allow_pickle=False))
 
+    def run_api(self, func, inquiry=False, timeout=600):
+        """Load the model through the library (own process; for inquiry if
+        ``inquiry``, which needs a completed run) and call func(model) there (see
+        runner_api.py). func must be a module-level function
+        that imports what it needs (np and pywfm are provided) and returns a dict of
+        arrays; returns that dict."""
+        import inspect
+        import textwrap
+        out = self.dir / "api.npz"
+        out.unlink(missing_ok=True)
+        spec = dict(model_dir=str(self.dir), pp_file=self.PP_FILE, sim_file=self.SIM_FILE,
+                    source=textwrap.dedent(inspect.getsource(func)), name=func.__name__,
+                    inquiry=bool(inquiry), out=str(out))
+        spec_file = self.dir / "api.json"
+        spec_file.write_text(json.dumps(spec), encoding="utf-8")
+        proc = subprocess.run([sys.executable, str(HERE / "runner_api.py"), str(spec_file)],
+                              cwd=self.dir, env=_library_env(), capture_output=True, text=True,
+                              timeout=timeout)
+        if proc.returncode != 0 or not out.exists():
+            text = proc.stdout + proc.stderr
+            text = text[text.rfind("Traceback"):] if "Traceback" in text else text
+            tail = "\n".join(text.splitlines()[-30:])
+            raise RuntimeError(f"{func.__name__} failed (exit {proc.returncode}) in {self.dir}:\n{tail}")
+        return dict(np.load(out, allow_pickle=False))
+
     # --- post-processors ---------------------------------------------
     def run_program(self, name, folder, input_file, timeout=600):
         """Run an IWFM program (Budget, ZBudget, ...) on input_file in the model's
@@ -379,14 +404,16 @@ class SampleModel:
         return subprocess.run([str(exe), input_file], cwd=self.dir / folder, capture_output=True,
                               text=True, encoding="latin-1", timeout=timeout, stdin=subprocess.DEVNULL)
 
-    def run(self, n_steps=None, supply_adjust=None, timeout=600):
-        """Simulate n_steps time steps (default: to EDT); returns a Run."""
+    def run(self, n_steps=None, supply_adjust=None, timeout=600, pump_dist_heads=False):
+        """Simulate n_steps time steps (default: to EDT); returns a Run.
+        pump_dist_heads: also record the heads pumping was split with (runner.py)."""
         out = self.dir / "run.npz"
         log = self.dir / "runner.log"
         for p in (out, log):
             p.unlink(missing_ok=True)
         spec = dict(model_dir=str(self.dir), pp_file=self.PP_FILE, sim_file=self.SIM_FILE,
-                    n_steps=n_steps, supply_adjust=supply_adjust, out=str(out))
+                    n_steps=n_steps, supply_adjust=supply_adjust, out=str(out),
+                    pump_dist_heads=pump_dist_heads)
         spec_file = self.dir / "run.json"
         spec_file.write_text(json.dumps(spec), encoding="utf-8")
         proc = subprocess.run([sys.executable, str(HERE / "runner.py"), str(spec_file)],

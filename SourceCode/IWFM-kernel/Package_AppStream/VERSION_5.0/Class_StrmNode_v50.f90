@@ -399,7 +399,7 @@ CONTAINS
       s  = Func%CrossSection%s
       
       !Calculate
-      XP = (YP - B0) / (2D0 * SQRT(s*s))
+      XP = Func%BottomElev + (YP - B0) / (2D0 * SQRT(1D0+s*s))   !Inverse of WetP: head (not depth) at which the wetted perimeter is YP
       
   END FUNCTION WetP_InverseEvaluate
     

@@ -45,7 +45,26 @@ Layout:
   node a second gw node and to add stream evaporation. v4.1 must reproduce
   v4.0 exactly and v4.21 v4.2; v4.2 starts its stream heads 2 ft above the
   bed, so it matches v4.0 only once the solution is converged tightly
-  (`stream/test_stream_versions.py`).
+  (`stream/test_stream_versions.py`). `convert_to_v50` writes it as v5.0
+  (storage routing in rectangular channels whose Manning flow reproduces the
+  SampleModel's rating tables); `stream/test_stream_v50.py` checks budgets,
+  storage, Manning's equation with the bed slope and agreement with v4.0.
+- `iwfm_harness/lake.py` rewrites the lake component as v5.0 (outflow rating
+  table); with zero outflow and the same maximum elevation it matches v4.0
+  (`lake/`).
+- `iwfm_harness/groundwater.py` rewrites element pumps as wells, sets up
+  pumping distribution records (PUMPDIST), boundary conditions of every type,
+  subsidence v4.1/v5.0/v5.1 and small watersheds v4.1 (`groundwater/`), each
+  against an equivalent form that must give the same results.
+- `rootzone/test_surface_flow_destinations.py` and `test_rootzone_features.py`
+  cover v4.12 per-land-use surface flow destinations, riparian ET from
+  streams, root water uptake from groundwater, capillary rise, area scaling
+  output and ponded crop flows.
+- `SampleModel.run_api(func, inquiry=False)` loads the model through the
+  library in its own process and calls a test's function on it
+  (`runner_api.py`); `model_api/test_simulation_api.py` uses it to check
+  SimulateAll and SimulateForAnInterval against the stepped run, and annual,
+  monthly average and other reporting calls against the daily outputs.
 
 Coverage (Linux, gfortran and gcovr):
 
