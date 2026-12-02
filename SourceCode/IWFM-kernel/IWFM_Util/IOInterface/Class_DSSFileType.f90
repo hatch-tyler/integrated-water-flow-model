@@ -352,8 +352,8 @@ CONTAINS
     !Initialize
     iStat = 0
 
-    !First check if the DSS file exists
-    CALL ZFNAME(FileName,cName,iNName,lExist)
+    !First check if the DSS file exists (with the path in native form, as ZOPEN opens it)
+    CALL ZFNAME(NativePathName(FileName),cName,iNName,lExist)
     IF (.NOT.lExist) THEN
         CALL ThisFile%Logger%SetLastMessage('DSS file '//TRIM(FileName)//' does not exist for data retrieval!',f_iFatal,ThisProcedure)
         iStat = -1
@@ -1026,7 +1026,7 @@ CONTAINS
       INTEGER                           :: iNVals,indx,iErrorCode,iDataTimeOffset,iDay,iMonth,iYear,iHECJulianDate,   &
                                            iIWFMJulianDate,iMinutesAfterMidnight,iOffset,iNPeriods,iHECEndJulianDate, &
                                            iEndMinutesAfterMidnight,iColNum,iRowNum,indxData,iSimulationTimeOffset,   &
-                                           iDummy
+                                           iDummy,iNTries
       REAL(8)                           :: rData(iNRow,iNCol),rJulianOfLastDataRead_Temp
       CHARACTER(LEN=f_iTimeStampLength) :: cWorkTimeStamp,cLastDataDateAndTime
       CHARACTER                         :: cWorkSimDate*20,cWorkSimTime*4,cDataUnit*32,cDataType*32
@@ -1055,8 +1055,18 @@ CONTAINS
           iColNum = MOD(indx,iNCol) ; IF (iColNum .EQ. 0)     iColNum = iNCol
           iRowNum = indx/iNCol      ; IF (iColNum .NE. iNCol) iRowNum = iRowNum + 1
           
-          !Read data (keep reading until a legit data is read)
+          !Read data (keep reading until a legit data is read; give up after 100 empty 10-year windows)
+          iNTries = 0
           DO
+          iNTries = iNTries + 1
+          IF (iNTries .GT. 100) THEN
+              MessageArray(1) = 'No data found in '//TRIM(ThisFile%pFileData%Name)//' for pathname'
+              MessageArray(2) = TRIM(ThisFile%PathNames(indx))
+              MessageArray(3) = 'within 1000 years after '//TRIM(cSimulationTime)//' (is the pathname in the file?)'
+              CALL ThisFile%Logger%SetLastMessage(MessageArray(1:3),f_iFatal,ThisProcedure)
+              iStat = -1
+              RETURN
+          END IF
           CALL ZRRTS(ThisFile%pFileData%IFLTAB, &
                      ThisFile%PathNames(indx) , &
                          cWorkSimDate             , &
@@ -1778,7 +1788,8 @@ CONTAINS
     !Find the file in the list
     DO
         IF (ALLOCATED(DSSFile%Name)) THEN
-            IF (DSSFile%Name .EQ. FileName) RETURN
+            !Same comparison as CheckOpenStatus, which found the file open
+            IF (TRIM(ADJUSTL(UpperCase(NativePathName(FileName)))) .EQ. TRIM(ADJUSTL(UpperCase(DSSFile%Name)))) RETURN
         END IF
         IF (.NOT. ASSOCIATED(DSSFile%Next)) THEN
             CALL Logger%SetLastMessage('File '//TRIM(FileName)//' cannot be located in the list of opened DSS files!',f_iFatal,ThisProcedure)
@@ -2009,6 +2020,9 @@ CONTAINS
     ThisFile%iMatrixCacheHECJulianDay         = Dummy%iMatrixCacheHECJulianDay                                                      
     ThisFile%iMatrixCacheMinutesAfterMidnight = Dummy%iMatrixCacheMinutesAfterMidnight            
     ThisFile%cMatrixCacheStartTS              = ThisFile%cFirstDataDate                                
+    !The cache start (iMatrixCacheHECJulianDay, ...) is set only when the first data date is identified,
+    !so identify it again on the next read (it used to start from HEC Julian day 0, i.e. year 0)
+    ThisFile%cFirstDataDate                   = ''
 
   END SUBROUTINE Rewind_To_BeginningOfTSData
 

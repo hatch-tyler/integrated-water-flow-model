@@ -202,6 +202,9 @@ CONTAINS
     !Instantiate input file
     CALL Budget%InputFile%NewFile(Logger,cInputFileName,HeaderData,iStat)
 
+    !Keep the header, so that the file can be queried (number of columns, titles, ...) while it is written
+    IF (iStat .EQ. 0) Budget%Header = HeaderData
+
   END SUBROUTINE Create
 
   

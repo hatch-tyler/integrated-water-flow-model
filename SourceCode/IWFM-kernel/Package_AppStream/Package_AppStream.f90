@@ -1065,7 +1065,7 @@ CONTAINS
     INTEGER,INTENT(OUT)             :: iDataUnitType,iStat
     
     !Local variables
-    INTEGER               :: iHydType,iFileReadCode,iNData,iErrorCode,iNDataReturn,iDeltaT_InMinutes,iNIntervals
+    INTEGER               :: iHydType,iFileReadCode,iNData,iErrorCode,iNDataReturn,iDeltaT_InMinutes,iNIntervals,indx,iPos
     REAL(8)               :: rFactor,rDummy
     CHARACTER             :: cDate*(f_iTimeStampLength)
     REAL(8),ALLOCATABLE   :: rDates_Local(:),rValues_Local(:)
@@ -1112,10 +1112,16 @@ CONTAINS
         rValues = rValues_Local * rFactor
         rDates  = rDates_Local
     ELSE
-        cDate       = IncrementTimeStamp(cBeginDate,iDeltaT_InMinutes,1)
-        iNIntervals = NPeriods(TimeStep%DELTAT_InMinutes,cBeginDate,cDate)
-        rValues     = rValues_Local(iNIntervals::iNIntervals) * rFactor
-        rDates      = rDates_Local(iNIntervals::iNIntervals)
+        !Values at the beginning date and every output interval after it (calendar months have varying numbers of time steps)
+        rValues = 0.0
+        rDates  = 0.0
+        DO indx=1,iNDataReturn
+            cDate = IncrementTimeStamp(cBeginDate,iDeltaT_InMinutes,indx-1)
+            iPos  = NPeriods(TimeStep%DeltaT_InMinutes,cBeginDate,cDate) + 1
+            IF (iPos .GT. iNData) EXIT
+            rValues(indx) = rValues_Local(iPos) * rFactor
+            rDates(indx)  = rDates_Local(iPos)
+        END DO
     END IF
     
     !Close file

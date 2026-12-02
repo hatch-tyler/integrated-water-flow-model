@@ -246,6 +246,11 @@ CONTAINS
             CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(ALine)),cWorkingDirectory,cAbsPathFileName)
             CALL AppBC%TSBCDataFile%New(Logger,cAbsPathFileName,cWorkingDirectory,iTSFlowBCColumns,TimeStep,iStat)
             IF (iStat .EQ. -1) RETURN
+            !Make sure the columns referred to are in the file
+            IF (NFlowBCCols .GT. 0) CALL AppBC%TSBCDataFile%CheckColNum('time series boundary conditions data file',iTSFlowBCColumns,.FALSE.,iStat)
+            IF (iStat .EQ. -1) RETURN
+            IF (NHeadBCCols .GT. 0) CALL AppBC%TSBCDataFile%CheckColNum('time series boundary conditions data file',iTSHeadBCColumns,.FALSE.,iStat)
+            IF (iStat .EQ. -1) RETURN
         ELSE
             MessageArray(1) = 'Time Series Boundary Conditions Data File must be specified when'
             MessageArray(2) = 'one or more time series boundary condition data columns are referred!'

@@ -154,6 +154,7 @@ MODULE Package_AppPumping
       PROCEDURE,PASS :: GetPumpDistHeads
       PROCEDURE,PASS :: GetElementPumpActual       !Includes both element and well pumping at each element
       PROCEDURE,PASS :: GetiColAdjust                
+      PROCEDURE,PASS :: CheckSupplyColumns
       PROCEDURE,PASS :: IsDestinationToModelDomain   
       PROCEDURE,PASS :: SetIrigFracsRead             
       PROCEDURE,PASS :: SetSupplySpecs
@@ -808,6 +809,50 @@ CONTAINS
     END SELECT
     
   END SUBROUTINE GetiColAdjust
+  
+  
+  ! -------------------------------------------------------------
+  ! --- CHECK THAT IRRIGATION FRACTION AND SUPPLY ADJUSTMENT COLUMNS ARE IN THEIR FILES
+  ! -------------------------------------------------------------
+  SUBROUTINE CheckSupplyColumns(AppPumping,iNIrigFracCols,iNAdjustCols,iStat)
+    CLASS(AppPumpingType),INTENT(IN) :: AppPumping
+    INTEGER,INTENT(IN)               :: iNIrigFracCols   !Columns in the irrigation fractions data file (negative: not checked)
+    INTEGER,INTENT(IN)               :: iNAdjustCols     !Columns in the supply adjustment specifications file (negative: not checked)
+    INTEGER,INTENT(OUT)              :: iStat
+    
+    !Local variables
+    CHARACTER(LEN=ModNameLen+18) :: ThisProcedure = ModName // 'CheckSupplyColumns'
+    INTEGER                      :: indx
+    
+    iStat = 0
+    DO indx=1,AppPumping%NWells
+        CALL Check('well',AppPumping%Wells(indx)%ID,AppPumping%Wells(indx)%SupplyType%iColIrigFrac,AppPumping%Wells(indx)%SupplyType%iColAdjust)
+        IF (iStat .EQ. -1) RETURN
+    END DO
+    DO indx=1,AppPumping%NElemPumps
+        CALL Check('element pumping',AppPumping%ElemPumps(indx)%ID,AppPumping%ElemPumps(indx)%SupplyType%iColIrigFrac,AppPumping%ElemPumps(indx)%SupplyType%iColAdjust)
+        IF (iStat .EQ. -1) RETURN
+    END DO
+    
+  CONTAINS
+  
+    SUBROUTINE Check(cPump,iID,iColIrigFrac,iColAdjust)
+      CHARACTER(LEN=*),INTENT(IN) :: cPump
+      INTEGER,INTENT(IN)          :: iID,iColIrigFrac,iColAdjust
+      IF (iNIrigFracCols .GE. 0  .AND.  iColIrigFrac .GT. iNIrigFracCols) THEN
+          MessageArray(1) = 'Irrigation fraction column '//TRIM(IntToText(iColIrigFrac))//' for '//cPump//' '//TRIM(IntToText(iID))
+          MessageArray(2) = 'is not in the Irrigation Fractions Data File, which has '//TRIM(IntToText(iNIrigFracCols))//' columns!'
+          CALL AppPumping%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+          iStat = -1
+      ELSEIF (iNAdjustCols .GE. 0  .AND.  iColAdjust .GT. iNAdjustCols) THEN
+          MessageArray(1) = 'Supply adjustment column '//TRIM(IntToText(iColAdjust))//' for '//cPump//' '//TRIM(IntToText(iID))
+          MessageArray(2) = 'is not in the Supply Adjustment Specifications File, which has '//TRIM(IntToText(iNAdjustCols))//' columns!'
+          CALL AppPumping%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+          iStat = -1
+      END IF
+    END SUBROUTINE Check
+    
+  END SUBROUTINE CheckSupplyColumns
 
 
   ! -------------------------------------------------------------

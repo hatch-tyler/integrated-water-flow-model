@@ -387,10 +387,20 @@ CONTAINS
             iStat = -1
             RETURN
         END IF
+        SubIrigs(indx)%ID           = ID
         SubIrigs(indx)%iGWNode      = iGWNode
         SubIrigs(indx)%rElevation   = DummyArray(3) * FactH
         SubIrigs(indx)%rConductance = DummyArray(4) * FactCDC
         SubIrigs(indx)%iGWNodeLayer = Stratigraphy%GetLayerNumberForElevation(SubIrigs(indx)%rElevation , iGWNode)          
+        
+        !Make sure that a proper aquifer layer is assigned to the subsurface irrigation
+        IF (SubIrigs(indx)%iGWNodeLayer.LT.1  .OR.  SubIrigs(indx)%iGWNodeLayer.GT.Stratigraphy%NLayers) THEN
+            MessageArray(1) = 'Subsurface irrigation '//TRIM(IntToText(ID))//' cannot be assigned a valid aquifer layer!'
+            MessageArray(2) = 'Check its elevation.'
+            CALL Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
               
         !Make sure subsurface irrigation IDs are not repeated
         DO indx1=1,indx-1

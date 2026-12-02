@@ -479,6 +479,7 @@ CONTAINS
 
     !Initial lake elevations
     CALL ReadInitialLakeElevs(AppLake%Logger,LakeDataFile,AppLake%Lakes,iLakeIDs,iStat)
+    IF (iStat .NE. 0) RETURN
     
     !Check that TS data columns that are pointed to are legit
     CALL AppLake%CheckTSDataPointers(Precip,ET,iStat)

@@ -190,6 +190,7 @@ CONTAINS
     IF (NRTB .LE. 1) THEN
         CALL AppStream%Logger%SetLastMessage('Number of data points in stream rating tables should be greater than 1!',f_iFatal,ThisProcedure)
         iStat = -1
+        RETURN
     END IF
     
     !Compile the total number of stream nodes

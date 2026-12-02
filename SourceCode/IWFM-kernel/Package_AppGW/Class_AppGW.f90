@@ -290,6 +290,7 @@ MODULE Class_AppGW
       PROCEDURE,PASS   :: GetSupplySpecs
       PROCEDURE,PASS   :: GetSupplyAdjustData               
       PROCEDURE,PASS   :: GetiColAdjust                     
+      PROCEDURE,PASS   :: CheckSupplyColumns
       PROCEDURE,PASS   :: GetNNodesWithBCType               
       PROCEDURE,PASS   :: GetNodesWithBCType                
       PROCEDURE,PASS   :: GetBoundaryFlowAtNodeLayerIndex
@@ -2433,7 +2434,7 @@ CONTAINS
     INTEGER,INTENT(OUT)             :: iDataUnitType,iStat
     
     !Local variables
-    INTEGER               :: iColNo,iFileReadCode,iNData,iDeltaT_InMinutes,iNDataReturn,iNIntervals,iErrorCode
+    INTEGER               :: iColNo,iFileReadCode,iNData,iDeltaT_InMinutes,iNDataReturn,iNIntervals,iErrorCode,indx,iPos
     REAL(8)               :: rFactor,rDummy
     CHARACTER             :: cDate*(f_iTimeStampLength)
     TYPE(GenericFileType) :: InFile
@@ -2483,10 +2484,16 @@ CONTAINS
         rValues = rValues_Local * rFactor
         rDates  = rDates_Local
     ELSE
-        cDate       = IncrementTimeStamp(cBeginDate,iDeltaT_InMinutes,1)
-        iNIntervals = NPeriods(TimeStep%DELTAT_InMinutes,cBeginDate,cDate)
-        rValues     = rValues_Local(iNIntervals::iNIntervals) * rFactor
-        rDates      = rDates_Local(iNIntervals::iNIntervals)
+        !Values at the beginning date and every output interval after it (calendar months have varying numbers of time steps)
+        rValues = 0.0
+        rDates  = 0.0
+        DO indx=1,iNDataReturn
+            cDate = IncrementTimeStamp(cBeginDate,iDeltaT_InMinutes,indx-1)
+            iPos  = NPeriods(TimeStep%DeltaT_InMinutes,cBeginDate,cDate) + 1
+            IF (iPos .GT. iNData) EXIT
+            rValues(indx) = rValues_Local(iPos) * rFactor
+            rDates(indx)  = rDates_Local(iPos)
+        END DO
     END IF
     
     !Close file
@@ -3595,6 +3602,19 @@ CONTAINS
     CALL AppGW%AppPumping%GetiColAdjust(iPumpType,iColAdjust)
     
   END SUBROUTINE GetiColAdjust
+  
+  
+  ! -------------------------------------------------------------
+  ! --- CHECK THAT PUMPING IRRIGATION FRACTION AND SUPPLY ADJUSTMENT COLUMNS ARE IN THEIR FILES
+  ! -------------------------------------------------------------
+  SUBROUTINE CheckSupplyColumns(AppGW,iNIrigFracCols,iNAdjustCols,iStat)
+    CLASS(AppGWType),INTENT(IN) :: AppGW
+    INTEGER,INTENT(IN)          :: iNIrigFracCols,iNAdjustCols
+    INTEGER,INTENT(OUT)         :: iStat
+    
+    CALL AppGW%AppPumping%CheckSupplyColumns(iNIrigFracCols,iNAdjustCols,iStat)
+    
+  END SUBROUTINE CheckSupplyColumns
 
 
   ! -------------------------------------------------------------

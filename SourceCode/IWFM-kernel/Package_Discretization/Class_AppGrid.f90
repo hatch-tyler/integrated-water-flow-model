@@ -1242,7 +1242,7 @@ CONTAINS
     Vertex = RESHAPE(Vertex_1D,[SIZE(Vertex_IDs,DIM=1),SIZE(Vertex_IDS,DIM=2)])
     
     !Make sure that node IDs listed for elements are legit
-    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(ElemID,Vertex_IDs,NodeID,ThisProcedure,iStat) 
+    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(AppGrid,ElemID,Vertex_IDs,NodeID,ThisProcedure,iStat) 
     !$OMP DO SCHEDULE(STATIC,500) 
     DO indxElem=1,SIZE(ElemID)
         DO indxVertex=1,4
@@ -1250,8 +1250,10 @@ CONTAINS
             IF (iaNodeID .EQ. 0) CYCLE
             iLoc = LocateInList(iaNodeID,NodeID)
             IF (iLoc .EQ. 0) THEN
+                !$OMP CRITICAL (CRIT_APPGRID_MSG)
                 CALL AppGrid%Logger%SetLastMessage('Node ID '//TRIM(IntToText(iaNodeID))//' listed for element '//TRIM(IntToText(ElemID(indxElem)))//' is not in the model!',f_iFatal,ThisProcedure)
                 iStat = -1
+                !$OMP END CRITICAL (CRIT_APPGRID_MSG)
             END IF
         END DO
     END DO
@@ -1316,7 +1318,7 @@ CONTAINS
     AppGrid%AppElement%ID = ElemID
     
     !Check if elements are convex
-    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NElements,NVertex,Vertex,X,Y,ThisProcedure,iStat) 
+    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(AppGrid,NodeID,NElements,NVertex,Vertex,X,Y,ThisProcedure,iStat) 
     !$OMP DO SCHEDULE(STATIC,500) 
     DO indx=1,NElements
         IF (NVertex(indx) .EQ. 3) CYCLE
@@ -1325,10 +1327,12 @@ CONTAINS
         Yc      = Y(Vertexc)
         CALL CheckElementConvexity(NVertex(indx),Vertexc,Xc,Yc,ConvexNode)
         IF (ConvexNode .NE. 0) THEN
+            !$OMP CRITICAL (CRIT_APPGRID_MSG)
             MessageArray(1)='Element '//TRIM(IntToText(AppGrid%AppElement(indx)%ID))//' is not convex'
             MessageArray(2)='(has an angle larger than or equal to 180 degrees) at node '//TRIM(IntToText(NodeID(ConvexNode))) 
             CALL AppGrid%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
             iStat = -1
+            !$OMP END CRITICAL (CRIT_APPGRID_MSG)
         END IF
     END DO
     !$OMP END DO

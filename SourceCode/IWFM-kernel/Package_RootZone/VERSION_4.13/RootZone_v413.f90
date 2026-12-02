@@ -649,6 +649,7 @@ CONTAINS
     IF (.NOT. ALLOCATED(RootZone%ElemFlowToStreams))    ALLOCATE (RootZone%ElemFlowToStreams(0))
     IF (.NOT. ALLOCATED(RootZone%ElemFlowToLakes))      ALLOCATE (RootZone%ElemFlowToLakes(0))
     IF (.NOT. ALLOCATED(RootZone%ElemFlowToOutside))    ALLOCATE (RootZone%ElemFlowToOutside(0))
+    IF (.NOT. ALLOCATED(RootZone%ElemFlowToGW))         ALLOCATE (RootZone%ElemFlowToGW(0))
     
     !Close file
     CALL RootZoneParamFile%Kill()

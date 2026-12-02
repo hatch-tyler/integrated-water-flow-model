@@ -135,7 +135,10 @@ MODULE IOInterface_Local
     PROCEDURE,PASS :: ReadRealArray
     PROCEDURE,PASS :: ReadLogicalArray
     PROCEDURE,PASS :: ReadCharacterArray
-    PROCEDURE,PASS :: ReadMatrixData     
+    PROCEDURE,PASS :: ReadRealMatrix
+    PROCEDURE,PASS :: ReadReal4Matrix
+    PROCEDURE,PASS :: ReadIntegerMatrix
+    PROCEDURE,PASS :: ReadLogicalMatrix
     PROCEDURE,PASS :: ReadTSScalarData
     PROCEDURE,PASS :: ReadTSArrayData
     PROCEDURE,PASS :: ReadTSMatrixData
@@ -168,7 +171,10 @@ MODULE IOInterface_Local
                                             ReadRealArray                                                  , &
                                             ReadLogicalArray                                               , &
                                             ReadCharacterArray                                             , &
-                                            ReadMatrixData                                                 , &
+                                            ReadRealMatrix                                                 , &
+                                            ReadReal4Matrix                                                , &
+                                            ReadIntegerMatrix                                              , &
+                                            ReadLogicalMatrix                                              , &
                                             ReadTSScalarData                                               , &
                                             ReadTSArrayData                                                , &
                                             ReadTSMatrixData                                               , &
@@ -1106,7 +1112,7 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- READ MATRIX DATA
   ! -------------------------------------------------------------
-  SUBROUTINE ReadMatrixData(ThisFile,Data,iStat,iPos)
+  SUBROUTINE ReadMatrixData_Any(ThisFile,Data,iStat,iPos)
     CLASS(GenericFileType)   :: ThisFile
     CLASS(*),INTENT(OUT)     :: Data(:,:)
     INTEGER,INTENT(OUT)      :: iStat
@@ -1145,7 +1151,59 @@ CONTAINS
             
     END SELECT
         
-  END SUBROUTINE ReadMatrixData
+  END SUBROUTINE ReadMatrixData_Any
+
+
+  ! -------------------------------------------------------------
+  ! --- READ MATRIX DATA: ONE TYPED PROCEDURE PER KIND
+  ! --- gfortran drops data read into a CLASS(*) dummy whose actual argument is a component of an
+  ! --- array of derived types (e.g. UnsatElems%SoilM in a restart file): it reads into a copy it
+  ! --- does not copy back. Through a typed dummy the data arrive (ifx is not affected).
+  ! -------------------------------------------------------------
+  SUBROUTINE ReadRealMatrix(ThisFile,Data,iStat,iPos)
+    CLASS(GenericFileType)   :: ThisFile
+    REAL(8),INTENT(OUT)      :: Data(:,:)
+    INTEGER,INTENT(OUT)      :: iStat
+    INTEGER(KIND=8),OPTIONAL :: iPos
+    
+    CALL ReadMatrixData_Any(ThisFile,Data,iStat,iPos)
+    
+  END SUBROUTINE ReadRealMatrix
+
+
+  SUBROUTINE ReadReal4Matrix(ThisFile,Data,iStat,iPos)
+    CLASS(GenericFileType)   :: ThisFile
+    REAL,INTENT(OUT)         :: Data(:,:)
+    INTEGER,INTENT(OUT)      :: iStat
+    INTEGER(KIND=8),OPTIONAL :: iPos
+    
+    CALL ReadMatrixData_Any(ThisFile,Data,iStat,iPos)
+    
+  END SUBROUTINE ReadReal4Matrix
+
+
+  SUBROUTINE ReadIntegerMatrix(ThisFile,Data,iStat,iPos)
+    CLASS(GenericFileType)   :: ThisFile
+    INTEGER,INTENT(OUT)      :: Data(:,:)
+    INTEGER,INTENT(OUT)      :: iStat
+    INTEGER(KIND=8),OPTIONAL :: iPos
+    
+    CALL ReadMatrixData_Any(ThisFile,Data,iStat,iPos)
+    
+  END SUBROUTINE ReadIntegerMatrix
+
+
+  SUBROUTINE ReadLogicalMatrix(ThisFile,Data,iStat,iPos)
+    CLASS(GenericFileType)   :: ThisFile
+    LOGICAL,INTENT(OUT)      :: Data(:,:)
+    INTEGER,INTENT(OUT)      :: iStat
+    INTEGER(KIND=8),OPTIONAL :: iPos
+    
+    CALL ReadMatrixData_Any(ThisFile,Data,iStat,iPos)
+    
+  END SUBROUTINE ReadLogicalMatrix
+
+
  
   
   ! -------------------------------------------------------------

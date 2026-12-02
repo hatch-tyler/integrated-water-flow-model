@@ -4756,7 +4756,7 @@ CONTAINS
     !Local variables
     INTEGER                 :: iNPeriods,iErrorCode,indxTime,iDim
     REAL(8)                 :: rDemand_Ag(AppGrid%NElements),rDemand_Urb(AppGrid%NElements)
-    TYPE(RootZone_v41_Type) :: RootZone_Work
+    CLASS(RootZone_v41_Type),ALLOCATABLE :: RootZone_Work   !Same version as RootZone (v4.11 and v4.12 extend v4.1)
     TYPE(TimeStepType)      :: TimeStep_Work
     
     !Initialize
@@ -4779,7 +4779,7 @@ CONTAINS
     END IF
     
     !Initialize the working RootZone and TimeStep objects
-    RootZone_Work = RootZone
+    ALLOCATE (RootZone_Work , SOURCE=RootZone)
     TimeStep_Work = TimeStep
     
     !Calculate the number of time steps until cEndComputeDate

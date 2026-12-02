@@ -2025,7 +2025,7 @@ CONTAINS
         IF (iStat .NE. 0) RETURN
         
         !Store values in return argument
-        ALLOCATE (rFlows(5,iDimActual) , cFlowNames(5))
+        ALLOCATE (rFlows(5,iDimActual))   !cFlowNames is allocated and set above
         rFlows(1,:)  = -rValues(2,1:iDimActual)       !Supply Requirement              
         rFlows(2,:)  = rValues(3,1:iDimActual)        !Pumping                          
         rFlows(3,:)  = rValues(4,1:iDimActual)        !Deliveries                       
@@ -2226,7 +2226,7 @@ CONTAINS
         IF (iStat .NE. 0) RETURN
         
         !Store values in return argument
-        ALLOCATE (rFlows(5,iDimActual) , cFlowNames(5))
+        ALLOCATE (rFlows(5,iDimActual))   !cFlowNames is allocated and set above
         rFlows(1,:)  = -rValues(2,1:iDimActual)       !Supply Requirement              
         rFlows(2,:)  = rValues(3,1:iDimActual)        !Pumping                          
         rFlows(3,:)  = rValues(4,1:iDimActual)        !Deliveries                       
@@ -3409,7 +3409,7 @@ CONTAINS
         
         !Ag data
         IF (RootZone%Flags%lAg_Defined) THEN
-            rElemFrac     = rAgArea(indxElem) / RootZone%AgRootZone%SubregionalArea(iRegion)
+            rElemFrac     = SafeDivide(rAgArea(indxElem),RootZone%AgRootZone%SubregionalArea(iRegion))
             rAW(indxElem) = rRegionAW_Ag(iRegion) * rElemFrac
         ELSE
             rAW(indxElem) = 0.0
@@ -3417,7 +3417,7 @@ CONTAINS
         
         !Urban data
         IF (RootZone%Flags%lUrban_Defined) THEN
-            rElemFrac     = rUrbArea(indxElem) / RootZone%UrbanRootZone%SubregionalArea(iRegion)
+            rElemFrac     = SafeDivide(rUrbArea(indxElem),RootZone%UrbanRootZone%SubregionalArea(iRegion))
             rAW(indxElem) = rAW(indxElem) + rRegionAW_Urb(iRegion) * rElemFrac
         END IF
     END DO
@@ -4380,7 +4380,7 @@ CONTAINS
                                                 ETData                                        , &
                                                 TimeStep                                      , &
                                                 AppGrid                                       , &
-                                                RegionLUAreas(1:RootZone%AgRootZone%NCrops,:) , &
+                                                TRANSPOSE(RegionLUAreas(:,1:RootZone%AgRootZone%NCrops)) , &   !(region,land use) -> (crop,region)
                                                 iStat                                         )
         ELSE
             CALL RootZone%AgRootZone%ReadTSData(RootZone%NSoils                               , &
@@ -5091,13 +5091,13 @@ CONTAINS
         
         !Ag data
         IF (RootZone%Flags%lAg_Defined) THEN
-            rCUAW(indxElem,1)     = RootZone%AgRootZone%AgData%DemandRaw(iSoil,iRegion) / RootZone%AgRootZone%AgData%Area(iSoil,iRegion) * rAgArea(indxElem,1) !Potential CUAW
-            rAgSupReq(indxElem,1) = RootZone%AgRootZone%AgData%Demand(iSoil,iRegion) / RootZone%AgRootZone%AgData%Area(iSoil,iRegion) * rAgArea(indxElem,1)    !Ag supply requirement
-            rAgPump(indxElem,1)   = RootZone%WaterSupply(iRegion)%Pumping_Ag / RootZone%AgRootZone%SubregionalArea(iRegion) * rAgArea(indxElem,1)              !Ag pumping
-            rAgDiver(indxElem,1)  = RootZone%WaterSupply(iRegion)%Diversion_Ag / RootZone%AgRootZone%SubregionalArea(iRegion) * rAgArea(indxElem,1)            !Ag diversion
+            rCUAW(indxElem,1)     = SafeDivide(RootZone%AgRootZone%AgData%DemandRaw(iSoil,iRegion),RootZone%AgRootZone%AgData%Area(iSoil,iRegion)) * rAgArea(indxElem,1) !Potential CUAW
+            rAgSupReq(indxElem,1) = SafeDivide(RootZone%AgRootZone%AgData%Demand(iSoil,iRegion),RootZone%AgRootZone%AgData%Area(iSoil,iRegion)) * rAgArea(indxElem,1)    !Ag supply requirement
+            rAgPump(indxElem,1)   = SafeDivide(RootZone%WaterSupply(iRegion)%Pumping_Ag,RootZone%AgRootZone%SubregionalArea(iRegion)) * rAgArea(indxElem,1)              !Ag pumping
+            rAgDiver(indxElem,1)  = SafeDivide(RootZone%WaterSupply(iRegion)%Diversion_Ag,RootZone%AgRootZone%SubregionalArea(iRegion)) * rAgArea(indxElem,1)            !Ag diversion
             rAgShort(indxElem,1)  = rAgSupReq(indxElem,1) - rAgPump(indxElem,1) - rAgDiver(indxElem,1)                                                         !Ag supply shortage
             IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) THEN                                                                                               
-                rAgSrfcInflow(indxElem,1) = RootZone%WaterSupply(iRegion)%UpstrmRunoff / AppGrid%AppSubregion(iRegion)%Area / rAgArea(indxElem,1)              !Surface inflow as runoff into ag areas 
+                rAgSrfcInflow(indxElem,1) = RootZone%WaterSupply(iRegion)%UpstrmRunoff / AppGrid%AppSubregion(iRegion)%Area * rAgArea(indxElem,1)              !Surface inflow as runoff into ag areas 
                 rAgShort(indxElem,1)      = rAgShort(indxElem,1) - rAgSrfcInflow(indxElem,1)                                                                   !Adjust ag shortage
             END IF                                                                                                                                             
             rETAW(indxElem,1)  = RootZone%AgRootZone%AgData%ETAW(iSoil,iRegion) * rAgArea(indxElem,1)                                                          !ETAW
@@ -5107,13 +5107,13 @@ CONTAINS
         
         !Urban data
         IF (RootZone%Flags%lUrban_Defined) THEN
-            rElemFrac              = rUrbArea(indxElem,1) / RootZone%UrbanRootZone%SubregionalArea(iRegion)
+            rElemFrac              = SafeDivide(rUrbArea(indxElem,1),RootZone%UrbanRootZone%SubregionalArea(iRegion))
             rUrbSupReq(indxElem,1) = RDemand_Urb(iRegion) * rElemFrac                                                                               !Urban supply requirement
             rUrbPump(indxElem,1)   = RootZone%WaterSupply(iRegion)%Pumping_Urb * rElemFrac                                                          !Urban pumping
             rUrbDiver(indxElem,1)  = RootZone%WaterSupply(iRegion)%Diversion_Urb * rElemFrac                                                        !Urban diversion
             rUrbShort(indxElem,1)  = rUrbSupReq(indxElem,1) - rUrbPump(indxElem,1) - rUrbDiver(indxElem,1)                                          !Urban supply shortage
             IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) THEN
-                rUrbSrfcInflow(indxElem,1) = RootZone%WaterSupply(iRegion)%UpstrmRunoff /AppGrid%AppSubregion(iRegion)%Area / rUrbArea(indxElem,1)  !Surface inflow as runoff into urban areas 
+                rUrbSrfcInflow(indxElem,1) = RootZone%WaterSupply(iRegion)%UpstrmRunoff /AppGrid%AppSubregion(iRegion)%Area * rUrbArea(indxElem,1)  !Surface inflow as runoff into urban areas 
                 rUrbShort(indxElem,1)      = rUrbShort(indxElem,1) - rUrbSrfcInflow(indxElem,1)                                                     !Adjust urban shortage
             END IF
         END IF
@@ -5187,7 +5187,7 @@ CONTAINS
         
         !Ag data
         IF (RootZone%Flags%lAg_Defined) THEN
-            rElemFrac                = rAgArea(indxElem,1) / RootZone%AgRootZone%SubregionalArea(iRegion)
+            rElemFrac                = SafeDivide(rAgArea(indxElem,1),RootZone%AgRootZone%SubregionalArea(iRegion))
             rAgPotET(indxElem,1)     = RootZone%AgRootZone%AvgCrop(iRegion)%ETc * rAgArea(indxElem,1)                                                                    !Ag potential ET 
             rAgPrecip(indxElem,1)    = RootZone%SoilRegionPrecip(iSoil,iRegion) * rAgArea(indxElem,1)                                                                    !Ag precip
             rAgRunoff(indxElem,1)    = RootZone%AgRootZone%AgData%Runoff(iSoil,iRegion) * rAgArea(indxElem,1)                                                            !Ag runoff
@@ -5218,7 +5218,7 @@ CONTAINS
         
         !Urban data
         IF (RootZone%Flags%lUrban_Defined) THEN
-            rElemFrac                 = rUrbArea(indxElem,1) / RootZone%UrbanRootZone%SubregionalArea(iRegion)
+            rElemFrac                 = SafeDivide(rUrbArea(indxElem,1),RootZone%UrbanRootZone%SubregionalArea(iRegion))
             rUrbPotET(indxElem,1)     = RootZone%UrbanRootZone%RegionETPot(iRegion) * rElemFrac                                                                          !Urban potential ET
             rUrbPrecip(indxElem,1)    = RootZone%SoilRegionPrecip(iSoil,iRegion) * rUrbArea(indxElem,1)                                                                  !Urban precip
             rUrbRunoff(indxElem,1)    = RootZone%UrbanRootZone%UrbData%Runoff(iSoil,iRegion) * rUrbArea(indxElem,1)                                                      !Urban runoff
@@ -5251,8 +5251,8 @@ CONTAINS
 
         !Native and riparian veg. data
         IF (RootZone%Flags%lNVRV_Defined) THEN
-            rNVRVPotET(indxElem,1)     = RootZone%NVRVRootZone%RegionETPot_NV(iRegion) / RootZone%NVRVRootZone%SubregionalArea_NV(iRegion) * rNVArea(indxElem,1)  &                  !Native and riparian potential ET
-                                       + RootZone%NVRVRootZone%RegionETPot_RV(iRegion) / RootZone%NVRVRootZone%SubregionalArea_RV(iRegion) * rRVArea(indxElem,1)                                             
+            rNVRVPotET(indxElem,1)     = SafeDivide(RootZone%NVRVRootZone%RegionETPot_NV(iRegion),RootZone%NVRVRootZone%SubregionalArea_NV(iRegion)) * rNVArea(indxElem,1)  &                  !Native and riparian potential ET
+                                       + SafeDivide(RootZone%NVRVRootZone%RegionETPot_RV(iRegion),RootZone%NVRVRootZone%SubregionalArea_RV(iRegion)) * rRVArea(indxElem,1)                                             
             rNVRVPrecip(indxElem,1)    = RootZone%SoilRegionPrecip(iSoil,iRegion) * (rNVArea(indxElem,1)+rRVArea(indxElem,1))                                                        !Native and riparian precip
             IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) &                                                                                                                        !Surface inflow as runoff into native and riparian veg areas
                 rNVRVSrfcInflow(indxElem,1) = RootZone%WaterSupply(iRegion)%UpstrmRunoff / AppGrid%AppSubregion(iRegion)%Area * (rNVArea(indxElem,1)+rRVArea(indxElem,1))                                                                           
@@ -7332,4 +7332,20 @@ CONTAINS
     
   END SUBROUTINE RewindTSInputFilesToTimeStamp
     
+  ! -------------------------------------------------------------
+  ! --- A / B, OR 0 WHEN B IS 0 (E.G. A LAND USE A SUBREGION DOES NOT HAVE)
+  ! -------------------------------------------------------------
+  PURE FUNCTION SafeDivide(rA,rB) RESULT(rC)
+    REAL(8),INTENT(IN) :: rA,rB
+    REAL(8)            :: rC
+
+    IF (rB .EQ. 0.0) THEN
+        rC = 0.0
+    ELSE
+        rC = rA / rB
+    END IF
+
+  END FUNCTION SafeDivide
+  
+  
 END MODULE

@@ -911,6 +911,8 @@ CONTAINS
         DO indx=1,iNCrops
             CALL MainFile%ReadData(cALine,iStat)  
         END DO
+    ELSE
+        iNCrops = f_iNRice + f_iNRefuge   !Fixed ponded crops
     END IF
     
     !Read area filename
@@ -985,6 +987,8 @@ CONTAINS
         DO indx=1,iNCrops
             CALL MainFile%ReadData(cALine,iStat)  
         END DO
+    ELSE
+        iNCrops = f_iNRice + f_iNRefuge   !Fixed ponded crops
     END IF
     
     !Read area filename

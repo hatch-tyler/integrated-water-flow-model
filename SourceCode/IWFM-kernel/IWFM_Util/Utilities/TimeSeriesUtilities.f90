@@ -414,6 +414,9 @@ MODULE TimeSeriesUtilities
     !Check time stamp has the right number of characaters
     IF (LEN_TRIM(ADJUSTL(TimeStamp)) .NE. f_iTimeStampLength) RETURN
 
+    !Check that everything else is a digit (a letter used to be skipped when converting to numbers)
+    IF (VERIFY(TRIM(ADJUSTL(TimeStamp)),'0123456789/_:') .NE. 0) RETURN
+
     !If made it all the way here, the time stamp is valid
     TimeStampValidity = .TRUE.
 

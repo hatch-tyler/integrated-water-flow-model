@@ -60,6 +60,17 @@ Layout:
   cover v4.12 per-land-use surface flow destinations, riparian ET from
   streams, root water uptake from groundwater, capillary rise, area scaling
   output and ponded crop flows.
+- `input_errors/` breaks one line of a SampleModel input at a time and requires
+  the run (library, PreProcessor or Simulation) to stop with a fatal message
+  naming the problem: never a crash, a hang or a silent run.
+- `options/` checks simulation options against equivalent runs: SOR and PGMRES
+  solvers, restart files, output unit factors, DSS hydrograph output, debug
+  output and tile drains / subsurface irrigation (`iwfm_harness/outputs.py`
+  reads the text outputs).
+- `model_api/test_api_exports.py`, `test_api_zbudget.py` and
+  `rootzone/test_rootzone_api.py` call the library functions no other test
+  calls (type IDs, wells, parametric grids, stream flows, overwriting time
+  series data, future demands, zone budgets, root zone getters by version).
 - `SampleModel.run_api(func, inquiry=False)` loads the model through the
   library in its own process and calls a test's function on it
   (`runner_api.py`); `model_api/test_simulation_api.py` uses it to check

@@ -125,6 +125,7 @@ MODULE SupplyAdjustment
     PROCEDURE,PASS :: IsHoldRequested
     PROCEDURE,PASS :: GetAdjustIter
     PROCEDURE,PASS :: GetFileName
+    PROCEDURE,PASS :: GetNColumns
     PROCEDURE,PASS :: SetTolerance              
     PROCEDURE,PASS :: SetAdjustFlag             
     PROCEDURE,PASS :: SetMaxPumpAdjustIter      
@@ -285,6 +286,18 @@ CONTAINS
     iFlag = SupplyAdjustment%iAdjust
     
   END FUNCTION GetAdjustFlag
+  
+  
+  ! -------------------------------------------------------------
+  ! --- NUMBER OF COLUMNS IN THE SUPPLY ADJUSTMENT SPECIFICATIONS FILE
+  ! -------------------------------------------------------------
+  FUNCTION GetNColumns(SupplyAdjustment) RESULT(iNCols)
+    CLASS(SupplyAdjustmentType),INTENT(IN) :: SupplyAdjustment
+    INTEGER                                :: iNCols
+    
+    iNCols = SupplyAdjustment%SpecFile%GetNDataColumns()
+    
+  END FUNCTION GetNColumns
   
   
   ! -------------------------------------------------------------
@@ -507,6 +520,7 @@ CONTAINS
 
     !Read data
     CALL SupplyAdjustment%SpecFile%ReadTSData(TimeStep,'supply adjustment specs data',FileReadCode,iStat)
+    IF (iStat .EQ. -1) RETURN
 
     !Check that none of the supply adjustment flags is for adjusting for both ag and urban
     DO indxCol=1,SupplyAdjustment%SpecFile%GetNDataColumns()
@@ -515,6 +529,16 @@ CONTAINS
             MessageArray(2) = 'indicates that a water supply will be adjusted to meet both agricultural and urban '
             MessageArray(3) = 'water demands. This is no longer supported due to computational difficulties!'
             CALL SupplyAdjustment%Logger%SetLastMessage(MessageArray(1:3),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+        !The only other codes are 00 (no adjustment), 01 (urban) and 10 (ag)
+        IF (SupplyAdjustment%SpecFile%iValues(indxCol) .NE. 0   .AND.  &
+            SupplyAdjustment%SpecFile%iValues(indxCol) .NE. 1   .AND.  &
+            SupplyAdjustment%SpecFile%iValues(indxCol) .NE. 10) THEN
+            MessageArray(1) = 'Column '//TRIM(IntToText(indxCol))//' of Supply Adjustment Specifications Data File has code '//TRIM(IntToText(SupplyAdjustment%SpecFile%iValues(indxCol)))//'!'
+            MessageArray(2) = 'Recognized codes are 00 (no adjustment), 01 (adjust for urban demand) and 10 (adjust for agricultural demand).'
+            CALL SupplyAdjustment%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
         END IF

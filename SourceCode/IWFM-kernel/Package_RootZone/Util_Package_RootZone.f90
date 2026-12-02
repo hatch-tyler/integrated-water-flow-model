@@ -22,6 +22,7 @@
 !***********************************************************************
 MODULE Util_Package_RootZone
   USE MessageLogger          , ONLY: MessageLoggerType             , &
+                                     DefaultLogger                 , &
                                      f_iFatal
   USE GeneralUtilities       , ONLY: LowerCase                     , &
                                      UpperCase                     , &
@@ -199,6 +200,8 @@ CONTAINS
         IF (ANY(iIndices.EQ.0)) THEN
             IF (PRESENT(Logger)) THEN
                 CALL Logger%SetLastMessage('One or more '//TRIM(cFeatures)//' listed for '//TRIM(LowerCase(cDescription))//' are not in the model!',f_iFatal,ThisProcedure)
+            ELSE
+                CALL DefaultLogger%SetLastMessage('One or more '//TRIM(cFeatures)//' listed for '//TRIM(LowerCase(cDescription))//' are not in the model!',f_iFatal,ThisProcedure)
             END IF
             iStat = -1
             RETURN
@@ -252,6 +255,8 @@ CONTAINS
         IF (ANY(iIndices.EQ.0)) THEN
             IF (PRESENT(Logger)) THEN
                 CALL Logger%SetLastMessage('One or more '//TRIM(cFeatures)//' listed for '//TRIM(LowerCase(cDescription))//' are not in the model!',f_iFatal,ThisProcedure)
+            ELSE
+                CALL DefaultLogger%SetLastMessage('One or more '//TRIM(cFeatures)//' listed for '//TRIM(LowerCase(cDescription))//' are not in the model!',f_iFatal,ThisProcedure)
             END IF
             iStat = -1
             RETURN
@@ -448,6 +453,13 @@ CONTAINS
     !Local variables
     REAL(8) :: rLUAreasAll(SIZE(rLUAreas,DIM=1),iNLU,SIZE(rLUAreas,DIM=2))
    
+    !Land use must be one of the file's columns
+    IF (iLU.LT.1 .OR. iLU.GT.iNLU) THEN
+        CALL DefaultLogger%SetLastMessage('Land use or crop number '//TRIM(IntToText(iLU))//' is not in the '//TRIM(LowerCase(cFileDescription))//', which has '//TRIM(IntToText(iNLU))//' land uses!',f_iFatal,ModName//'ReadLandUseAreasForTimePeriod')
+        iStat = -1
+        RETURN
+    END IF
+
     !First get all land use areas
     CALL ReadLandUseAreasForTimePeriod_All_FileNotOpen(cAreaFileName,cWorkingDirectory,cFileDescription,cBeginDate,cEndDate,TimeStep,AppGrid,rLUAreasAll,iStat)
     IF (iStat .NE. 0) RETURN
@@ -482,6 +494,13 @@ CONTAINS
         iNLU = SIZE(AreaFile%rValues,DIM=2)
     END IF
     ALLOCATE (rLUAreasAll(SIZE(rLUAreas,DIM=1),iNLU,SIZE(rLUAreas,DIM=2)))
+    
+    !Land use must be one of the file's columns
+    IF (iLU.LT.1 .OR. iLU.GT.iNLU) THEN
+        CALL DefaultLogger%SetLastMessage('Land use or crop number '//TRIM(IntToText(iLU))//' is not in the '//TRIM(LowerCase(cFileDescription))//', which has '//TRIM(IntToText(iNLU))//' land uses!',f_iFatal,ModName//'ReadLandUseAreasForTimePeriod')
+        iStat = -1
+        RETURN
+    END IF
     
     !First get all landuse areas
     CALL ReadLandUseAreasForTimePeriod_All_FileOpen(AreaFile,cFileDescription,cBeginDate,cEndDate,TimeStep,AppGrid,rLUAreasAll,iStat)

@@ -1400,12 +1400,19 @@ CONTAINS
     REAL(8),INTENT(IN)  :: COEFF(:),RHS(:)
     REAL(8)             :: U(:)
     INTEGER,INTENT(OUT) :: iStat
-
-!DIR$ IF (_OPENMP .NE. 0)
-    !$ CALL SOR_OMP(Matrix%Logger,Matrix,NRow,MaxIter,Toler,Relax,NJD,JND,IndexDiag,RHS,COEFF,U,iStat)
-!DIR$ ELSE
-    CALL SOR_Sequential(Matrix%Logger,NRow,MaxIter,Toler,Relax,NJD,JND,IndexDiag,RHS,COEFF,U,iStat)
-!DIR$ END IF
+    
+    !Local variables
+    LOGICAL :: lOpenMP
+    
+    !Parallel SOR when compiled with OpenMP (the !$ sentinel lines are compiled only then; the
+    !Intel-only !DIR$ IF used before is a comment to other compilers, which then ran both)
+    lOpenMP = .FALSE.
+    !$ lOpenMP = .TRUE.
+    IF (lOpenMP) THEN
+        !$ CALL SOR_OMP(Matrix%Logger,Matrix,NRow,MaxIter,Toler,Relax,NJD,JND,IndexDiag,RHS,COEFF,U,iStat)
+    ELSE
+        CALL SOR_Sequential(Matrix%Logger,NRow,MaxIter,Toler,Relax,NJD,JND,IndexDiag,RHS,COEFF,U,iStat)
+    END IF
 
   END SUBROUTINE SOR
   

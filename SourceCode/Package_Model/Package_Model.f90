@@ -643,6 +643,7 @@ CONTAINS
     iStat = 0
 
     CALL Model%Logger%UseLogFileOf(DefaultLogger)   !Write model messages into the program's log file (not a separate Message.log)
+    CALL Model%Matrix%SetLogger(Model%Logger)       !The matrix reports solver errors through it
     !Pre-processor working directory
     CALL GetFileDirectory(cPPFileName,Model%cPPWorkingDirectory)
     
@@ -680,6 +681,7 @@ CONTAINS
     !Set the application streams
     lWSA = .FALSE.
     Model%StrmGWConnector%Logger => Model%Logger
+    Model%StrmLakeConnector%Logger => Model%Logger
     CALL Model%AppStream%New(Model%Logger,ProjectFileNames(PP_StreamDataFileID),Model%AppGrid,Model%Stratigraphy,lRoutedStreams,lWSA,Model%StrmGWConnector,Model%StrmLakeConnector,iStat)
     IF (iStat .EQ. -1) RETURN
     NStrmNodes = Model%AppStream%GetNStrmNodes()
@@ -793,6 +795,7 @@ CONTAINS
     !Set the application streams
     lWSA = .FALSE.
     Model%StrmGWConnector%Logger => Model%Logger
+    Model%StrmLakeConnector%Logger => Model%Logger
     CALL Model%AppStream%New(Model%Logger,cPP_FileNames(PP_StreamDataFileID),Model%AppGrid,Model%Stratigraphy,lRoutedStreams,lWSA,Model%StrmGWConnector,Model%StrmLakeConnector,iStat)
     IF (iStat .EQ. -1) RETURN
     NStrmNodes = Model%AppStream%GetNStrmNodes()
@@ -866,6 +869,7 @@ CONTAINS
     !Instantiate component connectors
     CALL Model%StrmLakeConnector%New(Model%Logger,BinaryFile,iStat)  ;  IF (iStat .EQ. -1) RETURN
     Model%StrmGWConnector%Logger => Model%Logger
+    Model%StrmLakeConnector%Logger => Model%Logger
     CALL Model%StrmGWConnector%New(BinaryFile,iStat)    ;  IF (iStat .EQ. -1) RETURN
     CALL Model%LakeGWConnector%New(Model%Logger,BinaryFile,iStat)    ;  IF (iStat .EQ. -1) RETURN
   
@@ -1000,6 +1004,7 @@ CONTAINS
 
 
     !Solution scheme control data
+    CALL Model%Matrix%SetLogger(Model%Logger)   !Before SetSolver, which reports bad solver settings through it
     CALL Model%Matrix%SetSolver(MSOLVE,0.01d0*Model%Convergence%Tolerance,Model%Convergence%IterMax,RELAX,iStat)  ;  iF (iStat .EQ. -1) RETURN
     CALL Model%SupplyAdjust%SetMaxPumpAdjustIter(MXITERSP,iStat)  ;  IF (iStat .EQ. -1) RETURN
     CALL Model%SupplyAdjust%SetTolerance(STOPCSP,iStat)  ;  IF (iStat .EQ. -1) RETURN
@@ -1036,6 +1041,7 @@ CONTAINS
     CALL DATE_AND_TIME(VALUES=iTimerStart)
     CALL Model%StrmLakeConnector%New(Model%Logger,PPBinaryFile,iStat)  ;  IF (iStat .EQ. -1) RETURN
     Model%StrmGWConnector%Logger => Model%Logger
+    Model%StrmLakeConnector%Logger => Model%Logger
     CALL Model%StrmGWConnector%New(PPBinaryFile,iStat)    ;  IF (iStat .EQ. -1) RETURN
     CALL Model%LakeGWConnector%New(Model%Logger,PPBinaryFile,iStat)    ;  IF (iStat .EQ. -1) RETURN
     CALL DATE_AND_TIME(VALUES=iTimerValues)
@@ -1090,6 +1096,7 @@ CONTAINS
         END IF
     END IF
     Model%StrmGWConnector%Logger => Model%Logger
+    Model%StrmLakeConnector%Logger => Model%Logger
     CALL Model%AppStream%New(Model%Logger,lForInquiry,lWSA,ProjectFileNames(SIM_StrmDataFileID),Model%cSIMWorkingDirectory,Model%TimeStep,Model%NTIME,iLakeIDs,Model%AppGrid,Model%Stratigraphy,Model%ETData,PPBinaryFile,Model%StrmLakeConnector,Model%StrmGWConnector,iStat)
     IF (iStat .EQ. -1) RETURN
     NStrmNodes          = Model%AppStream%GetNStrmNodes()
@@ -1201,6 +1208,13 @@ CONTAINS
             CALL Model%SupplyAdjust%New(ProjectFileNames(SIM_SuppAdjSpecFileID),Model%cSIMWorkingDirectory,Model%RootZone%GetNDemandLocations(),Model%TimeStep,iStat)
             IF (iStat .EQ. -1) RETURN
         END IF
+    END IF
+    !Make sure the irrigation fraction and supply adjustment columns of pumping are in their files
+    IF (Model%AppGW%IsPumpingDefined()) THEN
+        CALL Model%AppGW%CheckSupplyColumns(MERGE(Model%IrigFracFile%GetNDataColumns(),-1,Model%IrigFracFile%GetNDataColumns().GT.0) , &
+                                            MERGE(Model%SupplyAdjust%GetNColumns(),-1,Model%lRootZone_Defined)                     , &
+                                            iStat)
+        IF (iStat .EQ. -1) RETURN
     END IF
     Model%lDiversionAdjusted = Model%SupplyAdjust%IsDiversionAdjusted()
     Model%lPumpingAdjusted   = Model%SupplyAdjust%IsPumpingAdjusted()
@@ -1427,6 +1441,7 @@ CONTAINS
     END IF
 
     !Solution scheme control data
+    CALL Model%Matrix%SetLogger(Model%Logger)   !Before SetSolver, which reports bad solver settings through it
     CALL Model%Matrix%SetSolver(MSOLVE,0.01d0*Model%Convergence%Tolerance,Model%Convergence%IterMax,RELAX,iStat)  ;  IF (iStat .EQ. -1) RETURN
     CALL Model%SupplyAdjust%SetMaxPumpAdjustIter(MXITERSP,iStat)  ;  IF (iStat .EQ. -1) RETURN
     CALL Model%SupplyAdjust%SetTolerance(STOPCSP,iStat)  ;  IF (iStat .EQ. -1) RETURN
@@ -1477,6 +1492,7 @@ CONTAINS
         END IF
     END IF
     Model%StrmGWConnector%Logger => Model%Logger
+    Model%StrmLakeConnector%Logger => Model%Logger
     CALL Model%AppStream%New(lForInquiry,ProjectFileNames(SIM_StrmDataFileID),Model%cSIMWorkingDirectory,Model%TimeStep,Model%NTIME,iLakeIDs,Model%AppGrid,Model%Stratigraphy,Model%ETData,Model%StrmGWConnector,Model%StrmLakeConnector,iStat)
     IF (iStat .EQ. -1) RETURN
     NStrmNodes          = Model%AppStream%GetNStrmNodes()
@@ -1579,6 +1595,13 @@ CONTAINS
             CALL Model%SupplyAdjust%New(ProjectFileNames(SIM_SuppAdjSpecFileID),Model%cSIMWorkingDirectory,Model%RootZone%GetNDemandLocations(),Model%TimeStep,iStat)
             IF (iStat .EQ. -1) RETURN
         END IF
+    END IF
+    !Make sure the irrigation fraction and supply adjustment columns of pumping are in their files
+    IF (Model%AppGW%IsPumpingDefined()) THEN
+        CALL Model%AppGW%CheckSupplyColumns(MERGE(Model%IrigFracFile%GetNDataColumns(),-1,Model%IrigFracFile%GetNDataColumns().GT.0) , &
+                                            MERGE(Model%SupplyAdjust%GetNColumns(),-1,Model%lRootZone_Defined)                     , &
+                                            iStat)
+        IF (iStat .EQ. -1) RETURN
     END IF
     Model%lDiversionAdjusted = Model%SupplyAdjust%IsDiversionAdjusted()
     Model%lPumpingAdjusted   = Model%SupplyAdjust%IsPumpingAdjusted()
@@ -1807,6 +1830,7 @@ CONTAINS
     !Solution scheme control data
     Model%Convergence%Tolerance = Toler
     Model%Convergence%IterMax   = iMaxIter
+    CALL Model%Matrix%SetLogger(Model%Logger)   !Before SetSolver, which reports bad solver settings through it
     CALL Model%Matrix%SetSolver(MSOLVE,0.01d0*Toler,iMaxIter,RELAX,iStat)  ;  IF (iStat .EQ. -1) RETURN
     CALL Model%SupplyAdjust%SetMaxPumpAdjustIter(iMaxIterSupply,iStat)  ;  IF (iStat .EQ. -1) RETURN
     CALL Model%SupplyAdjust%SetTolerance(TolerSupply,iStat)  ;  IF (iStat .EQ. -1) RETURN
@@ -1864,6 +1888,7 @@ CONTAINS
         END IF
     END IF
     Model%StrmGWConnector%Logger => Model%Logger
+    Model%StrmLakeConnector%Logger => Model%Logger
     CALL Model%AppStream%New(lForInquiry,cSIMFileNames(SIM_StrmDataFileID),Model%cSIMWorkingDirectory,Model%TimeStep,Model%NTIME,iLakeIDs,Model%AppGrid,Model%Stratigraphy,Model%ETData,Model%StrmGWConnector,Model%StrmLakeConnector,iStat)
     IF (iStat .EQ. -1) RETURN
     NStrmNodes          = Model%AppStream%GetNStrmNodes()
@@ -1966,6 +1991,13 @@ CONTAINS
             CALL Model%SupplyAdjust%New(cSIMFileNames(SIM_SuppAdjSpecFileID),Model%cSIMWorkingDirectory,Model%RootZone%GetNDemandLocations(),Model%TimeStep,iStat)
             IF (iStat .EQ. -1) RETURN
         END IF
+    END IF
+    !Make sure the irrigation fraction and supply adjustment columns of pumping are in their files
+    IF (Model%AppGW%IsPumpingDefined()) THEN
+        CALL Model%AppGW%CheckSupplyColumns(MERGE(Model%IrigFracFile%GetNDataColumns(),-1,Model%IrigFracFile%GetNDataColumns().GT.0) , &
+                                            MERGE(Model%SupplyAdjust%GetNColumns(),-1,Model%lRootZone_Defined)                     , &
+                                            iStat)
+        IF (iStat .EQ. -1) RETURN
     END IF
     Model%lDiversionAdjusted = Model%SupplyAdjust%IsDiversionAdjusted()
     Model%lPumpingAdjusted   = Model%SupplyAdjust%IsPumpingAdjusted()
@@ -4363,7 +4395,7 @@ CONTAINS
     INTEGER,ALLOCATABLE :: iElems(:)
     
     IF (Model%lModel_ForInquiry_Defined) THEN
- !       iNElems = Model%Model_ForInquiry%GetWellNElems(iWell)
+        iNElems = Model%Model_ForInquiry%GetWellNElems(iWell)
     ELSE
         CALL Model%WellDestinationConnector%GetServedElemList(iWell,iElems)
         iNElems = SIZE(iElems)
@@ -4381,7 +4413,7 @@ CONTAINS
     INTEGER,ALLOCATABLE,INTENT(OUT) :: iElems(:)
     
     IF (Model%lModel_ForInquiry_Defined) THEN
- !       CALL Model%Model_ForInquiry%GetWellElems(iWell,iElems)
+        CALL Model%Model_ForInquiry%GetWellElems(iWell,iElems)
     ELSE
         CALL Model%WellDestinationConnector%GetServedElemList(iWell,iElems)
     END IF
@@ -6237,7 +6269,7 @@ CONTAINS
     IF (iStat .NE. 0) RETURN
     IF (iForAgOrUrban(iDiversion) .EQ. 10) THEN
         pElemDemands => rElemAgDemands
-    ELSE IF (iForAgOrUrban(1) .EQ. 01) THEN
+    ELSE IF (iForAgOrUrban(iDiversion) .EQ. 01) THEN
         pElemDemands => rElemUrbDemands
     ELSE
         rElemAgUrbDemands =  rElemAgDemands + rElemUrbDemands
@@ -6647,8 +6679,13 @@ CONTAINS
         
       !Simulation date and time is NOT tracked
       CASE (.FALSE.)
-        !Set the simulation beginning time
-        READ (cALine,*) Model%TimeStep%CurrentTime
+        !Set the simulation beginning time (a time stamp that is not in MM/DD/YYYY_hh:mm format ends up here too)
+        READ (cALine,*,IOSTAT=iErrorCode) Model%TimeStep%CurrentTime
+        IF (iErrorCode .NE. 0) THEN
+            CALL Model%Logger%SetLastMessage('Simulation beginning date and time ('//TRIM(cALine)//') must be in MM/DD/YYYY_hh:mm format, or a number if dates are not tracked!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
         !Get DELTAT
         CALL MainControlFile%ReadData(Model%TimeStep%DeltaT,iStat)  ;  IF (iStat .EQ. -1) RETURN
         !Unit of DELTAT
@@ -6911,12 +6948,6 @@ CONTAINS
     !Print ANN input variables
     CALL Model%WSA%PrintResults(Model%lEndOfSimulation,Model%TimeStep,Model%AppStream)
     
-    !Print restart file, if asked for
-    IF (Model%iRestartOption .EQ. f_iRestart) THEN
-        CALL PrintRestartData(Model,iStat)
-        IF (iStat .NE. 0) RETURN
-    END IF
-
     !Get data from root zone to pass it to other components 
     IF (Model%lRootZone_Defined) THEN
         CALL Model%RootZone%GetElementPerc(Model%AppGrid%AppElement%Subregion,Model%QPERC)
@@ -6964,6 +6995,12 @@ CONTAINS
 
     !Print out small watersheds simulation results 
     CALL Model%AppSWShed%PrintResults(Model%TimeStep,Model%lEndOfSimulation)
+    
+    !Print restart file, if asked for; last, because printing the root zone budget updates its end-of-step regional storage
+    IF (Model%iRestartOption .EQ. f_iRestart) THEN
+        CALL PrintRestartData(Model,iStat)
+        IF (iStat .NE. 0) RETURN
+    END IF
     
   END SUBROUTINE PrintResults
   

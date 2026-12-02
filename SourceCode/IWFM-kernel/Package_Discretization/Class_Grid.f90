@@ -90,6 +90,7 @@ MODULE Class_Grid
   CONTAINS
       PROCEDURE,PASS :: Init      => New
       PROCEDURE,PASS :: KillGrid
+      PROCEDURE,PASS :: RebuildSpatialIndex
       PROCEDURE,PASS :: Centroid
       PROCEDURE,PASS :: FEInterpolate
       PROCEDURE,PASS :: FEInterpolate_AtCell
@@ -1421,6 +1422,15 @@ CONTAINS
   ! --- assigns each element to every cell its bounding box overlaps.
   ! --- Cost: O(NElements). Called once, on first ContainedInElement call.
   ! -------------------------------------------------------------
+  SUBROUTINE RebuildSpatialIndex(Grid)
+    CLASS(GridType),INTENT(INOUT) :: Grid
+    
+    !For a grid whose node coordinates and element vertices are filled in after Init (e.g. parametric grids)
+    CALL BuildSpatialIndex(Grid)
+    
+  END SUBROUTINE RebuildSpatialIndex
+  
+  
   SUBROUTINE BuildSpatialIndex(Grid)
     TYPE(GridType),INTENT(INOUT) :: Grid
 

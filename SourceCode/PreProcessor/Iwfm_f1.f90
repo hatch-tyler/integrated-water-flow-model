@@ -38,6 +38,7 @@ PROGRAM IWFM_F1
   !Local variables
   TYPE(ModelType),TARGET :: Model
   INTEGER         :: iStat
+  LOGICAL         :: lFailed
   CHARACTER       :: cPPFileName*500
 
 
@@ -52,8 +53,10 @@ PROGRAM IWFM_F1
   CALL DefaultTimer%Start()
 
   !Set message log file
+  lFailed = .FALSE.
   CALL SetLogFileName('PreprocessorMessages.out',iStat)
   IF (iStat .EQ. -1) THEN
+      lFailed = .TRUE.
       CALL LogLastMessage()
 
   ELSE
@@ -67,7 +70,10 @@ PROGRAM IWFM_F1
 
       !Instantiate the static component of the model
       CALL Model%New(cPPFileName,lRoutedStreams=.TRUE.,lPrintBinFile=.TRUE.,iStat=iStat)
-      IF (iStat .EQ. -1) CALL LogLastMessage()
+      IF (iStat .EQ. -1) THEN
+          lFailed = .TRUE.
+          CALL LogLastMessage()
+      END IF
   END IF
 
   !Print run-time
@@ -76,5 +82,8 @@ PROGRAM IWFM_F1
 
   !Close message log file
   CALL KillLogFile()
+
+  !Exit status 1 after an error, so that scripts can detect the failure (as Simulation does)
+  IF (lFailed) CALL EXIT(1)
 
 END

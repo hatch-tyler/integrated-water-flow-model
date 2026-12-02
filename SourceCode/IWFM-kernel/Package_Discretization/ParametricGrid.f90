@@ -250,7 +250,12 @@ CONTAINS
             RETURN
         END IF
         
-        !Create storage for parametric grid
+        !Create storage for parametric grid (the elements and node coordinates are read below; give the storage
+        !valid values meanwhile, since creating it also builds a spatial index from them)
+        ParamNode_X   = 0.0
+        ParamNode_Y   = 0.0
+        Param_NVertex = 3
+        Param_Vertex  = 1
         CALL NewParametricGrid(Logger,ParamNode_X,ParamNode_Y,Param_NVertex,Param_Vertex,NLayers,NParam,ParamGrid,iStat)
         IF (iStat .EQ. -1) RETURN
         
@@ -296,6 +301,10 @@ CONTAINS
                 ParamGrid%ParamNode(indxNorm)%Layer(indxLayer)%ParamValue = LocalParamValues(indxLayer,:)*ConversionFactor(2:)
             END DO
         END DO
+        
+        !The spatial index of the parametric grid was built when its storage was created, before its elements
+        !and node coordinates were read; build it again from them
+        CALL ParamGrid%GridData%RebuildSpatialIndex()
         
         !Check for parametric element convexity
         pGridData => ParamGrid%GridData

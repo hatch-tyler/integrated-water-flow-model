@@ -221,6 +221,8 @@ MODULE Class_Model_ForInquiry
       PROCEDURE,PASS   :: GetGWHeads_ForALayer
       PROCEDURE,PASS   :: GetWellCoordinates
       PROCEDURE,PASS   :: GetWellPerfTopBottom
+      PROCEDURE,PASS   :: GetWellNElems
+      PROCEDURE,PASS   :: GetWellElems
       PROCEDURE,PASS   :: GetNLocations
       PROCEDURE,PASS   :: GetLocationIDs
       PROCEDURE,PASS   :: GetDiversionsExportNodes
@@ -1716,6 +1718,33 @@ CONTAINS
     
   END SUBROUTINE GetWellPerfTopBottom
   
+  
+  ! -------------------------------------------------------------
+  ! --- GET NUMBER OF ELEMENTS SERVED BY A WELL
+  ! -------------------------------------------------------------
+  PURE FUNCTION GetWellNElems(Model,iWell) RESULT(iNElems)
+    CLASS(Model_ForInquiry_Type),INTENT(IN) :: Model
+    INTEGER,INTENT(IN)                      :: iWell
+    INTEGER                                 :: iNElems
+    
+    iNElems = Model%lstElemsServedByWells(iWell)%NElems
+    
+  END FUNCTION GetWellNElems
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET INDICES OF ELEMENTS SERVED BY A WELL
+  ! -------------------------------------------------------------
+  SUBROUTINE GetWellElems(Model,iWell,iElems)
+    CLASS(Model_ForInquiry_Type),INTENT(IN) :: Model
+    INTEGER,INTENT(IN)                      :: iWell
+    INTEGER,ALLOCATABLE,INTENT(OUT)         :: iElems(:)
+    
+    ALLOCATE (iElems(Model%lstElemsServedByWells(iWell)%NElems))
+    iElems = Model%lstElemsServedByWells(iWell)%iElems(1:SIZE(iElems))
+    
+  END SUBROUTINE GetWellElems
+  
    
   ! -------------------------------------------------------------
   ! --- GET NUMBER OF LOCATIONS, GIVEN LOCATION TYPE, FROM INQUIRY MODEL
@@ -1974,7 +2003,7 @@ CONTAINS
     ALLOCATE (iIDs(iNData) , rX(iNData) , rY(iNData) , rTop(iNData) , rBottom(iNData))
     CALL AppGW%GetWellIDs(iIDs)
     CALL AppGW%GetWellCoordinates(rX,rY)
-    CALL AppGW%GetWellPerfTopBottom(rX,rY)
+    CALL AppGW%GetWellPerfTopBottom(rTop,rBottom)
     CALL ModelDataFile%WriteData(iNData)
     CALL ModelDataFile%WriteData(iIDs)
     CALL ModelDataFile%WriteData(rX)
