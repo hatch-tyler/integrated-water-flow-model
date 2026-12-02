@@ -7,11 +7,17 @@ any number of rice, refuge, native and riparian categories.
 coefficient 1.0 (the old ETc columns become the ETo columns), the default
 initial abstraction, and the five fixed v4.12 ponded crops, so the converted
 model describes the same system and must reproduce the v4.12 results.
+``convert_to_v4x`` does the same for the earlier versions v4.11, v4.1, v4.01
+and v4.0 (see the notes above it).
 
 The readers here follow the order in which IWFM reads each file
 (Class_*LandUse_v41.f90). A table of element values is a single row when its
 first field is 0 (values for all elements), otherwise one row per element.
 """
+from pathlib import Path
+
+import numpy as np
+
 from . import _is_comment, _read, _write
 
 PONDED_CODES = ["RICE_FL", "RICE_NFL", "RICE_NDC", "REFUGE_SL", "REFUGE_PR"]  # v4.12's fixed crops
@@ -203,6 +209,214 @@ def scale_nonponded_root_depths(model, factor):
         f[1] = repr(float(f[1]) * factor)
         lines[i] = "    " + "   ".join(f) + "\n"
     _write(path, lines)
+
+
+# ----------------------------------------------------------------------
+# root zone v4.0, v4.01, v4.1 and v4.11
+# ----------------------------------------------------------------------
+# The earlier 4.x versions read the same land use files as v4.12 (v4.1 and v4.11
+# use the same classes; v4.0's native/riparian file has no ISTRMRV column) and
+# differ in the root zone main file:
+#   v4.12  main file lists the surface flow destination file (DESTFL); each element
+#          row gives destination columns for ag, urban indoors, urban outdoors and
+#          native/riparian lands (all land uses may go to different places)
+#   v4.11  one destination per element (type and ID on the element row, after IMSRC;
+#          KPonded is the last column) and the end-of-simulation moisture file FNSMFL
+#   v4.1   v4.11 without the Z-Budget output files (ZLWUBUDFL, ZRZBUDFL)
+#   v4.01  v4.0 with the Z-Budget output files
+#   v4.0   v4.1 without root water uptake from groundwater (GWUPTK), the land use
+#          area scaling factor output (ARSCLFL), capillary rise (FACTCPRISE and the
+#          CPRISE column) and riparian ET from streams (ISTRMRV)
+# So the SampleModel's root zone can be written in each of these versions only when
+# every land use at an element drains to the same place, root water uptake from
+# groundwater is off, and (for v4.0/v4.01) capillary rise is 0 and riparian
+# vegetation takes no stream water; the converters check that.
+def surface_flow_destinations(model):
+    """{element id: (destination type, destination id)} of the v4.12 root zone, one per
+    element; raises if an element's land uses drain to different places."""
+    rz = model.sim / "RootZone"
+    main = _Data(rz / "RootZone_MAIN.dat", 0)
+    rows = [l.split() for l in main.lines if len(l.split()) == 16 and "/" not in l]
+    dest_file = next(l for l in main.lines if l.split("/")[-1].strip().startswith("DESTFL"))
+    d = _Data(model.sim / dest_file.split("/")[0].strip().replace("\\", "/"), 0)
+    ncol, nsp = int(d.value()), int(d.value())
+    d.value()                                                     # NFQDSTN
+    if nsp != 1:
+        raise ValueError("surface flow destination file: expected one constant record")
+    fields = d.scalar().split()[1:]
+    cols = [tuple(int(v) for v in f.strip("()").split(",")) for f in fields]
+    assert len(cols) == ncol, (ncol, fields)
+    out = {}
+    for r in rows:
+        dests = {cols[int(c) - 1] for c in r[12:16]}
+        if len(dests) != 1:
+            raise ValueError(f"element {r[0]}: land uses drain to different places {dests}")
+        out[int(r[0])] = dests.pop()
+    return out
+
+
+def _v412_main(model):
+    """The v4.12 main file: (control lines by tag, element rows)."""
+    d = _Data(model.sim / "RootZone" / "RootZone_MAIN.dat", 0)
+    assert d.scalar().startswith("#4.12")
+    tags = ["RZCONV", "RZITERMX", "FACTCN", "GWUPTK", "AGNPFL", "PFL", "URBFL", "NVRVFL", "RFFL",
+            "RUFL", "IPFL", "MSRCFL", "AGWDFL", "LWUBUDFL", "RZBUDFL", "ZLWUBUDFL", "ZRZBUDFL",
+            "ARSCLFL", "FACTK", "FACTCPRISE", "TUNITK", "DESTFL"]
+    lines = {}
+    for t in tags:
+        line = d.scalar()
+        if line.split("/")[-1].split()[0] != t:
+            raise ValueError(f"RootZone_MAIN.dat: expected {t}, found {line!r}")
+        lines[t] = line
+    rows = [l.split() for l in d.rest()]
+    assert all(len(r) == 16 for r in rows)
+    return lines, rows
+
+
+def convert_to_v4x(model, version):
+    """Rewrite ``model``'s root zone main file as ``version`` ('4.0', '4.01', '4.1' or
+    '4.11'); see the notes above. For v4.0/v4.01 also drop the native/riparian file's
+    ISTRMRV column."""
+    if version not in ("4.0", "4.01", "4.1", "4.11"):
+        raise ValueError(version)
+    v40 = version in ("4.0", "4.01")
+    zbud = version in ("4.01", "4.11")
+    lines, rows = _v412_main(model)
+    if int(lines["GWUPTK"].split()[0]) != 0:
+        raise ValueError("root water uptake from groundwater is on")
+    dest = surface_flow_destinations(model)
+    rz = model.sim / "RootZone"
+
+    tags = ["RZCONV", "RZITERMX", "FACTCN"] + ([] if v40 else ["GWUPTK"])
+    tags += ["AGNPFL", "PFL", "URBFL", "NVRVFL", "RFFL", "RUFL", "IPFL", "MSRCFL", "AGWDFL",
+             "LWUBUDFL", "RZBUDFL"]
+    tags += ["ZLWUBUDFL", "ZRZBUDFL"] if zbud else []
+    tags += [] if v40 else ["ARSCLFL"]
+    out = [lines[t] for t in tags]
+    out.append("                / FNSMFL")                    # no end-of-simulation moisture output
+    # the 4.1x readers count the lines up to here (to tell whether ARSCLFL is given),
+    # up to the next comment line
+    out.append("C")
+    out += [lines["FACTK"]] + ([] if v40 else [lines["FACTCPRISE"]]) + [lines["TUNITK"]]
+    out.append("C   IE WP FC TN LAMBDA K RHC " + ("" if v40 else "CPRISE ")
+               + "IRNE FRNE IMSRC TYPDST DST KPonded")
+    for r in rows:
+        # v4.12: IE WP FC TN LAMBDA K KPonded RHC CPRISE IRNE FRNE IMSRC ICDST(4)
+        if v40 and float(r[8]) != 0.0:
+            raise ValueError(f"element {r[0]}: capillary rise {r[8]} (v4.0 has none)")
+        typ, dst = dest[int(r[0])]
+        f = r[:6] + [r[7]] + ([] if v40 else [r[8]]) + r[9:12] + [str(typ), str(dst), r[6]]
+        out.append("    " + "  ".join(f))
+    _write_data(rz / "RootZone_MAIN.dat", out, version="#" + version)
+
+    if v40:
+        path = rz / "NativeVeg" / "NativeVeg_MAIN.dat"
+        d = _Data(path, len(rows))
+        nv = [d.scalar() for _ in range(4)]                       # LUFLNVRV, FACT, ROOTNV, ROOTRV
+        for r in d.table():                                       # IE CNNV CNRV ICETNV ICETRV ISTRMRV
+            f = r.split()
+            if int(f[5]) != 0:
+                raise ValueError(f"element {f[0]}: riparian ET from stream node {f[5]} (v4.0 has none)")
+            nv.append("    " + "  ".join(f[:5]))
+        nv += d.rest()                                            # initial conditions
+        _write_data(path, nv)
+
+
+# Comparing the root zone outputs of two versions. The budget tables differ in
+# layout from version to version: v4.12 splits storage into moisture and pond
+# storage and has surface flow to groundwater columns, the v4.1x tables have
+# inflow as surface runoff (and a pond drain column for the non-ponded crop
+# budget), v4.0x tables have no columns for root water uptake from groundwater
+# or riparian ET from streams.
+STORAGE_PARTS = {"Beginning Storage (+)": ("Beginning Moisture Storage (+)", "Beginning Pond Storage (+)"),
+                 "Ending Storage (-)": ("Ending Moisture Storage (-)", "Ending Pond Storage (-)")}
+
+
+def budget_tables(path):
+    """[{column title: values}] per location of a budget HDF file (read with pywfm)."""
+    import pywfm
+    b = pywfm.IWFMBudget(str(path))
+    try:
+        return [{c: v[c].to_numpy(float) for c in v.columns if c != "Time"}
+                for v in (b.get_values(i) for i in range(1, b.get_n_locations() + 1))]
+    finally:
+        b.close_budget_file()
+
+
+def zbudget_tables(path):
+    """{data set: values} of a Z-Budget HDF file (element data, not the attributes)."""
+    import h5py
+    out = {}
+    with h5py.File(path, "r") as f:
+        f.visititems(lambda n, o: out.__setitem__(n, o[()])
+                     if isinstance(o, h5py.Dataset) and not n.startswith("Attributes") else None)
+    return out
+
+
+def column_differences(new, old):
+    """Differences between a table of root zone flows written by v4.12 (``new``) and the
+    same table written by an earlier version (``old``), both {title: values}. Columns in
+    both must be identical; a total storage column only in ``old`` must equal moisture
+    plus pond storage in ``new``; any other column in only one of them must be zero (it
+    is a process the other version does not have, and that the system does not use)."""
+    diffs, parts_used = [], set()
+    for k, v in old.items():
+        if k in new:
+            if not np.array_equal(new[k], v):
+                diffs.append(f"{k}: differs (max {np.abs(new[k] - v).max():.3e})")
+            continue
+        whole = next((w for w in STORAGE_PARTS if k.endswith(w)), None)
+        parts = [k[:-len(whole)] + p for p in STORAGE_PARTS[whole] if k[:-len(whole)] + p in new] if whole else []
+        if parts:
+            parts_used.update(parts)
+            if not np.array_equal(sum(new[p] for p in parts), v):
+                diffs.append(f"{k}: is not the sum of {parts}")
+        elif np.any(v != 0):
+            diffs.append(f"{k}: only in the earlier version, and not zero")
+    for k, v in new.items():
+        if k not in old and k not in parts_used and np.any(v != 0):
+            diffs.append(f"{k}: only in v4.12, and not zero")
+    return diffs
+
+
+def root_zone_differences(dir_new, dir_old):
+    """column_differences for every root zone and land and water use budget and
+    Z-Budget file the earlier version (results folder ``dir_old``) wrote."""
+    dir_new, dir_old = Path(dir_new), Path(dir_old)
+    diffs = []
+    for name in ("RootZone.hdf", "LWU.hdf", "RZBud_TO.hdf", "LWU_TO.hdf"):
+        a, b = budget_tables(dir_new / name), budget_tables(dir_old / name)
+        assert len(a) == len(b), name
+        for loc, (ta, tb) in enumerate(zip(a, b), 1):
+            diffs += [f"{name} location {loc}: {d}" for d in column_differences(ta, tb)]
+    for name in ("RootZone_ZBud.hdf", "LWU_ZBud.hdf"):
+        if (dir_old / name).exists():
+            diffs += [f"{name}: {d}" for d in column_differences(zbudget_tables(dir_new / name),
+                                                                 zbudget_tables(dir_old / name))]
+    return diffs
+
+
+def roundoff_differences(dir_a, dir_b, names, rtol=1e-10):
+    """Differences between the HDF files ``names`` in two results folders beyond
+    ``rtol`` times the largest value of each data set (attributes must be equal)."""
+    import h5py
+    diffs = []
+    for name in names:
+        with h5py.File(Path(dir_a) / name, "r") as fa, h5py.File(Path(dir_b) / name, "r") as fb:
+            da, db = {}, {}
+            fa.visititems(lambda n, o: da.__setitem__(n, o[()]) if isinstance(o, h5py.Dataset) else None)
+            fb.visititems(lambda n, o: db.__setitem__(n, o[()]) if isinstance(o, h5py.Dataset) else None)
+        for k in sorted(set(da) | set(db)):
+            if k not in da or k not in db or da[k].shape != db[k].shape:
+                diffs.append(f"{name}/{k}: not in both, or shapes differ")
+            elif da[k].dtype.kind != "f" or k.startswith("Attributes"):
+                if not np.array_equal(da[k], db[k]):
+                    diffs.append(f"{name}/{k}: differs")
+            elif da[k].size:
+                err = np.abs(da[k] - db[k]).max()
+                if err > rtol * np.abs(da[k]).max():
+                    diffs.append(f"{name}/{k}: differs by {err:.3e} (largest value {np.abs(da[k]).max():.3e})")
+    return diffs
 
 
 # ----------------------------------------------------------------------

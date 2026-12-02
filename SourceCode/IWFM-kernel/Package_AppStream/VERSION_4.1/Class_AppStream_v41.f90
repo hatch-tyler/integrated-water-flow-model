@@ -63,6 +63,7 @@ MODULE Class_AppStream_v41
                                             f_iStrmComp
   USE Package_Budget                , ONLY: BudgetHeaderType
   USE Package_Matrix                , ONLY: MatrixType
+  USE Class_PairedData              , ONLY: PairedDataType
   IMPLICIT NONE
   
   
@@ -90,6 +91,7 @@ MODULE Class_AppStream_v41
   TYPE,EXTENDS(BaseAppStreamType) :: AppStream_v41_Type
     PRIVATE
     TYPE(StrmNode_v41_Type),ALLOCATABLE :: Nodes(:)
+    TYPE(PairedDataType),ALLOCATABLE    :: WetPerimeterTables(:)   !Copy of Nodes%RatingTable_WetPerimeter as a contiguous array, passed to the stream-gw connector (gfortran mishandles the component array section as a polymorphic actual argument)
   CONTAINS
     PROCEDURE,PASS :: SetStaticComponent             => AppStream_v41_SetStaticComponent
     PROCEDURE,PASS :: SetStaticComponentFromBinFile  => ReadPreprocessedData
@@ -521,7 +523,7 @@ CONTAINS
     INTEGER :: ErrorCode
     
     !Deallocate array attributes
-    DEALLOCATE (AppStream%Nodes , STAT=ErrorCode)
+    DEALLOCATE (AppStream%Nodes , AppStream%WetPerimeterTables , STAT=ErrorCode)
     
   END SUBROUTINE AppStream_v41_Kill
     
@@ -1464,12 +1466,31 @@ CONTAINS
     CALL AppStream%AppDiverBypass%ComputeDiversions(AppStream%NStrmNodes)
     
     !Simulate stream-gw interaction
-    CALL StrmGWConnector%Simulate(NNodes,HRG,AppStream%State%Head,rNetInflows,.TRUE.,Matrix,AppStream%Nodes%RatingTable_WetPerimeter)  
+    CALL CopyWetPerimeterTables(AppStream)
+    CALL StrmGWConnector%Simulate(NNodes,HRG,AppStream%State%Head,rNetInflows,.TRUE.,Matrix,AppStream%WetPerimeterTables)  
     
     !Clear memory
     DEALLOCATE (iStrmIDs , iLakeIDs , STAT=ErrorCode)
         
   END SUBROUTINE AppStream_v41_Simulate
+  
+  
+  ! -------------------------------------------------------------
+  ! --- COPY WETTED PERIMETER RATING TABLES INTO A CONTIGUOUS ARRAY (ONCE)
+  ! -------------------------------------------------------------
+  SUBROUTINE CopyWetPerimeterTables(AppStream)
+    CLASS(AppStream_v41_Type) :: AppStream
+    
+    !Local variables
+    INTEGER :: indxNode
+    
+    IF (ALLOCATED(AppStream%WetPerimeterTables)) RETURN
+    ALLOCATE (AppStream%WetPerimeterTables(AppStream%NStrmNodes))
+    DO indxNode=1,AppStream%NStrmNodes
+        AppStream%WetPerimeterTables(indxNode) = AppStream%Nodes(indxNode)%RatingTable_WetPerimeter
+    END DO
+    
+  END SUBROUTINE CopyWetPerimeterTables
   
   
   ! -------------------------------------------------------------
@@ -1607,7 +1628,8 @@ CONTAINS
     CALL AppStream%AppDiverBypass%ComputeDiversions(AppStream%NStrmNodes)
     
     !Simulate stream-gw interaction
-    CALL StrmGWConnector%Simulate_JFNK(NNodes,HRG,AppStream%State%Head,rNetInflows,.TRUE.,Matrix,AppStream%Nodes%RatingTable_WetPerimeter)  
+    CALL CopyWetPerimeterTables(AppStream)
+    CALL StrmGWConnector%Simulate_JFNK(NNodes,HRG,AppStream%State%Head,rNetInflows,.TRUE.,Matrix,AppStream%WetPerimeterTables)  
     
     !Clear memory
     DEALLOCATE (iStrmIDs , iLakeIDs , STAT=ErrorCode)

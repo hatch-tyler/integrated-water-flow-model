@@ -325,7 +325,7 @@ CONTAINS
     CALL RootZone%Logger%EchoProgress('Instantiating root zone')
 
     !Initialize
-    cVersionFull             = 'v4.1' // TRIM(IWFMKernelVersion%GetVersion())
+    cVersionFull             = 'v4.1-' // TRIM(IWFMKernelVersion%GetVersion())
     iNElements               = AppGrid%NElements
     iNRegion                 = AppGrid%NSubregions
     iElemIDs                 = AppGrid%AppElement%ID

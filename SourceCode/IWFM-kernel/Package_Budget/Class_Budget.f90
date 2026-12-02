@@ -1932,9 +1932,10 @@ CONTAINS
     !Return if no locations
     IF (Budget%Header%NLocations .EQ. 0) RETURN
         
-    !Check if other locations have the same number of columns
+    !Check if other locations have the same number of columns (locations that share their columns
+    !with location 1 are stored once, so Locations has fewer entries than NLocations)
     iNCols = Budget%Header%Locations(1)%NDataColumns
-    DO indx=2,Budget%Header%NLocations
+    DO indx=2,SIZE(Budget%Header%Locations)
         IF (Budget%Header%Locations(indx)%NDataColumns .NE. iNCols) THEN
             lSame = .FALSE.
             EXIT

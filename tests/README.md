@@ -32,8 +32,20 @@ Layout:
 - `iwfm_harness/rootzone.py` rewrites the SampleModel's root zone (v4.12) in
   other versions: `convert_to_v413` writes the same system as v4.13 (crop
   coefficients 1.0, so it must reproduce v4.12 exactly), with options for the
-  v4.13 features; `convert_to_v50` builds a v5.0 root zone (one average crop per
-  subregion) from the SampleModel's land use, soil and ET data.
+  v4.13 features; `convert_to_v4x` writes it as v4.11, v4.1, v4.01 or v4.0 (one
+  surface flow destination per element, which the SampleModel allows, and no
+  v4.1 features for v4.0x), so these must reproduce v4.12 too: text outputs and
+  root zone budgets exactly, stream and aquifer budgets to round-off (stream node
+  inflows are summed in a different order); `convert_to_v50` builds a v5.0 root
+  zone (one average crop per subregion) from the SampleModel's land use, soil and
+  ET data.
+- `iwfm_harness/stream.py` rewrites the SampleModel's stream component (v4.0)
+  as v4.1, v4.2 or v4.21 (preprocessor `Stream.dat` and `Stream_MAIN.dat`
+  together; their versions must match), with helpers to give a v4.2 stream
+  node a second gw node and to add stream evaporation. v4.1 must reproduce
+  v4.0 exactly and v4.21 v4.2; v4.2 starts its stream heads 2 ft above the
+  bed, so it matches v4.0 only once the solution is converged tightly
+  (`stream/test_stream_versions.py`).
 
 Coverage (Linux, gfortran and gcovr):
 

@@ -327,7 +327,7 @@ CONTAINS
 
         !Allocate memory for connector data at stream node
         ALLOCATE (Connector%GWNodeList(iNode)%Conductance(nGWNodes) , Connector%GWNodeList(iNode)%StrmGWFlow(nGWNodes)  ,  Connector%GWNodeList(iNode)%rBedThickness(nGWNodes) ,  Connector%GWNodeList(iNode)%rDisconnectElev(nGWNodes) ,  Connector%GWNodeList(iNode)%rDistFrac(nGWNodes))
-        Connector%GWNodeList(iNode)%StrmGWFlow(nGWNodes) = 0.0
+        Connector%GWNodeList(iNode)%StrmGWFlow = 0.0
 
         !Parameters
         iGWNodeID = INT(rDummyArray4(2))

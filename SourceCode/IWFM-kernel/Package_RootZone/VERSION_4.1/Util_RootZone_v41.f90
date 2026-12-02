@@ -522,7 +522,7 @@ CONTAINS
                                        'Pumping (-)'                    , &
                                        'Deliveries (-)'                 , &
                                        'Inflow as Surface Runoff (-)'   , &
-                                       'Shortage (=_'                   , &
+                                       'Shortage (=)'                   , &
                                        'ETAW'                           , &
                                        'Effective Precipitation'        , &
                                        'ET from Groundwater'            , &

@@ -1784,8 +1784,8 @@ CONTAINS
     COMPLEX,ALLOCATABLE,INTENT(OUT)      :: Connectivity(:)
     
     !Local variables
-    INTEGER             :: ErrorCode,indx,iUpstrmNode,iDownStrmNode,NODER,iCount,Node1,Node2
-    INTEGER,ALLOCATABLE :: GWNodes(:)
+    INTEGER             :: ErrorCode,indx,iUpstrmNode,iDownStrmNode,NODER,iCount,Node1,Node2,iStat
+    INTEGER,ALLOCATABLE :: GWNodes(:),iGWNodesAtNode(:)
        
     !Initialize
     DEALLOCATE (Connectivity ,STAT=ErrorCode)
@@ -1794,8 +1794,13 @@ CONTAINS
     !Return if streams are not modeled
     IF (AppStream%NStrmNodes .EQ. 0) RETURN
     
-    !GW nodes corresponding to stream nodes
-    CALL StrmGWConnector%GetAllGWNodes(GWNodes) 
+    !GW node corresponding to each stream node (the first one, if a stream node is connected to more than one gw node)
+    ALLOCATE (GWNodes(AppStream%NStrmNodes))
+    DO indx=1,AppStream%NStrmNodes
+        CALL StrmGWConnector%GetGWNodesAtStrmNode(indx,iGWNodesAtNode,iStat)
+        GWNodes(indx) = iGWNodesAtNode(1)
+        DEALLOCATE (iGWNodesAtNode , STAT=ErrorCode)
+    END DO
     
     !Compile stream connectivity into a set of complex numbers
     iCount  = 0

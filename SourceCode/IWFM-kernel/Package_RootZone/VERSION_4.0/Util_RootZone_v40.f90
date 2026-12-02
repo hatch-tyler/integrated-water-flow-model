@@ -71,7 +71,7 @@ MODULE Util_RootZone_v40
                                   f_iNRootZoneBudColumns                                = 46  , & 
                                   f_iNAgLWUseBudColumns                                 = 10  , &
                                   f_iNAgRootZoneBudColumns                              = 17  
-   CHARACTER(LEN=32),PARAMETER :: f_cLWUseBudgetColumnTitles(f_iNLWUseBudColumns)       = [CHARACTER(LEN=32) :: 'Ag. Area'                           , &   
+   CHARACTER(LEN=34),PARAMETER :: f_cLWUseBudgetColumnTitles(f_iNLWUseBudColumns)       = [CHARACTER(LEN=34) :: 'Ag. Area'                           , &   
                                                                                            'Potential CUAW'                     , &   
                                                                                            'Ag. Supply Requirement (+)'         , &   
                                                                                            'Ag. Pumping (-)'                    , &   

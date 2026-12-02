@@ -694,7 +694,7 @@ CONTAINS
 
         !Allocate memory for connector data at stream node
         ALLOCATE (Connector%GWNodeList(iNode)%Conductance(nGWNodes) , Connector%GWNodeList(iNode)%StrmGWFlow(nGWNodes)  ,  Connector%GWNodeList(iNode)%rBedThickness(nGWNodes) ,  Connector%GWNodeList(iNode)%rDisconnectElev(nGWNodes) ,  Connector%GWNodeList(iNode)%rDistFrac(nGWNodes))
-        Connector%GWNodeList(iNode)%StrmGWFlow(nGWNodes) = 0.0
+        Connector%GWNodeList(iNode)%StrmGWFlow = 0.0
 
         !Check if there are 3 or 4 data entries; i.e. if wetted perimeter is provided for each gw node or for the entire stream node
         lWPForEachGWNode = .TRUE.
@@ -812,10 +812,10 @@ CONTAINS
                 WetPerimeter(1:nGWNodes,iNode) = WetPerimeter(1,iNode) * Length(1:nGWNodes)
             END IF
         END IF
+        
+        !Return wetted perimeter, if requested
+        IF (PRESENT(rWetPerimeter)) rWetPerimeter(iNode) = SUM(WetPerimeter(1:nGWNodes,iNode))
     END DO
-    
-    !Return wetted perimeter, if requested
-    IF (PRESENT(rWetPerimeter)) rWetPerimeter(iNode) = SUM(WetPerimeter(:,iNode))
 
     !Assumption for stream-aquifer disconnection; BACKWARD COMPATIBILITY: Check if this part of the data file exists
     CALL InFile%ReadData(iInteractionType,iStat)

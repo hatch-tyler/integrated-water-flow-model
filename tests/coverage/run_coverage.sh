@@ -11,7 +11,11 @@
 #   $COV_OUT/coverage.json  gcovr JSON (for comparing runs)
 # Environment: BUILD (default build-cov), COV_OUT (default coverage-report),
 # IWFM_SAMPLE_MODEL_DIR, PYTHONPATH (pywfm), FC/CC (default gfortran/gcc),
-# COV_SKIP_BUILD=1 to reuse the build, COV_JOBS (default: all cores).
+# COV_SKIP_BUILD=1 to reuse the build, COV_JOBS (default: all cores),
+# COV_PYWFM_TESTS=<pywfm checkout>/tests to also count pywfm's test suite (it calls
+# most library functions; its exact-value regression tests compare against the
+# Intel release library, so some of them fail on a gfortran build: only the
+# coverage counts, not its exit status).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BUILD=${BUILD:-$ROOT/build-cov}
@@ -43,11 +47,16 @@ echo "library: $LIB"
 set +e
 IWFM_DLL="$LIB" python -m pytest "$ROOT/tests" -rxX "$@"
 STATUS=$?
+if [ -n "${COV_PYWFM_TESTS:-}" ]; then
+    echo "pywfm tests: $COV_PYWFM_TESTS"
+    (cd "$COV_PYWFM_TESTS/.." && PYWFM_DLL="$LIB" python -m pytest "$COV_PYWFM_TESTS" -q -p no:cacheprovider | tail -3)
+fi
 set -e
 
 mkdir -p "$OUT"
 gcovr --root "$ROOT" --object-directory "$BUILD" --filter "$ROOT/SourceCode/" \
       --gcov-executable "${GCOV:-gcov}" --gcov-ignore-errors=no_working_dir_found \
+      --gcov-ignore-parse-errors=suspicious_hits.warn \
       --html-details "$OUT/index.html" --txt "$OUT/summary.txt" --json "$OUT/coverage.json" \
       --print-summary
 echo "report: $OUT/index.html (pytest exit status $STATUS)"

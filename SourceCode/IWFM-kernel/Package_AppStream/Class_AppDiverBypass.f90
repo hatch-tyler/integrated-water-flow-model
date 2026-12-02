@@ -666,8 +666,13 @@ CONTAINS
     
     !If diversions are already specified retrieve data directly
     IF (AppDiverBypass%NDiver .GT. 0) THEN    
-        ALLOCATE (iElems , SOURCE=AppDiverBypass%Diver(iDiver)%RechargeSpecs%iDestList)
-        ALLOCATE (rFracs , SOURCE=AppDiverBypass%Diver(iDiver)%RechargeSpecs%rFracs)
+        !A diversion without a recharge zone has no destination list
+        IF (ALLOCATED(AppDiverBypass%Diver(iDiver)%RechargeSpecs%iDestList)) THEN
+            ALLOCATE (iElems , SOURCE=AppDiverBypass%Diver(iDiver)%RechargeSpecs%iDestList)
+            ALLOCATE (rFracs , SOURCE=AppDiverBypass%Diver(iDiver)%RechargeSpecs%rFracs)
+        ELSE
+            ALLOCATE (iElems(0) , rFracs(0))
+        END IF
         GOTO 10
     END IF
     
@@ -702,8 +707,12 @@ CONTAINS
     ALLOCATE (RechargeZones(iNDiver))
     CALL LossDestination_New(iNDiver,AppDiverBypass%Logger,iDiverIDs,iElemIDs,'diversion','recharge zone',vDiverSpecFile,RechargeZones,iStat)
     IF (iStat .NE. 0) GOTO 10
-    ALLOCATE (iElems , SOURCE=RechargeZones(iDiver)%iDestList)
-    ALLOCATE (rFracs , SOURCE=RechargeZones(iDiver)%rFracs)
+    IF (ALLOCATED(RechargeZones(iDiver)%iDestList)) THEN
+        ALLOCATE (iElems , SOURCE=RechargeZones(iDiver)%iDestList)
+        ALLOCATE (rFracs , SOURCE=RechargeZones(iDiver)%rFracs)
+    ELSE
+        ALLOCATE (iElems(0) , rFracs(0))
+    END IF
     
     !Close file
 10  CALL vDiverSpecFile%Kill()

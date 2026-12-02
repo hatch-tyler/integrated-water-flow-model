@@ -6036,7 +6036,7 @@ CONTAINS
     
     !Local variables
     CHARACTER(LEN=ModNameLen+37),PARAMETER :: ThisProcedure = ModName // 'GetSubregionAgPumpingAverageDepthToGW'
-    REAL(8)                                :: ElemAgAreas(Model%AppGrid%NElements), RegionAgAreas(Model%AppGrid%NSubregions)
+    REAL(8)                                :: ElemAgAreas(Model%AppGrid%NElements), RegionAgAreas(Model%AppGrid%NSubregions+1)   !Subregions and their total
     
     IF (Model%lModel_ForInquiry_Defined) THEN
                     CALL Model%Logger%SetLastMessage('Model is instantiated only partially. Average depth to groundwater cannot be retrieved from a partially instantiated model.',f_iWarn,ThisProcedure)
