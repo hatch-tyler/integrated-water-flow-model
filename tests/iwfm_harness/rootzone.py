@@ -857,3 +857,144 @@ def budget_totals(path):
         return out
     finally:
         b.close_budget_file()
+
+
+# ----------------------------------------------------------------------
+# land use that changes during the run, final soil moisture output
+# ----------------------------------------------------------------------
+# The v4.x land use area files and the columns of the ten land uses they hold (in
+# this order): non-ponded crops TO and AL, the five ponded crops (PONDED_CODES),
+# urban, native and riparian vegetation.
+LAND_USE_FILES = (("NonPondedAg/CropAreas.dat", 0, 2), ("PondedAg/RiceAreas.dat", 2, 5),
+                  ("Urban/UrbanAreas.dat", 7, 1), ("NativeVeg/NativeVegArea.dat", 8, 2))
+N_LAND_USES = 10
+END_OF_DATA = "09/30/2500_24:00"
+
+
+def element_land_use(model):
+    """{element id: array of the ten land use values} of the v4.x land use area files
+    (the SampleModel's: one record of fractions of the element area)."""
+    rz = model.sim / "RootZone"
+    out = {}
+    for name, first, n in LAND_USE_FILES:
+        for e, vals in _element_rows(rz / name).items():
+            out.setdefault(e, np.zeros(N_LAND_USES))[first:first + n] = vals
+    return out
+
+
+def _two_record_file(path, first_rows, date, second_rows):
+    """Rewrite a land use area file (header lines kept) with two records: ``first_rows``
+    ({element: values}) up to ``date``, ``second_rows`` after."""
+    head = [l.rstrip("\r\n") for l in _read(path)
+            if not _is_comment(l) and "/" in l and "_24:00" not in l.split()[0]]
+    if len(head) != 4:
+        raise ValueError(f"{path}: expected 4 header lines (FACT NSP NFQ DSSFL), found {head}")
+    lines = list(head)
+    for stamp, rows in ((date, first_rows), (END_OF_DATA, second_rows)):
+        for k, e in enumerate(sorted(rows)):
+            lead = f"    {stamp}" if k == 0 else " " * (4 + len(stamp))
+            lines.append(f"{lead}  {e}  " + "  ".join(repr(float(v)) for v in rows[e]))
+    _write_data(path, lines)
+
+
+def set_land_use_change(model, date, new):
+    """Make the v4.x land use change after ``date``: the files' fractions until then,
+    ``new`` ({element id: ten fractions of its area}) from the next time step on."""
+    old = element_land_use(model)
+    rz = model.sim / "RootZone"
+    for name, first, n in LAND_USE_FILES:
+        _two_record_file(rz / name, {e: v[first:first + n] for e, v in old.items()}, date,
+                         {e: np.asarray(new[e])[first:first + n] for e in old})
+
+
+def set_v50_land_use_change(model, date, new):
+    """The same for a v5.0 root zone written by convert_to_v50 (element ag, urban and
+    native/riparian areas; the subregional crop mix stays): ``new`` gives the ten
+    v4.x land use fractions of each element, ag is the sum of the first seven."""
+    v50 = model.sim / "RootZone" / "v50"
+    area = element_areas(model)
+    new = {e: np.asarray(v, float) for e, v in new.items()}
+    for name, part in (("AgElemArea.dat", lambda v: [v[:7].sum()]), ("UrbanArea.dat", lambda v: [v[7]]),
+                       ("NVRVArea.dat", lambda v: [v[8], v[9]])):
+        path = v50 / name
+        old = _element_rows(path)
+        _two_record_file(path, old, date, {e: [area[e] * x for x in part(new[e])] for e in old})
+
+
+def set_final_moisture_file(model, name="FinalRootZoneMoist.out"):
+    """Have a v4.0, v4.01, v4.1, v4.11 or v5.0 root zone (as written by the converters)
+    print its end-of-simulation soil moisture to Results/``name``; returns the path."""
+    lines = _read(root_zone_main(model))
+    hits = [i for i, l in enumerate(lines) if not _is_comment(l) and l.split("/")[-1].split()[:1] == ["FNSMFL"]]
+    if len(hits) != 1:
+        raise ValueError(f"expected one FNSMFL line, found {len(hits)}")
+    lines[hits[0]] = f"    ..\\Results\\{name}   / FNSMFL\n"
+    _write(root_zone_main(model), lines)
+    return model.dir / "Results" / name
+
+
+def root_zone_main(model):
+    """The root zone main file the simulation main file names."""
+    v50 = model.sim / "RootZone" / "v50" / "RootZone_MAIN.dat"
+    return v50 if v50.exists() else model.sim / "RootZone" / "RootZone_MAIN.dat"
+
+
+def read_final_moistures(path):
+    """The tables of a final soil moisture file: [(title, [[values]])], one table per
+    land use group in the order written, each data line split into numbers."""
+    tables = []
+    title = None
+    for l in _read(path):
+        s = l.strip()
+        if s.startswith("C") or s.startswith("c"):
+            words = s[1:].strip()
+            if words.startswith("For "):
+                title = words[4:]
+                tables.append((title, []))
+            continue
+        if s:
+            tables[-1][1].append([float(x) for x in s.split()])
+    return tables
+
+
+def set_budget_crops(model, nonponded=("TO", "AL"), ponded=tuple(PONDED_CODES), name="Crops"):
+    """Have the v4.x (v4.0 to v4.12) non-ponded and ponded crop files print root zone
+    and land and water use budgets of the crops ``nonponded`` and ``ponded`` to
+    Results/RZBud_NP_<name>.hdf, LWU_NP_<name>.hdf, RZBud_P_<name>.hdf and
+    LWU_P_<name>.hdf; returns those four paths."""
+    out = []
+    for relpath, codes, tag in (("NonPondedAg/NonPondedAg_MAIN.dat", nonponded, "NP"),
+                                ("PondedAg/PondedAg_MAIN.dat", ponded, "P")):
+        path = model.sim / "RootZone" / relpath
+        lines = _read(path)
+        data = [i for i, l in enumerate(lines) if l.strip() and not _is_comment(l)]
+        k = next(j for j, i in enumerate(data) if lines[i].split("/")[-1].split()[:1] == ["NBCROP"])
+        n = int(lines[data[k]].split()[0])
+        rz, lwu = f"RZBud_{tag}_{name}.hdf", f"LWU_{tag}_{name}.hdf"
+        new = [f"    {len(codes)}   / NBCROP\n"] + [f"    {c}   / BCCODE[{j + 1}]\n" for j, c in enumerate(codes)]
+        new += [f"    ..\\Results\\{lwu}   / CLWUBUDFL\n", f"    ..\\Results\\{rz}   / CRZBUDFL\n"]
+        first, last = data[k], data[k + n + 2]
+        for i, tag_ in ((data[k + n + 1], "CLWUBUDFL"), (last, "CRZBUDFL")):
+            if lines[i].split("/")[-1].split()[:1] != [tag_]:
+                raise ValueError(f"{path}: expected {tag_}, found {lines[i]!r}")
+        lines[first:last + 1] = new
+        _write(path, lines)
+        out += [model.dir / "Results" / rz, model.dir / "Results" / lwu]
+    return out
+
+
+def set_generic_moisture(model, rate):
+    """Give every element of the v4.12 root zone a generic moisture inflow: a
+    one-column file (RootZone/GenericMoist.dat, constant ``rate``, a moisture
+    content per day) named by MSRCFL, and IMSRC 1 for every element. Write it
+    before converting to another v4.x version, which keeps both."""
+    path = model.sim / "RootZone" / "GenericMoist.dat"
+    _write_data(path, ["    1   / NCOLGM", "    1.0   / FACTGM", "    1   / NSPGM", "    0   / NFQGM",
+                       "        / DSSFL", f"    {END_OF_DATA}   {rate!r}"])
+    main = model.sim / "RootZone" / "RootZone_MAIN.dat"
+    lines = _read(main)
+    hits = [i for i, l in enumerate(lines) if not _is_comment(l) and l.split("/")[-1].split()[:1] == ["MSRCFL"]]
+    assert len(hits) == 1, hits
+    lines[hits[0]] = "    RootZone\\GenericMoist.dat   / MSRCFL\n"
+    _write(main, lines)
+    set_soil_values(model, "IMSRC", 1)

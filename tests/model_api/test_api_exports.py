@@ -641,14 +641,16 @@ def test_overwrite_uses_the_values_given(scenarios, overwrite_reference):
 # ----------------------------------------------------------------------
 def _with_transport(m):
     """The SampleModel's solute transport case 2, simulated together with flow
-    (COUPLOPT 1) and printed every step."""
+    (COUPLOPT 1) and printed every step, with enough parcels for its 20 sources
+    to release one each a day over their 30 years (fewer release none: a fatal
+    error)."""
     lines = h._read(m.main)
     i = next(k for k, line in enumerate(lines) if "/13:" in line and not h._is_comment(line))
     lines[i] = "     Transport\\Case2\\TransportMain.dat              " + lines[i][lines[i].index("/13:"):]
     h._write(m.main, lines)
     h.set_tagged_value(m.sim / "Transport" / "Case2" / "TransportCommonData.dat", "COUPLOPT", "1")
     h.set_tagged_value(m.sim / "Transport" / "Case2" / "LagrangianSoluteTransport.dat", "NTSKIP", "1")
-    h.set_tagged_value(m.sim / "Transport" / "Case2" / "LagrangianSoluteTransport.dat", "NUMPAR", "1000")
+    h.set_tagged_value(m.sim / "Transport" / "Case2" / "LagrangianSoluteTransport.dat", "NUMPAR", "250000")
 
 
 def transport_stepped(model, transport=True):

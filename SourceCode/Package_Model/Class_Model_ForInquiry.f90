@@ -871,7 +871,7 @@ CONTAINS
             CALL AppStream%GetBudget_MonthlyFlows(Budget,iBudgetType,iLocationIndex,Model%iStrmReachIDs,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlowsWork,cFlowNames,Model%Logger,iStat)
             
         CASE (f_iRootZoneComp)
-            CALL RootZone%GetBudget_MonthlyFlows(Budget,iBudgetType,iLUType,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlowsWork,cFlowNames,iStat)
+            CALL RootZone%GetBudget_MonthlyFlows(Budget,iBudgetType,iLUType,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlowsWork,cFlowNames,iStat,Model%Logger)
             
         CASE (f_iUnsatZoneComp)
             CALL AppUnsatZone%GetBudget_MonthlyFlows(Budget,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlowsWork,cFlowNames,iStat)
@@ -883,7 +883,10 @@ CONTAINS
             CALL AppSWShed%GetBudget_MonthlyFlows(Budget,iSWShedBudType,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlowsWork,cFlowNames,iStat)
 
     END SELECT
-    IF (iStat .NE. 0) RETURN
+    IF (iStat .NE. 0) THEN
+        CALL Budget%Kill()
+        RETURN
+    END IF
         
     !Compute average flows
     iNCols = SIZE(cFlowNames)
@@ -976,7 +979,7 @@ CONTAINS
 
         !For RootZone get the annual values directly to avoid double-counting LWU budget flows
         CASE (f_iRootZoneComp)
-            CALL RootZone%GetBudget_AnnualFlows(Budget,iBudgetType,iLUType,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlows,cFlowNames,iStat)
+            CALL RootZone%GetBudget_AnnualFlows(Budget,iBudgetType,iLUType,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlows,cFlowNames,iStat,Model%Logger)
             
         CASE (f_iUnsatZoneComp)
             CALL AppUnsatZone%GetBudget_MonthlyFlows(Budget,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlowsWork,cFlowNames,iStat)
@@ -1361,7 +1364,7 @@ CONTAINS
             
         !Process root zone ZBudgets
         CASE (f_iZBudgetType_LWU , f_iZBudgetType_RootZone)  
-            CALL RootZone%GetZBudget_MonthlyFlows(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlows_Work,cFlowNames,iStat)
+            CALL RootZone%GetZBudget_MonthlyFlows(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlows_Work,cFlowNames,iStat,Model%Logger)
             
         !Process unsat zone ZBudget
         CASE (f_iZBudgetType_UnsatZone)
@@ -1461,7 +1464,7 @@ CONTAINS
             
         !Process root zone ZBudgets
         CASE (f_iZBudgetType_LWU , f_iZBudgetType_RootZone)  
-            CALL RootZone%GetZBudget_AnnualFlows(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlows,cFlowNames,iStat)
+            CALL RootZone%GetZBudget_AnnualFlows(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlows,cFlowNames,iStat,Model%Logger)
             GOTO 10
             
         !Process unsat zone ZBudget

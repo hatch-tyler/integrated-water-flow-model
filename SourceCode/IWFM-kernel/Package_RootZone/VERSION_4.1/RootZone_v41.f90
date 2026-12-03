@@ -4289,7 +4289,7 @@ CONTAINS
         !Initialize
         iNCrops    = pPondedAg%iNCrops
         FormatSpec = ''
-        FormatSpec = '(' // TRIM(IntToText(iNCrops)) // '(A16,2X))' 
+        FormatSpec = '(' // TRIM(IntToText(iNCrops+1)) // '(A16,2X))'
     
         !Titles
         cArrayP     = ''

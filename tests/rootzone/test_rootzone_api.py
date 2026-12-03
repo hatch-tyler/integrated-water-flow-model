@@ -491,6 +491,232 @@ def test_budget_lists_name_their_types(runs, version):
 
 
 # ----------------------------------------------------------------------
+# monthly and annual flows from the root zone object and from the files
+# ----------------------------------------------------------------------
+# Land uses of the budget calls (as above) and of the Z-Budget calls: the
+# v4.x Z-Budgets keep non-ponded crops, rice and refuges apart and have no
+# general ag; v5.0's has one ag land use, which all four ag types give.
+B_LANDUSES = {"rootzone": ("general_ag", "urban", "native_riparian"), "lwu": ("general_ag", "urban")}
+V4_AG_PARTS = ("nonponded_ag", "rice", "refuge")
+
+
+def flows_two_ways(model):
+    """Loaded for inquiry: monthly average and annual root zone and land and
+    water use budget and Z-Budget flows of each land use, from this model (the
+    root zone object reads its own files) and from a second instance loaded
+    from the inquiry data file this one wrote (Class_Model_ForInquiry.f90: the
+    root zone version is read from the budget file's titles, then that
+    version's reader of the file is used)."""
+    out = {}
+    b_landuses = {"rootzone": ("general_ag", "urban", "native_riparian"), "lwu": ("general_ag", "urban")}
+    z_landuses = {"rootzone": ("general_ag", "nonponded_ag", "rice", "refuge", "urban", "native_riparian"),
+                  "lwu": ("general_ag", "nonponded_ag", "rice", "refuge", "urban")}
+
+    def calls(mdl, prefix):
+        bt = mdl.get_budget_type_ids()
+        zt = mdl.get_zbudget_type_ids()
+        lu = mdl.get_land_use_type_ids_2()
+        elems = np.asarray(mdl.get_element_ids())
+        zones = np.asarray(mdl.get_subregions_by_element())
+        layers = np.ones_like(elems)
+        for key in ("rootzone", "lwu"):
+            for kind, ids, landuses in (("b", (1, 2, 3), b_landuses), ("z", (1, 2), z_landuses)):
+                for lut in landuses[key]:
+                    for i in ids:
+                        tag = f"{prefix}{kind}_{key}_{lut}_{i}"
+                        try:
+                            if kind == "b":
+                                avg, _ = mdl.get_budget_monthly_average_flows(bt[key], i, lu[lut])
+                                ann = mdl.get_budget_annual_flows(bt[key], i, lu[lut])
+                            else:
+                                z = (zt[key], i, "horizontal", elems, layers, zones)
+                                avg, _ = mdl.get_zbudget_monthly_average_flows(*z, land_use_type_id=lu[lut])
+                                ann = mdl.get_zbudget_annual_flows(*z, land_use_type_id=lu[lut])
+                        except Exception as e:
+                            out[f"{tag}_err"] = np.array(str(e)[:300])
+                            continue
+                        out[f"{tag}_mcols"] = np.array([str(c) for c in avg.columns])
+                        out[f"{tag}_monthly"] = avg.to_numpy(float)
+                        out[f"{tag}_acols"] = np.array([str(c) for c in ann.columns])
+                        out[f"{tag}_annual"] = ann.to_numpy(float)
+        # land uses the root zone and land and water use budgets don't keep
+        refused = {"rootzone": ("nonponded_ag", "rice", "refuge"),
+                   "lwu": ("nonponded_ag", "rice", "refuge", "native_riparian")}
+        for key, luts in refused.items():
+            for lut in luts:
+                for what, call in (("monthly", mdl.get_budget_monthly_average_flows),
+                                   ("annual", mdl.get_budget_annual_flows)):
+                    try:
+                        call(bt[key], 1, lu[lut])
+                        out[f"{prefix}r_{key}_{lut}_{what}_msg"] = np.array("")
+                    except Exception as e:
+                        out[f"{prefix}r_{key}_{lut}_{what}_msg"] = np.array(str(e)[:300])
+
+    calls(model, "obj_")
+    model.kill()                    # it keeps the budget files open
+    model.kill = lambda: None       # (runner_api kills the model it loaded)
+    second = pywfm.IWFMModel("../Preprocessor/PreProcessor_MAIN.IN", "Simulation_Daily_MAIN.IN",
+                             is_for_inquiry=1, delete_inquiry_data_file=False)
+    try:
+        calls(second, "file_")
+    finally:
+        second.kill()
+    return out
+
+
+_FLOWS = {}
+
+
+@pytest.fixture(scope="module")
+def flows(runs):
+    def get(version):
+        if version not in _FLOWS:
+            m, _ = runs(version)
+            _FLOWS[version] = m.run_api(flows_two_ways, inquiry=True)
+        return _FLOWS[version]
+    return get
+
+
+def _tags(r, prefix):
+    """The calls recorded under prefix (with values or an error)."""
+    out = set()
+    for k in r:
+        if k.startswith(prefix):
+            for end in ("_monthly", "_err"):
+                if k.endswith(end):
+                    out.add(k[len(prefix):-len(end)])
+    return sorted(out)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_flows_from_the_files_are_the_root_zone_objects(flows, version):
+    """A model loaded for inquiry from the inquiry data file has no root zone
+    object: it picks the root zone version from the budget file and reads the
+    monthly average and annual flows of each land use from the root zone and
+    land and water use budgets and Z-Budgets with that version's reader. Every
+    flow is what the root zone object of the model loaded from the input files
+    gives, by the same name, and both refuse the same requests with the same
+    message (v4.0 writes no Z-Budget: test_v40_zone_budget_requests_are_refused)."""
+    r = flows(version)
+    tags = [t for t in _tags(r, "obj_") if not (version == "4.0" and t.startswith("z_"))]
+    assert tags == [t for t in _tags(r, "file_") if not (version == "4.0" and t.startswith("z_"))]
+    n = 0
+    for t in tags:
+        if f"obj_{t}_err" in r:
+            assert str(r[f"file_{t}_err"]) == str(r[f"obj_{t}_err"]), t
+            continue
+        assert f"file_{t}_err" not in r, (t, str(r[f"file_{t}_err"]))
+        for part in ("mcols", "acols"):
+            assert list(r[f"file_{t}_{part}"]) == list(r[f"obj_{t}_{part}"]), (t, part)
+        for part in ("monthly", "annual"):
+            _close(r[f"file_{t}_{part}"], r[f"obj_{t}_{part}"], rtol=1e-12, what=f"{t} {part}")
+        n += 1
+    # 15 budget calls; Z-Budget: 9 land uses x 2 zones, v5.0 also general ag
+    assert n == {"4.0": 15, "5.0": 37}.get(version, 33), n
+
+
+@pytest.mark.xfail(strict=True, reason=(
+    "Package_Model.f90 GetZBudget_NColumns/_MonthlyAverageFlows/_AnnualFlows of the full model ask the root zone, "
+    "which returns no flows and no error when it writes no Z-Budget (v4.0); the model loaded from the inquiry data "
+    "file refuses ('Specified zone budget type is not found as part of the model output!'). GetZBudget_NColumns "
+    "also leaves iStat unset for the root zone Z-Budgets"))
+def test_v40_zone_budget_requests_are_refused(flows):
+    """Root zone v4.0 writes no Z-Budget: asking for one is refused, by the model
+    loaded from the input files as by the one loaded from the inquiry data file."""
+    r = flows("4.0")
+    for prefix in ("file_", "obj_"):
+        for t in ("z_rootzone_urban_1", "z_lwu_urban_2"):
+            assert "is not found as part of the model output" in str(r.get(f"{prefix}{t}_err")), (prefix, t)
+
+
+_REFUSED = {
+    ("rootzone", "nonponded_ag"): "Non-ponded-crop-specific Root Zone Budget cannot be retrived from the specified budget file!",
+    ("rootzone", "rice"): "Root Zone Budget for rice cannot be retrived from the specified budget file!",
+    ("rootzone", "refuge"): "Root Zone Budget for refuges cannot be retrived from the specified budget file!",
+    ("lwu", "nonponded_ag"): "Non-ponded-crop-specific Land & Water Use Budget cannot be retrived from the specified budget file!",
+    ("lwu", "rice"): "Land & Water Use Budget for rice cannot be retrived from the specified budget file!",
+    ("lwu", "refuge"): "Land & Water Use Budget for refuges cannot be retrived from the specified budget file!",
+    ("lwu", "native_riparian"): "Land & Water Use Budget does not exist for native and riparian vegetation!",
+}
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_budgets_refuse_what_they_do_not_keep(flows, version):
+    """The subregional root zone and land and water use budgets keep ag as a
+    whole (crops have budgets of their own) and the land and water use budget
+    has no native vegetation: monthly and annual flows of those land uses are
+    refused with a message that says so, from the root zone object and from the
+    files (the model loaded from the inquiry data file reported a stale message:
+    it did not pass its logger on)."""
+    r = flows(version)
+    for (key, lut), msg in _REFUSED.items():
+        for prefix in ("obj_", "file_"):
+            for what in ("monthly", "annual"):
+                got = str(r[f"{prefix}r_{key}_{lut}_{what}_msg"])
+                assert msg in got, (prefix, key, lut, what, got)
+
+
+@pytest.mark.parametrize("version", ZBUDGET_VERSIONS)
+def test_zone_budgets_refuse_what_they_do_not_keep(flows, version):
+    """The v4.x Z-Budgets keep non-ponded crops, rice and refuges apart and have
+    no general ag land use: asking for it is refused with a message that says
+    so (v4.12, v4.13 and v5.0 reported a stale message: the root zone's logger
+    was not passed on). v5.0 has one ag land use, which every ag type gives."""
+    r = flows(version)
+    for key, what in (("rootzone", "Root Zone ZBudget"), ("lwu", "Land&Water Use ZBudget")):
+        for prefix in ("obj_", "file_"):
+            for zone in (1, 2):
+                tag = f"{prefix}z_{key}_general_ag_{zone}"
+                if version == "5.0":
+                    for lut in V4_AG_PARTS:
+                        part = f"{prefix}z_{key}_{lut}_{zone}"
+                        np.testing.assert_array_equal(r[f"{part}_annual"], r[f"{tag}_annual"], err_msg=part)
+                else:
+                    assert f"{what} is not available for the selected land use type!" in str(r[f"{tag}_err"]), \
+                        str(r.get(f"{tag}_err"))
+
+
+# names of the Z-Budget flows in the budget calls
+_ZNAMES = {"Gain from Land Expansion": "Net Gain from Land Expansion", "ET": "Actual ET"}
+
+
+@pytest.mark.parametrize("version", ZBUDGET_VERSIONS)
+def test_zone_flows_with_subregion_zones_are_the_subregional_flows(flows, version):
+    """With the subregions as zones, the twelve monthly averages of each Z-Budget
+    flow of a one-year run add up to its annual flow, and each land use's flows
+    are the subregion's budget flows of the same name: urban and native and
+    riparian vegetation directly, ag as the sum of non-ponded crops, rice and
+    refuges (v4.x; the ag supply requirement and shortage of the land and water
+    use budget calls are accumulated without the shortage carried over from step
+    to step, test_lwu_ag_requirement_accumulation, so they are not sums)."""
+    r = flows(version)
+    checked = 0
+    for key in ("rootzone", "lwu"):
+        for lut in B_LANDUSES[key]:
+            parts = (lut,) if version == "5.0" or lut != "general_ag" else V4_AG_PARTS
+            for zone in (1, 2):
+                b = f"obj_b_{key}_{lut}_{zone}"
+                bcols, bm = list(r[f"{b}_mcols"]), r[f"{b}_monthly"]
+                scale = np.abs(bm).max()
+                total = {}
+                for p in parts:
+                    z = f"obj_z_{key}_{p}_{zone}"
+                    zcols, zm, za = list(r[f"{z}_mcols"]), r[f"{z}_monthly"], r[f"{z}_annual"][0]
+                    assert zcols == list(r[f"{z}_acols"]), (z, zcols)
+                    _close(zm.sum(axis=0), za, rtol=1e-10, scale=scale, what=f"{z}: months against year")
+                    for k, c in enumerate(zcols):
+                        c = _ZNAMES.get(c, c)
+                        total[c] = total.get(c, 0.0) + zm[:, k]
+                for c, v in total.items():
+                    if (key, lut) == ("lwu", "general_ag") and c in ("Supply Requirement", "Shortage"):
+                        continue
+                    assert c in bcols, (version, key, lut, c, bcols)
+                    _close(v, bm[:, bcols.index(c)], rtol=1e-10, scale=scale, what=f"{key} {lut} zone {zone}: {c}")
+                    checked += 1
+    assert checked >= 40, checked
+
+
+# ----------------------------------------------------------------------
 # land use areas for a time period
 # ----------------------------------------------------------------------
 def _element_land_use(model):

@@ -223,8 +223,10 @@ CONTAINS
         RETURN
     END IF
     
-    !Store header in persistent memory
-    ZBudget%Header = Header
+    !Store header and system data in persistent memory (zone lists for the
+    !library's zone budget queries on a model being simulated are built from it)
+    ZBudget%Header     = Header
+    ZBudget%SystemData = SystemData
     
     !Return if a file name for Z-Budget is not defined
     IF (cFileName .EQ. '') RETURN

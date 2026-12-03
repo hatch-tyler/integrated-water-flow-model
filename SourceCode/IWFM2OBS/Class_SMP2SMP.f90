@@ -94,7 +94,7 @@ CONTAINS
         IF (cLine(iPos:iPos) /= ' ' .AND. ICHAR(cLine(iPos:iPos)) /= 9) EXIT
         iPos = iPos + 1
       END DO
-      IF (iPos > iLen) RETURN
+      IF (iPos > iLen) EXIT
 
       ! Find end of token
       iStart = iPos
@@ -106,6 +106,16 @@ CONTAINS
       iNTokens = iTok
       cTokens(iTok) = cLine(iStart:iPos-1)
     END DO
+
+    !A value written right after the time (hh:mm:ss followed by the value, no blank) is split off
+    IF (iNTokens >= 3) THEN
+      IF (LEN_TRIM(cTokens(3)) > 8 .AND. cTokens(3)(3:3) == ':' .AND. cTokens(3)(6:6) == ':') THEN
+        cTokens(5)  = cTokens(4)
+        cTokens(4)  = cTokens(3)(9:)
+        cTokens(3)  = cTokens(3)(1:8)
+        iNTokens    = MIN(iNTokens+1, 5)
+      END IF
+    END IF
 
   END SUBROUTINE TokenizeSMPLine
 
@@ -393,6 +403,7 @@ CONTAINS
     REAL(8)            :: rVal
     LOGICAL            :: lActive
     INTEGER, ALLOCATABLE :: iNMod(:), iLoc(:)
+    INTEGER              :: iNShort
 
     iStat = 0
 
@@ -475,6 +486,7 @@ CONTAINS
     cPrev = ' '
     lActive = .FALSE.
     iNMod = 0   ! Reset to use as running counters
+    iNShort = 0
 
     DO
       iLine = iLine + 1
@@ -484,7 +496,10 @@ CONTAINS
 
       ! Tokenize line by whitespace (avoids '/' being treated as Fortran separator)
       CALL TokenizeSMPLine(cLine, cTokens, iCols)
-      IF (iCols < 4) CYCLE
+      IF (iCols < 4) THEN
+        IF (LEN_TRIM(cLine) > 0) iNShort = iNShort + 1
+        CYCLE
+      END IF
       cTemp    = cTokens(1)
       cDateStr = cTokens(2)
       cTimeStr = cTokens(3)
@@ -567,6 +582,9 @@ CONTAINS
       iSecs(iInd)   = iHH*3600 + iMM*60 + iSS
       rValues(iInd) = rVal
     END DO
+
+    IF (iNShort > 0) CALL This%Logger%LogMessage('  '//TRIM(IntToText(iNShort))//' lines of '//TRIM(cFile)// &
+         ' without the 4 fields ID, date, time, value were skipped', f_iWarn, cModName)
 
     ! Update actual record counts (may be less due to excluded values)
     DO i = 1, iNIDs
@@ -721,7 +739,7 @@ CONTAINS
     INTEGER            :: iNObsIDs, iTotalMod
     INTEGER            :: iLine, i, iErr, iObs, iOut, iID
     INTEGER            :: iDay, iMon, iYear, iHH, iMM, iSS, iJulian
-    INTEGER            :: iIntDays, iIntSecs, iCols, ii
+    INTEGER            :: iIntDays, iIntSecs, iCols, ii, iNShort
     REAL(8)            :: rObsValue, rIntValue
 
     iStat = 0
@@ -771,6 +789,7 @@ CONTAINS
     REWIND(iObsUnit)
     iObs = 0
     iOut = 0
+    iNShort = 0
     cPrev = ' '
 
     DO
@@ -780,7 +799,10 @@ CONTAINS
 
       ! Tokenize line by whitespace (avoids '/' being treated as Fortran separator)
       CALL TokenizeSMPLine(cLine, cTokens, iCols)
-      IF (iCols < 4) CYCLE
+      IF (iCols < 4) THEN
+        IF (LEN_TRIM(cLine) > 0) iNShort = iNShort + 1
+        CYCLE
+      END IF
       cTemp    = cTokens(1)
       cDateStr = cTokens(2)
       cTimeStr = cTokens(3)
@@ -845,6 +867,8 @@ CONTAINS
     ! Report results
     CALL This%Logger%LogMessage(TRIM(IntToText(iOut))//' lines written to '//TRIM(cOutFile), &
                     f_iInfo, cModName)
+    IF (iNShort > 0) CALL This%Logger%LogMessage('  '//TRIM(IntToText(iNShort))//' lines of '//TRIM(cObsFile)// &
+         ' without the 4 fields ID, date, time, value were skipped', f_iWarn, cModName)
 
     ! Report unmatched IDs
     DO i = 1, iNObsIDs
@@ -902,7 +926,7 @@ CONTAINS
     REAL(8)            :: rObsValue, rIntValue
     CHARACTER(LEN=25), ALLOCATABLE :: cSorted(:)
     INTEGER, ALLOCATABLE           :: iSortIdx(:)
-    INTEGER            :: iNUnmatched
+    INTEGER            :: iNUnmatched, iNShort
 
     iStat = 0
     IF (iNFiltered == 0 .OR. iNTimes == 0) THEN
@@ -933,13 +957,17 @@ CONTAINS
 
     iOut        = 0
     iNUnmatched = 0
+    iNShort     = 0
     iCol        = 0
     cPrev       = ' '
     DO
       READ(iObsUnit, '(A)', IOSTAT=iErr) cLine
       IF (iErr /= 0) EXIT
       CALL TokenizeSMPLine(cLine, cTokens, iCols)
-      IF (iCols < 4) CYCLE
+      IF (iCols < 4) THEN
+        IF (LEN_TRIM(cLine) > 0) iNShort = iNShort + 1
+        CYCLE
+      END IF
       cTemp = UpperCase(ADJUSTL(cTokens(1)))
 
       ! New ID: find its model hydrograph
@@ -984,6 +1012,8 @@ CONTAINS
 
     CALL This%Logger%LogMessage(TRIM(IntToText(iOut))//' lines written to '//TRIM(cOutFile), &
                     f_iInfo, cModName)
+    IF (iNShort > 0) CALL This%Logger%LogMessage('  '//TRIM(IntToText(iNShort))//' lines of '//TRIM(cObsFile)// &
+         ' without the 4 fields ID, date, time, value were skipped', f_iWarn, cModName)
     IF (iNUnmatched > 0) &
       CALL This%Logger%LogMessage('  '//TRIM(IntToText(iNUnmatched))// &
            ' observation IDs not found in model data', f_iWarn, cModName)

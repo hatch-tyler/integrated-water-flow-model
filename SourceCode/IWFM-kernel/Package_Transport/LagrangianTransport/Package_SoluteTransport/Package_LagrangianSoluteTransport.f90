@@ -196,10 +196,7 @@ CONTAINS
                                     This%TimeStep%CurrentDateAndTime ,&
                                     This%TimeStep%EndDateAndTime     ,&
                                     iStat); 
-    IF (iStat .EQ. -1) THEN
-        CALL SetLastMessage('Error Reading Transport Time Data !',f_iFatal,ThisProcedure)
-        RETURN
-    END IF
+    IF (iStat .EQ. -1) RETURN
     
     !--Set the initial transport time step similar to flow time ste
     This%TimeStep%DeltaT=TimeStep%DeltaT
@@ -211,6 +208,7 @@ CONTAINS
     IF (This%TimeStep%EndTime .LE. 0) THEN
         CALL SetLastMessage('Solute transport end time is not defined!',f_iFatal,ThisProcedure)
         CALL SolTranspFile%Kill()
+        iStat = -1
         RETURN
     END IF
 
@@ -221,10 +219,7 @@ CONTAINS
                             This%LwrLeft  , &
                             This%UprRight , &
                             iStat)
-    IF (iStat .EQ. -1)  THEN
-        CALL SetLastMessage('Error Reading Transport Domain Data !',f_iFatal,ThisProcedure)
-        RETURN
-    END IF
+    IF (iStat .EQ. -1) RETURN
 
     !--Find the element number that the point belongs to-interpolation part is not needed here only uses ContainedInElement function
     CALL AppGrid%FEInterpolate(This%LwrLeft(1),This%LwrLeft(2),  This%LLElem, Nodes,Coeff) 
@@ -255,6 +250,7 @@ CONTAINS
     IF (ConcConvFact .LE. 0 .OR. iStat .EQ. -1) THEN
            CALL SetLastMessage('Concentration conversion factor not defined or read error!',f_iFatal,ThisProcedure)
            CALL SolTranspFile%Kill()
+           iStat = -1
            RETURN
     END IF
     This%ConcConvFact=ConcConvFact
@@ -425,14 +421,16 @@ CONTAINS
                 CALL LogMessage('!--Solute Transport sub time step: ' //TRIM(IntToText(TimeStep%CurrentTimeStep))//"-"// TRIM(IntToText(iTrns)),f_iMessage,'',f_iFILE) 
             ENDIF 
 
-            !--Release particles
+            !--Transport the parcels released earlier (this also resets the parcel counts of the grid cells)
+            CALL TransportLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity , TimeStep, iTrns, iStat)
+            IF (iStat .EQ. -1) RETURN
+
+            !--Release parcels; ReleaseLPs moves each new parcel for the part of the time step after its release
             IF ( TimeStep%CurrentTimeStep <= t_spill_end )  THEN
-                CALL ReleaseLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity,TimeStep, iTrns, iStat) 
+                CALL ReleaseLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity,TimeStep, iTrns, iStat)
+                IF (iStat .EQ. -1) RETURN
             ENDIF
-    
-            !--Transport particles
-            CALL TransportLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity , TimeStep, iTrns, iStat) 
-                 
+
             CALL LogMessage('!'//REPEAT('-',50)//'!',f_iMessage,'',f_iFILE) 
 
         END DO
@@ -540,8 +538,8 @@ CONTAINS
             cHeaders(1, indx)=char_xcrd
             cHeaders(2, indx)=char_ycrd
             cHeaders(3, indx)=char_zcrd
-            cHeaders(4, indx)=char_col
-            cHeaders(5, indx)=char_row
+            cHeaders(4, indx)=char_row
+            cHeaders(5, indx)=char_col
             cHeaders(6, indx)=char_lay
             
             indx=indx+1
@@ -652,8 +650,9 @@ CONTAINS
             WRITE(SimulationTime,'(F10.2,1X,A10)') TimeStep%CurrentTime,ADJUSTL(TimeStep%Unit)
         END IF
   
-        !Print out the results
-        IF (This%DataProvider%TimeStep%CurrentDateAndTime .EQ. This%DataProvider%TimeStep%EndDateAndTime ) lEndOfSimulation=.TRUE. 
+        !Print out the results (rows are written in batches; the last batch at the end of transport or of the simulation)
+        lEndOfSimulation = (This%DataProvider%TimeStep%CurrentDateAndTime .EQ. This%DataProvider%TimeStep%EndDateAndTime)  .OR.  &
+                           (TimeStep%CurrentDateAndTime .EQ. TimeStep%EndDateAndTime)
         CALL This%ResultsFile%WriteData(SimulationTime,DummyArray,FinalPrint=lEndOfSimulation)
                     
     END IF
@@ -754,7 +753,7 @@ CONTAINS
     IF (IsTimeStampValid(cALine)) THEN
         Tstart = StripTimeStamp(cALine)
     ELSE
-        CALL SetLastMessage('Simulation ending time should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
+        CALL SetLastMessage('Beginning time (BDT) should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
         iStat = -1
         RETURN
     END IF
@@ -767,7 +766,7 @@ CONTAINS
     IF (IsTimeStampValid(cALine)) THEN
         Tend = StripTimeStamp(cALine)
     ELSE
-        CALL SetLastMessage('Simulation ending time should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
+        CALL SetLastMessage('Ending time (EDT) should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
         iStat = -1
         RETURN
     END IF 
@@ -919,7 +918,7 @@ CONTAINS
             iStat = -1
             RETURN
         ENDIF                      
-        IF (SRC(I)%Xorg .LT. LL_XYZCord(1)  .OR.   SRC(I)%Xorg .GT. UR_XYZCord(1)) THEN
+        IF (SRC(I)%Zorg .LT. LL_XYZCord(3)  .OR.   SRC(I)%Zorg .GT. UR_XYZCord(3)) THEN
             CALL SetLastMessage('Z coordinate for source '//TRIM(Istring)//' is outside the transport domain!',f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
@@ -933,7 +932,7 @@ CONTAINS
         IF (IsTimeStampValid(start_date)) THEN
             start_date = StripTimeStamp(start_date)
         ELSE
-            CALL SetLastMessage('Simulation starting time should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
+            CALL SetLastMessage('Starting time of source '//TRIM(Istring)//' should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
         END IF
@@ -943,7 +942,7 @@ CONTAINS
         IF (IsTimeStampValid(end_date)) THEN
             end_date = StripTimeStamp(end_date)
         ELSE
-            CALL SetLastMessage('Simulation starting time should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
+            CALL SetLastMessage('Ending time of source '//TRIM(Istring)//' should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
         END IF
@@ -1002,8 +1001,8 @@ CONTAINS
         DO  ix=1, SolTrnsp%NumXgrids	
             DO  iy=1, SolTrnsp%NumYgrids
                 
-                xcrd=ix*SolTrnsp%DX+SolTrnsp%LwrLeft(1)
-                ycrd=SolTrnsp%UprRight(2)-iy*SolTrnsp%DY
+                xcrd=(ix-0.5d0)*SolTrnsp%DX+SolTrnsp%LwrLeft(1)     !Centre of the grid cell
+                ycrd=SolTrnsp%UprRight(2)-(iy-0.5d0)*SolTrnsp%DY
                 
                SolTrnsp%Grid(ix,iy,iz)%Xcord=xcrd
                SolTrnsp%Grid(ix,iy,iz)%Ycord=ycrd           
@@ -1065,6 +1064,12 @@ CONTAINS
     ENDDO
     
     !--Update the number of parcels used for the simulation
+    IF (tot_npar_released .LE. 0) THEN
+        CALL SetLastMessage('No solute transport parcels are released: there are fewer parcels (NUMPAR = '//TRIM(IntToText(SolTrnsp%Num_Parcels))// &
+                            ') than time steps with releases at each source; increase NUMPAR!',f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
+    END IF
     SolTrnsp%Num_Parcels=tot_npar_released
     
     !--Update the mass of a LP
@@ -1115,8 +1120,8 @@ CONTAINS
     iz=1
     DO  ix=1, SolTrnsp%NumXgrids	
         DO  iy=1, SolTrnsp%NumYgrids
-            xcrd=ix*SolTrnsp%DX+SolTrnsp%LwrLeft(1)
-            ycrd=SolTrnsp%UprRight(2)-iy*SolTrnsp%DY
+            xcrd=(ix-0.5d0)*SolTrnsp%DX+SolTrnsp%LwrLeft(1)     !Centre of the grid cell
+            ycrd=SolTrnsp%UprRight(2)-(iy-0.5d0)*SolTrnsp%DY
                 
             indxElem=SolTrnsp%Grid(ix,iy,iz)%iElem
               
@@ -1240,13 +1245,8 @@ CONTAINS
     TYPE (LPNodeType), POINTER   :: current
     LOGICAL                      :: found
 
-    !Initialize
-    iStat = 0 
-    
-    !--Initialize the particle grid particle numbers
-    SolTrnsp%Grid%Npar=0
-    SolTrnsp%Grid%nParRemDT=0
-    SolTrnsp%Grid%ResidualMass=0.0d0
+    !Initialize (the parcel counts of the grid cells were reset by TransportLPs, which counted the parcels released earlier)
+    iStat = 0
     npar=0
 
     CurrentTimeStep=TimeStep%CurrentTimeStep
@@ -1500,7 +1500,7 @@ CONTAINS
                         PWellfactors=0.0d00
                         DO indxPump=1,WellPumpsAtElem%nPumps
                             iPump   = WellPumpsAtElem%iPumpIDs(indxPump)
-                            PWellfactors=PWellfactors+AppGW%AppPumping%ElemPumps(iPump)%rLayerFactor
+                            PWellfactors=PWellfactors+AppGW%AppPumping%Wells(iPump)%rLayerFactor
                         END DO
                         PWellfactors=PWellfactors/FLOAT(WellPumpsAtElem%nPumps)
                     ENDIF
@@ -1560,6 +1560,8 @@ CONTAINS
             npar_delete=npar_delete+1
             !--Update the number of parcels in each grid
             SolTrnsp%Grid(ix,iy,indxLayer)%Npar=SolTrnsp%Grid(ix,iy,indxLayer)%Npar-1    
+            !--RemoveLP pointed Current to the parcel after the one removed
+            CYCLE
         ENDIF
         
         !--Move to the next LP in the linked list

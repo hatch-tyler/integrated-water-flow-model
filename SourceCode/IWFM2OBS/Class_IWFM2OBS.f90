@@ -621,9 +621,10 @@ CONTAINS
     CHARACTER(LEN=25), ALLOCATABLE :: cSorted(:), cNew(:)
     INTEGER,           ALLOCATABLE :: iOrder(:), iFirst(:)
     REAL(8),           ALLOCATABLE :: rNew(:,:)
-    INTEGER :: n, nG, g, i, j, k, a, b, iW, iCol, iUnit, iErr
-    LOGICAL :: lCombined
-    CHARACTER(LEN=500) :: cContFile
+    INTEGER :: n, nG, g, i, j, k, a, b, iW, iCol, iUnit, iErr, nMissing, iMissUnit, iDot
+    LOGICAL :: lCombined, lMissOpen
+    CHARACTER(LEN=500) :: cContFile, cMissFile
+    CHARACTER(LEN=25)  :: cFirstMissing
     CHARACTER(LEN=20)  :: cWhat
 
     iStat = 0
@@ -648,6 +649,7 @@ CONTAINS
     ALLOCATE(cNew(nG), rNew(Rd%iNTimes, nG))
     rNew      = 0.0D0
     lCombined = .FALSE.
+    nMissing  = 0
     DO g = 1, nG
       a = iFirst(g);  b = iFirst(g+1) - 1
       cNew(g) = cSorted(a)
@@ -692,18 +694,38 @@ CONTAINS
         IF (b > a) lCombined = .TRUE.
       ELSE IF (b == a) THEN
         rNew(:, g) = Rd%rModelData(1:Rd%iNTimes, iOrder(a))
-      ELSE
-        IF (iHyd == iGWHEAD) THEN
-          CALL DefaultLogger%SetLastMessage('Well '//TRIM(cNew(g))//' has hydrographs in '// &
-               TRIM(IntToText(b-a+1))//' layers, but is not in the multi-layer target''s '// &
-               'observation well file, so they cannot be combined', f_iFatal, cModName)
-        ELSE
-          CALL DefaultLogger%SetLastMessage('Hydrograph name '//TRIM(cNew(g))//' is used for '// &
-               TRIM(IntToText(b-a+1))//' hydrographs', f_iFatal, cModName)
+      ELSE IF (iHyd == iGWHEAD) THEN
+        ! Several layers but no screen: listed (all of them) in <output>_missing_wells.txt, then fatal
+        IF (nMissing == 0) THEN
+          iDot = SCAN(This%HydConfig(iHyd)%cOutFile, '.', BACK=.TRUE.)
+          IF (iDot > SCAN(This%HydConfig(iHyd)%cOutFile, '/\', BACK=.TRUE.)) THEN
+            cMissFile = This%HydConfig(iHyd)%cOutFile(1:iDot-1)//'_missing_wells.txt'
+          ELSE
+            cMissFile = TRIM(This%HydConfig(iHyd)%cOutFile)//'_missing_wells.txt'
+          END IF
+          OPEN(NEWUNIT=iMissUnit, FILE=NativePathName(cMissFile), STATUS='REPLACE', IOSTAT=iErr)
+          lMissOpen = (iErr == 0)
+          IF (lMissOpen) WRITE(iMissUnit, '(A)') 'Name                      Layers with a hydrograph'
+          cFirstMissing = cNew(g)
         END IF
+        nMissing = nMissing + 1
+        IF (lMissOpen) WRITE(iMissUnit, '(A25,1X,*(I0,:,1X))') cNew(g), &
+             PACK([(k, k=1, MAXVAL(Rd%iFilteredLayers(iOrder(a:b))))], &
+                  [(ANY(Rd%iFilteredLayers(iOrder(a:b)) == k), k=1, MAXVAL(Rd%iFilteredLayers(iOrder(a:b))))])
+      ELSE
+        CALL DefaultLogger%SetLastMessage('Hydrograph name '//TRIM(cNew(g))//' is used for '// &
+             TRIM(IntToText(b-a+1))//' hydrographs', f_iFatal, cModName)
         iStat = -1; RETURN
       END IF
     END DO
+    IF (nMissing > 0) THEN
+      IF (lMissOpen) CLOSE(iMissUnit)
+      CALL DefaultLogger%SetLastMessage(TRIM(IntToText(nMissing))//' wells (first: '//TRIM(cFirstMissing)// &
+           ') have hydrographs in several layers but are not in the multi-layer target''s observation '// &
+           'well file '//TRIM(This%cObsWellFile)//', so their layers cannot be combined. They are '// &
+           'listed in '//TRIM(cMissFile), f_iFatal, cModName)
+      iStat = -1; RETURN
+    END IF
 
     ! Replace the per-layer data
     DEALLOCATE(Rd%rModelData, Rd%cFilteredIDs, Rd%iFilteredLayers)

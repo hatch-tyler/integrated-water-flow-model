@@ -4217,7 +4217,7 @@ CONTAINS
        
         !Initialize
         FormatSpec = ''
-        FormatSpec = '(' // TRIM(IntToText(NCrops)) // '(A16,2X))' 
+        FormatSpec = '(' // TRIM(IntToText(f_iNPondedCrops+1)) // '(A16,2X))'
     
         !Titles
         cArrayP     = ''

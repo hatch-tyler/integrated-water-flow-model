@@ -98,6 +98,7 @@ CONTAINS
     This%Head=>NULL()
     This%Tail=>NULL()
     This%TotNumParcels=0   
+    This%NumParDelete=0
     
   END SUBROUTINE InitalizeList
       

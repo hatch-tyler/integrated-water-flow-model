@@ -230,7 +230,8 @@ def test_layers_combined_then_interpolated(setup, tmp_path):
 
 @pytest.mark.parametrize("case, expect", [
     ("missing_layer", "screens layer 2"),
-    ("not_in_well_file", "not in the multi-layer target"),
+    ("not_in_well_file", "2 wells (first: CWELL) have hydrographs in several layers but are not in "
+                         "the multi-layer target's observation well file"),
     ("no_model", "needs the groundwater hydrographs of the model"),
     ("old_format", "FACTXY"),
 ])
@@ -240,8 +241,8 @@ def test_errors_stop_the_run(setup, case, expect):
     folder = m.dir / f"obs_{case}"
     if case == "missing_layer":            # HALF's screen weights layer 2, printed in layer 1 only
         _write_inputs(folder, m, _well_rows(setup, GOOD + ("HALF",)))
-    elif case == "not_in_well_file":       # CWELL has two layers but no weights
-        _write_inputs(folder, m, _well_rows(setup, ("SCREEN", "LEGACY", "ONE")))
+    elif case == "not_in_well_file":       # CWELL and SCREEN have two layers but no weights
+        _write_inputs(folder, m, _well_rows(setup, ("LEGACY", "ONE")))
     elif case == "no_model":               # model SMP file instead of the model's hydrographs
         _write_inputs(folder, m, _well_rows(setup, GOOD), hyd="model.smp", sim=False)
         (folder / "model.smp").write_text("CWELL%1 10/01/1990 00:00:00 1.0\n")
@@ -253,6 +254,9 @@ def test_errors_stop_the_run(setup, case, expect):
     assert proc.returncode != 0
     log = (folder / "IWFM2OBS_Messages.out").read_text(encoding="latin-1")
     assert expect in " ".join(log.split()), log[-2000:]
+    if case == "not_in_well_file":         # all of them listed, with their layers
+        rows = [l.split() for l in open(folder / "out_missing_wells.txt")][1:]
+        assert rows == [["CWELL", "1", "2"], ["SCREEN", "1", "2"]]
 
 
 def test_resultsextract_output_gives_the_same(setup):
@@ -290,3 +294,25 @@ def test_resultsextract_output_gives_the_same(setup):
     for name in ref:
         np.testing.assert_allclose([v for *_, v in got[name]], [v for *_, v in ref[name]],
                                    rtol=0, atol=2e-3)
+
+def test_value_run_into_time(setup):
+    """Observation lines written by fixed columns where the value follows the time
+    without a blank (C2VSimFG's GW_Obs.smp has such lines: '...00:00:0084.478')
+    give the same output as spaced ones; a line without the four fields is
+    skipped with a warning that counts it."""
+    m = setup[0]
+    ok = m.dir / "obs_ok"
+    if not (ok / "out.smp").exists():
+        pytest.skip("needs test_layers_combined_then_interpolated")
+    folder = m.dir / "obs_glued"
+    _write_inputs(folder, m, _well_rows(setup, GOOD))
+    with open(folder / "obs.smp", "w") as f:
+        for name, *_ in WELLS:
+            for d in DAYS:
+                f.write(f"{name:<25s}{d:<12s}12:00:00{100.0:.8f}\n")
+        f.write("BROKEN      10/02/1990\n")
+    proc = _run(folder)
+    assert proc.returncode == 0, proc.stdout[-3000:]
+    assert open(folder / "out.smp").read() == open(ok / "out.smp").read()
+    log = " ".join((folder / "IWFM2OBS_Messages.out").read_text(encoding="latin-1").split())
+    assert "1 lines of obs.smp without the 4 fields ID, date, time, value were skipped" in log, log[-2000:]

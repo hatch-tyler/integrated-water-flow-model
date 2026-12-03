@@ -342,7 +342,7 @@ CONTAINS
             CASE (f_iFlowDest_Lake)
                 IF (PRESENT(iLakeIDs)) THEN
                     CALL ConvertID_To_Index(SurfaceFlowDest(iElem),iLakeIDs,iLake)
-                    IF (iStrmNode .EQ. 0) THEN
+                    IF (iLake .EQ. 0) THEN
                         CALL UrbLand%Logger%SetLastMessage('Urban surface flow from element '//TRIM(IntToText(ID))//' flows into a lake ('//TRIM(IntToText(SurfaceFlowDest(iElem)))//') that is not modeled!',f_iFatal,ThisProcedure)
                         iStat = -1
                         RETURN

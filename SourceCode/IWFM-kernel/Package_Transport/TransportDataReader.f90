@@ -37,7 +37,7 @@ MODULE TransportDataReader
                                      ConvertID_To_Index            , &
                                      f_cLineFeed                                 
   USE TimeSeriesUtilities    , ONLY: TimeStepType                  , &
-                                     LeapYearCorrection            , &
+                                     IncrementTimeStamp            , &
                                      NPeriods                      , &
                                      f_iTimeStampLength
   USE IOInterface            , ONLY: GenericFileType               , & 
@@ -226,13 +226,16 @@ CONTAINS
         
         CALL This%CommonTransDataFile%ReadData(This%HeadConvFact,iStat)  ;  IF (iStat .EQ. -1) RETURN
         IF (This%HeadConvFact .LT. 0 ) THEN
-            CALL SetLastMessage('Velocity conversion factor is less than zero!',f_iFatal,ThisProcedure)
+            CALL SetLastMessage('Head conversion factor is less than zero!',f_iFatal,ThisProcedure)
             iStat=-1
             RETURN
         END IF
        
         !--Calculate the number of time steps of solute transport simulation
         This%TimeStep%NumFlowTimeSteps= NPeriods(TimeStep%DELTAT_InMinutes, This%TimeStep%CurrentDateAndTime, This%TimeStep%EndDateAndTime)
+        
+        !--Date the saved flow data start at (recycled from there when transport runs longer)
+        This%TimeStep%StartDateAndTime = This%TimeStep%CurrentDateAndTime
 
     END IF
 
@@ -250,7 +253,7 @@ CONTAINS
     INTEGER,INTENT(OUT)                          :: iStat
         
     !--Load simulated  head data at each time step
-    CALL LoadVelocityField(This, AppGrid, Stratigraphy, TimeStep, iStat)
+    CALL LoadVelocityField(This, AppGrid, Stratigraphy, TimeStep, iStat)  ;  IF (iStat .NE. 0) RETURN
     CALL LoadHeads(This, AppGrid, Stratigraphy, TimeStep,  iStat)
         
   END SUBROUTINE LoadTSData
@@ -412,7 +415,7 @@ CONTAINS
     !Local variables
     CHARACTER(LEN=ModNameLen+20)    :: ThisProcedure = ModName // 'ReadVelocityFromFile'
     INTEGER, PARAMETER              :: f_inlines=3621, f_inchnk=100, f_invel=362148      ! Parameters from IWFM velocity output file 
-    INTEGER                         :: I, J,num_nodes, iend, nVelVals, nlay
+    INTEGER                         :: I, J,num_nodes, iend, nVelVals, nlay, iStepInData
     REAL (KIND=f_IKIND)             :: ConvFactVel
     REAL (KIND=f_IKIND), ALLOCATABLE:: tmpBarray(:), tmpVel(:)
     REAL (KIND=f_IKIND)             :: tmpArray(f_inchnk)
@@ -424,13 +427,17 @@ CONTAINS
     nVelVals=AppGrid%NNodes*Stratigraphy%NLayers*3
     ALLOCATE (tmpVel(nVelVals)); tmpVel=0.0d00
     
-                
+    !--Time step within the saved flow data (they are recycled when transport runs longer)
+    iStepInData = MOD(TimeStep%CurrentTimeStep-1, This%TimeStep%NumFlowTimeSteps) + 1
 
      !--Use velocity data read in the previous time step
-     IF (TimeStep%CurrentTimeStep > 1 ) THEN
+     IF (iStepInData > 1 ) THEN
        This%Nodes%Velocity%Vx=This%Nodes%Velocity%VxNext
        This%Nodes%Velocity%Vy=This%Nodes%Velocity%VyNext
        This%Nodes%Velocity%Vz=This%Nodes%Velocity%VzNext
+       
+       !-Last saved time step: there are no later velocities (the next ones stay those of this time step)
+       IF (iStepInData .EQ. This%TimeStep%NumFlowTimeSteps) RETURN
      ENDIF
     
     !--Start reading velocity data from file
@@ -481,7 +488,7 @@ CONTAINS
     
     
     !--Read velocity in the next time step only during the first time step 
-    IF (TimeStep%CurrentTimeStep ==1 ) THEN
+    IF (iStepInData ==1 ) THEN
         
         !-First save velocity data read for the 1st time step as current velocities
         This%Nodes%Velocity%Vx=This%Nodes%Velocity%VxNext
@@ -555,7 +562,7 @@ CONTAINS
     !Local variables
     CHARACTER(LEN=ModNameLen+20)    :: ThisProcedure = ModName // 'ReadVelocityBackward'
     INTEGER, PARAMETER              ::  f_inchnk=100 !,  nLineSkip_TecplotVelFile=67354     ! Parameters from IWFM velocity Tecplot output file 
-    INTEGER                         :: I, J, num_nodes, iend, CurrentTimeStep, nVelVals, nlay, iT
+    INTEGER                         :: I, J, num_nodes, iend, CurrentTimeStep, nVelVals, nlay, iT, iTFirst
     REAL (KIND=f_IKIND)             :: ConvFactVel
     REAL (KIND=f_IKIND), ALLOCATABLE:: tmpBarray(:), tmpVel(:)
     REAL (KIND=f_IKIND)             :: tmpArray(f_inchnk)
@@ -586,8 +593,11 @@ CONTAINS
      END IF 
      
 
-    !-- Read velocity for the two last time steps for Runge Kutta time integration  
-    DO iT=1,2
+    !-- Read velocity for the two last time steps for Runge Kutta time integration; at the last step 
+    !-- (the first saved time step) only that time step is left 
+    iTFirst = 1
+    IF (CurrentTimeStep .EQ. This%TimeStep%NumFlowTimeSteps) iTFirst = 2
+    DO iT=iTFirst,2
      
         !-Read header
         CALL This%SavedVelocityFile%ReadData(Line1,iStat)  ;  IF (iStat .EQ. -1) RETURN
@@ -655,7 +665,16 @@ CONTAINS
     
     DEALLOCATE (tmpBarray)
     
-    CALL This%SavedVelocityFile%BackspaceFile( (This%Nodes%Velocity%nLine_TecplotVelBlock+2)*3 )
+    !-Position the file at the time steps needed next (the data are rewound after the first saved time step)
+    IF (CurrentTimeStep .EQ. This%TimeStep%NumFlowTimeSteps) THEN
+        This%Nodes%Velocity%VxNext = This%Nodes%Velocity%Vx
+        This%Nodes%Velocity%VyNext = This%Nodes%Velocity%Vy
+        This%Nodes%Velocity%VzNext = This%Nodes%Velocity%Vz
+    ELSE IF (CurrentTimeStep .EQ. This%TimeStep%NumFlowTimeSteps-1) THEN
+        CALL This%SavedVelocityFile%BackspaceFile( (This%Nodes%Velocity%nLine_TecplotVelBlock+2)*2 )
+    ELSE
+        CALL This%SavedVelocityFile%BackspaceFile( (This%Nodes%Velocity%nLine_TecplotVelBlock+2)*3 )
+    END IF
     
   END SUBROUTINE ReadVelocityBackward    
 
@@ -720,6 +739,10 @@ CONTAINS
            CALL SetLastMessage('Could not open saved head file!',f_iFatal,ThisProcedure)
            RETURN
         ENDIF
+    ELSE
+        CALL SetLastMessage('No saved head file name is specified!',f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
     END IF
     
   END SUBROUTINE OpenSavedHeadsFile
@@ -738,18 +761,12 @@ CONTAINS
     INTEGER,INTENT(OUT)                         :: iStat  
         
     !-Local variables
-    INTEGER, PARAMETER                :: days(12) = [  31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 ]
-    INTEGER                           :: I, FileReadCode, forcing_index, month, year, DaysInMonth, start_month , start_year
+    INTEGER                           :: I, FileReadCode, forcing_index
     REAL (KIND=f_IKIND)               :: tmpArray(1,AppGrid%NNodes*Stratigraphy%NLayers)
     CHARACTER(LEN=f_iTimeStampLength) :: CurrentDateAndTime = ''
 
         
     iStat=0
-        
-    IF (TimeStep%CurrentTimeStep==1) THEN
-        READ( TimeStep%CurrentDateAndTime(1:2), *) start_month
-        READ ( TimeStep%CurrentDateAndTime(7:10), *) start_year
-    END IF
         
     tmpArray(1,:)=0.0d00
     IF (.NOT. ASSOCIATED( This%Nodes%GWHead)) THEN
@@ -759,14 +776,8 @@ CONTAINS
         
     !-Reset time stamp to look when data is recycled
     IF (  This%TimeStep%CurrentTimeStep> This%TimeStep%NumFlowTimeSteps) THEN
-        READ( This%TimeStep%StartDateAndTime(1:2), *) start_month
-        READ (This%TimeStep%StartDateAndTime(7:10), *) start_year
         forcing_index = MOD(TimeStep%CurrentTimeStep-1, This%TimeStep%NumFlowTimeSteps) + 1
-        month = MOD(start_month - 1 + forcing_index - 1, 12) + 1
-        year  = start_year + (start_month - 1 + forcing_index - 1) / 12
-        DaysInMonth = days(month)
-        WRITE(CurrentDateAndTime,'(I2.2,"/",I2.2,"/",I4.4,"_24:00")') month,DaysInMonth ,year
-        CurrentDateAndTime= LeapYearCorrection(CurrentDateAndTime)
+        CurrentDateAndTime = IncrementTimeStamp(This%TimeStep%StartDateAndTime,TimeStep%DELTAT_InMinutes,forcing_index)
     ELSE 
         CurrentDateAndTime= TimeStep%CurrentDateAndTime
     END IF

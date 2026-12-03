@@ -6,7 +6,9 @@ iwfm_harness.SampleModel.run_api):
 
 SPEC: model_dir, pp_file (relative to Preprocessor/), sim_file (relative to
 Simulation/), source (Python source defining the function), name (its name),
-inquiry (load for inquiry instead of simulation), out (.npz to write). The function is called as name(model) with the working
+inquiry (load for inquiry instead of simulation), keep_inquiry_data (for inquiry:
+load from the inquiry data file an earlier inquiry wrote, instead of deleting
+it first and reading the input files), out (.npz to write). The function is called as name(model) with the working
 directory set to Simulation/ and returns a dict of arrays, which is saved to
 out; it drives the model itself (advance_time, simulate_all, ...).
 """

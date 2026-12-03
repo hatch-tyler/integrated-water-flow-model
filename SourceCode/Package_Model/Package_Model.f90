@@ -2746,11 +2746,15 @@ CONTAINS
     
     !Local variables
     INTEGER                           :: iDay,iMonth,iYear,iJulianDate
-    CHARACTER(LEN=f_iTimeStampLength) :: cBeginDate_Local,cEndDate_Local
+    CHARACTER(LEN=f_iTimeStampLength) :: cBeginDate_Local,cEndDate_Local,cSimBeginDate
+    
+    !Simulation period: it ends at the simulation ending date; the current date is its beginning only
+    !until the model is simulated (a model loaded for simulation can be queried after its run)
+    cSimBeginDate = IncrementTimeStamp(Model%TimeStep%EndDateAndTime,Model%TimeStep%DeltaT_InMinutes,-Model%NTIME)
     
     !First year starts in the month (Oct, or Jan for calendar years) of the beginning date or after it
-    IF (cBeginDate .TSLT. Model%TimeStep%CurrentDateAndTime) THEN
-        cBeginDate_Local = Model%TimeStep%CurrentDateAndTime
+    IF (cBeginDate .TSLT. cSimBeginDate) THEN
+        cBeginDate_Local = cSimBeginDate
     ELSE
         cBeginDate_Local = cBeginDate
     END IF
@@ -2780,7 +2784,7 @@ CONTAINS
     END IF
     
     !Last year ends in Sep (Dec for calendar years) of the ending date or before it
-    cEndDate_Local = IncrementTimeStamp(Model%TimeStep%CurrentDateAndTime,Model%TimeStep%DeltaT_InMinutes,Model%NTIME)
+    cEndDate_Local = Model%TimeStep%EndDateAndTime
     IF (.NOT. (cEndDate .TSGT. cEndDate_Local)) cEndDate_Local = cEndDate
     iMonth = ExtractMonth(cEndDate_Local)
     iYear  = ExtractYear(cEndDate_Local)
@@ -2940,9 +2944,9 @@ CONTAINS
     CALL CTimeStep_To_RTimeStep('1YEAR',rDummy,iDELTAT_InMinutes,iStat)
     IF (NPeriods(iDELTAT_InMinutes,cYearStart,cAdjustedEndDate) .LT. 1) THEN
         IF (lForCalendarYear) THEN
-                            CALL Model%Logger%SetLastMessage('At least 1 calendar year of simulation period must be selected to obtain annual ZBudget flows!',f_iFatal,ThisProcedure)
+                            CALL Model%Logger%SetLastMessage('At least 1 calendar year of simulation period must be selected to obtain annual budget flows!',f_iFatal,ThisProcedure)
         ELSE
-                            CALL Model%Logger%SetLastMessage('At least 1 water year of simulation period must be selected to obtain annual ZBudget flows!',f_iFatal,ThisProcedure)
+                            CALL Model%Logger%SetLastMessage('At least 1 water year of simulation period must be selected to obtain annual budget flows!',f_iFatal,ThisProcedure)
         END IF
         iStat = -1
         RETURN
@@ -3343,7 +3347,7 @@ CONTAINS
     INTEGER,INTENT(OUT)                      :: iStat
     
     !Local variables
-    CHARACTER(LEN=ModNameLen+29) :: ThisProcedure = ModName // 'GetBudget_MonthlyAverageFlows'
+    CHARACTER(LEN=ModNameLen+30) :: ThisProcedure = ModName // 'GetZBudget_MonthlyAverageFlows'
     INTEGER                      :: iDay,iMonth,iYear,iJulianDate,iDELTAT_InMinutes,iNCols, &
                                     iNTime,indxTime,indxCol
     REAL(8)                      :: rDummy,rNYears,rDiff
@@ -3441,7 +3445,7 @@ CONTAINS
     INTEGER,INTENT(OUT)                      :: iStat
     
     !Local variables
-    CHARACTER(LEN=ModNameLen+21) :: ThisProcedure = ModName // 'GetBudget_AnnualFlows'
+    CHARACTER(LEN=ModNameLen+22) :: ThisProcedure = ModName // 'GetZBudget_AnnualFlows'
     INTEGER                      :: iDay,iMonth,iYear,iJulianDate,iDELTAT_InMinutes,iYearBegin,iYearEnd,iNYears, &
                                     indx,iNCols,indxTime,iErrorCode
     REAL(8)                      :: rDummy

@@ -168,10 +168,7 @@ CONTAINS
                                 This%TimeStep%CurrentDateAndTime, &
                                 This%TimeStep%EndDateAndTime    , &
                                 iStat)
-    IF (iStat .EQ. -1) THEN
-        CALL SetLastMessage('Error Reading Particle Tracking Time Data !',f_iFatal,ThisProcedure)
-        RETURN
-    END IF
+    IF (iStat .EQ. -1) RETURN
     
     !--Set the initial transport time step similar to flow time ste
     This%TimeStep%DeltaT=TimeStep%DeltaT
@@ -185,7 +182,9 @@ CONTAINS
      !--Calculate the number of time steps of particle tracking simulation
     This%TimeStep%EndTime = NPeriods(TimeStep%DELTAT_InMinutes, This%TimeStep%CurrentDateAndTime, This%TimeStep%EndDateAndTime)
     IF (This%TimeStep%EndTime .LE. 0) THEN
+        CALL SetLastMessage('Particle tracking ending time (EDT) must be later than the simulation beginning time!',f_iFatal,ThisProcedure)
         CALL ParTrackFile%Kill()
+        iStat = -1
         RETURN
     END IF
        
@@ -407,14 +406,16 @@ CONTAINS
             CALL LogMessage('!--Particle Tracking sub time step: ' //TRIM(IntToText(TimeStep%CurrentTimeStep))//"-"// TRIM(IntToText(iTrns)),f_iMessage,'',f_iFILE) 
         ENDIF 
 
-        !--Release particles
+        !--Transport the particles released earlier
+        CALL TransportLPs (This,AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity, iTrns, iStat)
+        IF (iStat .EQ. -1) RETURN
+
+        !--Release particles; ReleaseLPs moves each new particle over the time step
         IF   ( TimeStep%CurrentTimeStep ==1 .OR.  MOD(TimeStep%CurrentTimeStep, This%TimeStep%RelSkip)==0) THEN
-            CALL ReleaseLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity ,TimeStep, iTrns, iStat) 
+            CALL ReleaseLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity ,TimeStep, iTrns, iStat)
+            IF (iStat .EQ. -1) RETURN
         ENDIF
-    
-       !--Transport particles
-        CALL TransportLPs (This,AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity, iTrns, iStat) 
-     
+
         CALL LogMessage('!'//REPEAT('-',50)//'!',f_iMessage,'',f_iFILE) 
 
     END DO
@@ -539,15 +540,19 @@ CONTAINS
     
     !Read total particle tracking  release frequency- Nt_Skip
     CALL InFile%ReadData(RelSkip,iStat);  IF (iStat .EQ. -1) RETURN
-    IF (RelSkip .EQ. 0) THEN
+    IF (RelSkip .LE. 0) THEN
+        CALL SetLastMessage('Particle release frequency (RELSKIP) must be greater than zero!',f_iFatal,ThisProcedure)
         CALL InFile%Kill()
+        iStat = -1
         RETURN
     END IF
 
     !Read total particle tracking  output skip- Nt_Skip
     CALL InFile%ReadData(Iskip,iStat);  IF (iStat .EQ. -1) RETURN
-    IF (Iskip .EQ. 0) THEN
+    IF (Iskip .LE. 0) THEN
+        CALL SetLastMessage('Particle tracking output frequency (OUTSKIP) must be greater than zero!',f_iFatal,ThisProcedure)
         CALL InFile%Kill()
+        iStat = -1
         RETURN
     END IF
     
@@ -559,7 +564,7 @@ CONTAINS
     IF (IsTimeStampValid(cALine)) THEN
         Tstart = StripTimeStamp(cALine)
     ELSE
-        CALL SetLastMessage('Simulation ending time should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
+        CALL SetLastMessage('Beginning time (BDT) should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
         iStat = -1
         RETURN
     END IF
@@ -572,7 +577,7 @@ CONTAINS
     IF (IsTimeStampValid(cALine)) THEN
         Tend = StripTimeStamp(cALine)
     ELSE
-        CALL SetLastMessage('Simulation ending time should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
+        CALL SetLastMessage('Ending time (EDT) should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
         iStat = -1
         RETURN
     END IF 
@@ -614,13 +619,16 @@ CONTAINS
     CHARACTER(8),INTENT(OUT):: TrackType 
     
     !Local variables
+    CHARACTER(LEN=ModNameLen+30) :: ThisProcedure = ModName // 'ParticleTrackingSimulationType'
     CHARACTER                    :: ALine*2000
      
     !Read particle tracking type-forward or backward
      CALL InFile%ReadData(ALine,iStat);  IF (iStat .EQ. -1) RETURN;  ALine = StripTextUntilCharacter(ALine,'/');  CALL CleanSpecialCharacters(ALine)
      TrackType=TRIM(ADJUSTL(ALine))
      IF (TrackType .NE. "FORWARD "  .AND.  TrackType .NE. "BACKWARD ") THEN
+            CALL SetLastMessage('Particle tracking type (TRACKTYPE) must be FORWARD or BACKWARD!',f_iFatal,ThisProcedure)
             CALL InFile%Kill()
+            iStat = -1
             RETURN
      END IF
   END SUBROUTINE ParticleTrackingSimulationType
@@ -697,7 +705,7 @@ CONTAINS
             iStat = -1
             RETURN
         ENDIF                      
-        IF (SRC(I)%Xorg .LT. LL_XYZCord(1)  .OR.   SRC(I)%Xorg .GT. UR_XYZCord(1)) THEN
+        IF (SRC(I)%Zorg .LT. LL_XYZCord(3)  .OR.   SRC(I)%Zorg .GT. UR_XYZCord(3)) THEN
             CALL SetLastMessage('Z coordinate for source '//TRIM(Istring)//' is outside the transport domain!',f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
@@ -708,7 +716,7 @@ CONTAINS
         IF (IsTimeStampValid(start_date)) THEN
             start_date = StripTimeStamp(start_date)
         ELSE
-            CALL SetLastMessage('Simulation starting time should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
+            CALL SetLastMessage('Starting time of source '//TRIM(Istring)//' should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
         END IF
@@ -718,7 +726,7 @@ CONTAINS
         IF (IsTimeStampValid(end_date)) THEN
             end_date = StripTimeStamp(end_date)
         ELSE
-            CALL SetLastMessage('Simulation starting time should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
+            CALL SetLastMessage('Ending time of source '//TRIM(Istring)//' should be in MM/DD/YYYY_hh:mm format!',f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
         END IF
@@ -943,10 +951,9 @@ CONTAINS
                 IF (ip==1) THEN
                     CALL ParTrack%Get_LP_Layer( Stratigraphy, Current%ID, Current%Elem, Current%zcord,  ilyr, iStat) 
                     IF(ilyr <= 0) THEN
-                        CALL  ParTrack%LPList%RemoveLP ( np, Current , found, iStat )  ! after deleting the current node next node will be current
-                        IF (np >=1) THEN
-                            np=np-1
-                        END IF
+                        !Remove the particle just added (the next one gets its ID)
+                        np = Current%ID
+                        CALL  ParTrack%LPList%RemoveLP ( np, Current , found, iStat )
                         CYCLE
                     ENDIF
                     IF (iStat .EQ. -1) RETURN
@@ -978,11 +985,10 @@ CONTAINS
                 !-- Check if the LP has moved out of the domain-Apply boundary conditions
                 CALL ParTrack%ApplyAbsorbBC (Current%Elem, Current%xcord,  Current%ycord, Current%zcord, Remove) 
                 IF(Remove)THEN
-                    CALL  ParTrack%LPList%RemoveLP ( np, Current , found, iStat )  ! after deleting the current node next node will be current
-                    IF (np >=1) THEN
-                        np=np-1
-                    END IF
-                    IF (iStat .EQ. -1) THEN   
+                    !Remove the particle just added (the next one gets its ID)
+                    np = Current%ID
+                    CALL  ParTrack%LPList%RemoveLP ( np, Current , found, iStat )
+                    IF (iStat .EQ. -1) THEN
                         CALL SetLastMessage('Error removing LP node ID '//TRIM(IntToText(np))//'!',f_iFatal,ThisProcedure)
                         iStat = -1
                         RETURN
@@ -999,7 +1005,8 @@ CONTAINS
                 !--Update the element number: If the particle has moved to a new element figure out the new element number 
                 CALL ParTrack%Get_LP_Elem (AppGrid, Current%Elem, Current%xcord,  Current%ycord, new_elem, found, iStat)
                 IF ( found)  Current%Elem=new_elem
-                
+                iStat = 0     !A particle not found in the neighboring elements keeps its element (as in TransportLPs)
+
                 np=np+1
                 npar=npar+1
                 

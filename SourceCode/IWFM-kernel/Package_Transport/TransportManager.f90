@@ -32,6 +32,7 @@ MODULE  TransportManager
                                         f_iFatal                         
   USE GeneralUtilities          , ONLY: StripTextUntilCharacter          , &
                                         CleanSpecialCharacters           , &
+                                        IntToText                        , &
                                         UpperCase                        , &
                                         EstablishAbsolutePathFileName    
   USE TimeSeriesUtilities       , ONLY: TimeStepType                     , &
@@ -273,6 +274,7 @@ CONTAINS
     INTEGER, INTENT(OUT)                         :: iStat
     
     !-Local variables
+    CHARACTER(LEN=ModNameLen+21) :: ThisProcedure = ModName // 'CreateSoluteTransport'
     INTEGER              :: NNodes, NLayers
     CHARACTER            :: cSolTransFile*1000
     TYPE(GenericFileType):: SolTransBaseFile
@@ -311,10 +313,9 @@ CONTAINS
        CASE (1)  ! Instantiate Lagrangian Parcel Method
            CALL CreateLagrangian(Transport%LagrangianSoluteTransport, Transport%DataProvider, "SoluteTransport", IsForInquiry, cSolTransFile, Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
            IF (iStat .EQ. -1) RETURN 
-       CASE (2)  ! Instantiate FEM method
-           
-       CASE DEFAULT
-           iStat = -1;
+       CASE DEFAULT  ! The finite element method (2) is not available
+           CALL SetLastMessage('Solute transport solution method (SLNTYPE) '//TRIM(IntToText(Transport%iMethodSolTrans))//' is not recognized; the only method available is 1 (Lagrangian parcels)!',f_iFatal,ThisProcedure)
+           iStat = -1
            RETURN   
     END SELECT
       

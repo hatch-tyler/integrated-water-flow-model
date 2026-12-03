@@ -2531,7 +2531,7 @@ CONTAINS
     IF (iStat .NE. 0) RETURN
     
     !Retrieve data
-    CALL RootZone_v50_GetZBudget_MonthlyFlows_GivenFile(pZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+    CALL RootZone_v50_GetZBudget_MonthlyFlows_GivenFile(pZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,RootZone%Logger)
 
     !Clear memory
     CALL ZoneList%Kill()
@@ -2720,7 +2720,7 @@ CONTAINS
     IF (iStat .NE. 0) RETURN
     
     !Retrieve data
-    CALL RootZone_v50_GetZBudget_AnnualFlows_GivenFile(pZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+    CALL RootZone_v50_GetZBudget_AnnualFlows_GivenFile(pZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,RootZone%Logger)
 
     !Clear memory
     CALL ZoneList%Kill()
@@ -6684,7 +6684,7 @@ CONTAINS
                 Area_P(indxUrban_Out)    = RootZone%UrbanRootZone%ElementalArea_P(indxElem) * PerviousFrac 
                 Area_P(indxUrban_In)     = RootZone%UrbanRootZone%ElementalArea_P(indxElem) - Area_P(indxUrban_Out) 
                 Area(indxUrban_Out)      = RootZone%UrbanRootZone%ElementalArea(indxElem) * PerviousFrac   
-                Area(indxUrban_In)       = RootZone%UrbanRootZone%ElementalArea_P(indxElem) - Area(indxUrban_Out)   
+                Area(indxUrban_In)       = RootZone%UrbanRootZone%ElementalArea(indxElem) - Area(indxUrban_Out)
                 SM_Precip(indxUrban_Out) = pUrban%SoilM_Precip_P(iSoil,iRegion)
                 SM_AW(indxUrban_Out)     = pUrban%SoilM_AW_P(iSoil,iRegion)
                 SM_Oth(indxUrban_Out)    = pUrban%SoilM_Oth_P(iSoil,iRegion)

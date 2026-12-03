@@ -3303,7 +3303,7 @@ CONTAINS
         IF (iStat .NE. 0) RETURN
         
         !Store values in return argument
-        ALLOCATE (rFlows(5,iNPopulatedValues))
+        ALLOCATE (rFlows(4,iNPopulatedValues))
         DO indxTime=1,iNPopulatedValues
             rFlows(1,indxTime) = -rValues(2,indxTime)
             rFlows(2,indxTime) =  rValues(3,indxTime) 
@@ -3337,7 +3337,7 @@ CONTAINS
                 END DO
                 
             CASE (f_iLandUse_Rice)
-                ALLOCATE (iColList(9) , iDataUnitTypes(9) , cFlowNames(8) , rValues(10,iNTimeSteps))
+                ALLOCATE (iColList(11) , iDataUnitTypes(11) , cFlowNames(8) , rValues(12,iNTimeSteps))
                 cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=32,42)]
                 
@@ -3360,7 +3360,7 @@ CONTAINS
                 END DO
                 
             CASE (f_iLandUse_Refuge)
-                ALLOCATE (iColList(9) , iDataUnitTypes(9) , cFlowNames(8) , rValues(10,iNTimeSteps))
+                ALLOCATE (iColList(11) , iDataUnitTypes(11) , cFlowNames(8) , rValues(12,iNTimeSteps))
                 cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=55,65)]
                 
@@ -3481,7 +3481,7 @@ CONTAINS
     IF (iStat .NE. 0) RETURN
     
     !Retrieve data
-    CALL RootZone_v412_GetZBudget_MonthlyFlows_GivenFile(pZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+    CALL RootZone_v412_GetZBudget_MonthlyFlows_GivenFile(pZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,RootZone%Logger)
 
     !Clear memory
     CALL ZoneList%Kill()
@@ -3581,7 +3581,7 @@ CONTAINS
                 END DO
                 
             CASE (f_iLandUse_Rice)
-                ALLOCATE (iColList(9) , iDataUnitTypes(9) , cFlowNames(8) , rValues(10,iNTimeSteps))
+                ALLOCATE (iColList(11) , iDataUnitTypes(11) , cFlowNames(8) , rValues(12,iNTimeSteps))
                 cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=32,42)]
                 
@@ -3604,7 +3604,7 @@ CONTAINS
                 END DO
                 
             CASE (f_iLandUse_Refuge)
-                ALLOCATE (iColList(9) , iDataUnitTypes(9) , cFlowNames(8) , rValues(10,iNTimeSteps))
+                ALLOCATE (iColList(11) , iDataUnitTypes(11) , cFlowNames(8) , rValues(12,iNTimeSteps))
                 cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=55,65)]
                 
@@ -3725,7 +3725,7 @@ CONTAINS
     IF (iStat .NE. 0) RETURN
     
     !Retrieve data
-    CALL RootZone_v412_GetZBudget_AnnualFlows_GivenFile(pZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+    CALL RootZone_v412_GetZBudget_AnnualFlows_GivenFile(pZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,RootZone%Logger)
 
     !Clear memory
     CALL ZoneList%Kill()

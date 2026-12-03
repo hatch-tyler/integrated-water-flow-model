@@ -1728,7 +1728,7 @@ CONTAINS
                 
             CASE (f_iLandUse_Refuge)
                 ALLOCATE (iColList(8) , iDataUnitTypes(8) , cFlowNames(7) , rValues(9,iNTimeSteps))
-                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=42,49)]
                 
                 !Read data for the interval
@@ -1769,7 +1769,7 @@ CONTAINS
                 
             CASE (f_iLandUse_NVRV)
                 ALLOCATE (iColList(7) , iDataUnitTypes(7) , cFlowNames(6) , rValues(8,iNTimeSteps))
-                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Stream Inflow for ET' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=72,78)]
                 
                 !Read data for the interval
@@ -1961,7 +1961,7 @@ CONTAINS
                 
             CASE (f_iLandUse_Refuge)
                 ALLOCATE (iColList(8) , iDataUnitTypes(8) , cFlowNames(7) , rValues(9,iNTimeSteps))
-                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'GW Inflow' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Pond Drain' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=42,49)]
                 
                 !Read data for the interval
@@ -2002,7 +2002,7 @@ CONTAINS
                 
             CASE (f_iLandUse_NVRV)
                 ALLOCATE (iColList(7) , iDataUnitTypes(7) , cFlowNames(6) , rValues(8,iNTimeSteps))
-                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'Stream Inflow for ET' , 'ET' , 'Percolation']
+                cFlowNames = [CHARACTER(LEN=24) :: 'Change in Storage' , 'Gain from Land Expansion' , 'Infiltration' , 'Other Inflow' , 'ET' , 'Percolation']
                 iColList   = [(indx,indx=72,78)]
                 
                 !Read data for the interval

@@ -932,7 +932,7 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- RETRIEVE MONTHLY FLOW TERMS FROM ZBUDGET FILE
   ! -------------------------------------------------------------
-  SUBROUTINE GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+  SUBROUTINE GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
     TYPE(ZBudgetType),INTENT(IN)             :: ZBudget              !Assumes ZBudget file is already open 
     TYPE(ZoneListType),INTENT(IN)            :: ZoneList
     INTEGER,INTENT(IN)                       :: iZBudgetType,iZoneID,iLUType
@@ -941,6 +941,7 @@ CONTAINS
     REAL(8),ALLOCATABLE,INTENT(OUT)          :: rFlows(:,:)          !In (column,month) format
     CHARACTER(LEN=*),ALLOCATABLE,INTENT(OUT) :: cFlowNames(:)
     INTEGER,INTENT(OUT)                      :: iStat
+    TYPE(MessageLoggerType),OPTIONAL,INTENT(INOUT) :: Logger
     
     !Local variables
     INTEGER            :: iLoc
@@ -950,7 +951,7 @@ CONTAINS
     CALL FindSubStringInString('v4.01',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v401_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -959,7 +960,7 @@ CONTAINS
     CALL FindSubStringInString('v4.11',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v411_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -968,7 +969,7 @@ CONTAINS
     CALL FindSubStringInString('v4.12',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v412_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -977,7 +978,7 @@ CONTAINS
     CALL FindSubStringInString('v4.13',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v413_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -986,7 +987,7 @@ CONTAINS
     CALL FindSubStringInString('v5.0',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v50_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_MonthlyFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -1023,7 +1024,7 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- RETRIEVE ANNUAL FLOW TERMS FROM ZBUDGET FILE
   ! -------------------------------------------------------------
-  SUBROUTINE GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+  SUBROUTINE GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
     TYPE(ZBudgetType),INTENT(IN)             :: ZBudget              !Assumes ZBudget file is already open 
     TYPE(ZoneListType),INTENT(IN)            :: ZoneList
     INTEGER,INTENT(IN)                       :: iZBudgetType,iZoneID,iLUType
@@ -1032,6 +1033,7 @@ CONTAINS
     REAL(8),ALLOCATABLE,INTENT(OUT)          :: rFlows(:,:)          !In (column,month) format
     CHARACTER(LEN=*),ALLOCATABLE,INTENT(OUT) :: cFlowNames(:)
     INTEGER,INTENT(OUT)                      :: iStat
+    TYPE(MessageLoggerType),OPTIONAL,INTENT(INOUT) :: Logger
     
     !Local variables
     INTEGER            :: iLoc
@@ -1041,7 +1043,7 @@ CONTAINS
     CALL FindSubStringInString('v4.01',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v401_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -1050,7 +1052,7 @@ CONTAINS
     CALL FindSubStringInString('v4.11',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v411_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -1059,7 +1061,7 @@ CONTAINS
     CALL FindSubStringInString('v4.12',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v412_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -1068,7 +1070,7 @@ CONTAINS
     CALL FindSubStringInString('v4.13',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v413_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF
@@ -1077,7 +1079,7 @@ CONTAINS
     CALL FindSubStringInString('v5.0',ZBudget%Header%cSoftwareVersion,iLoc)
     IF (iLoc .GT. 0) THEN
         ALLOCATE (RootZone_v50_Type :: RootZone%Me)
-        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+        CALL RootZone%Me%GetZBudget_AnnualFlows_GivenFile(ZBudget,iZBudgetType,ZoneList,iZoneID,iLUType,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat,Logger)
         CALL RootZone%Kill()
         RETURN
     END IF

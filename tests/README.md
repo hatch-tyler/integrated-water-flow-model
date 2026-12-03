@@ -60,6 +60,23 @@ Layout:
   cover v4.12 per-land-use surface flow destinations, riparian ET from
   streams, root water uptake from groundwater, capillary rise, area scaling
   output and ponded crop flows.
+- `rootzone/test_land_use_change.py` gives the land use files a second record
+  (`rootzone.set_land_use_change`, `set_v50_land_use_change`) in v4.12, v4.0,
+  v4.1 and v5.0: the budget areas follow the files, soil moisture moves between
+  land uses without loss, the final soil moisture file (`set_final_moisture_file`)
+  is the last ending storage, and crop budgets of every crop (`set_budget_crops`)
+  add up to the ag budget. `test_generic_moisture.py` adds a generic moisture
+  inflow (`set_generic_moisture`): it is the "Other Inflow" of each land use, and
+  v4.11, v4.01 and v4.0 reproduce v4.12 with it.
+- `rootzone/test_rootzone_api.py` also loads each version for inquiry a second
+  time, from the inquiry data file, and requires the same monthly and annual
+  budget and Z-Budget flows (read from the files by each version's reader) as
+  the root zone object gives, Z-Budget flows by crop group that add up to the
+  subregional budget, and the messages that refuse land uses a budget doesn't
+  keep.
+- `input_errors/test_rootzone_version_inputs.py` breaks root zone v4.0, v4.1 and
+  v5.0 inputs (written by the converters) as `test_rootzone_inputs.py` does for
+  v4.12.
 - `input_errors/` breaks one line of a SampleModel input at a time and requires
   the run (library, PreProcessor or Simulation) to stop with a fatal message
   naming the problem: never a crash, a hang or a silent run.
@@ -77,11 +94,38 @@ Layout:
   conductivity, their interpolation to observation times, names starting
   with C, the former `NAME%k` names, and the inputs that must stop the run.
   Needs `IWFM2OBS`, `PreProcessor` and `ResultsExtract` next to the library.
+- `transport/` runs the SampleModel's transport cases (Case1 backward particle
+  tracking from saved flow, Case2 solute transport from saved flow, Case3
+  solute transport and forward particle tracking with flow) for a month, with
+  enough parcels to release some and a small concentration grid
+  (`iwfm_harness/transport.py` edits the transport files and reads the
+  outputs): parcels recovered from the printed concentrations add up to those
+  released (less those pumped), with flow and from the saved velocities and
+  heads, by layer or by node inputs, sub-time steps and saved data recycled;
+  particle paths match an independent Euler / Runge-Kutta integration of the
+  TecPlot velocities forward, backward and recycled; the executable matches
+  the library; and the transport inputs that must stop the run.
 - `SampleModel.run_api(func, inquiry=False)` loads the model through the
   library in its own process and calls a test's function on it
   (`runner_api.py`); `model_api/test_simulation_api.py` uses it to check
   SimulateAll and SimulateForAnInterval against the stepped run, and annual,
   monthly average and other reporting calls against the daily outputs.
+  `run_api(..., inquiry=True, keep_inquiry_data=True)` loads the model from
+  the inquiry data file an earlier inquiry wrote (Model_ForInquiry) instead
+  of deleting it first.
+- `model_api/test_inquiry_data_file.py` makes every location, name,
+  hydrograph, budget, zone budget and aquifer parameter call three ways on
+  one year's run: loaded for inquiry from the inputs, from the inquiry data
+  file, and loaded for simulation after simulating; they must agree, and
+  match the budget files, the inputs and budget identities.
+- `model_api/test_preprocessor_binary.py` runs PreProcessor first, so the
+  library reads the PreProcessor binary file: outputs identical to the run
+  from the PreProcessor inputs, for streams v4.0/v4.1/v4.21/v5.0 and lakes
+  v4.0/v5.0. Needs `PreProcessor` next to the library.
+- `groundwater/test_aquifer_parameters.py`: the parametric grid with an
+  aquifer parameter overwrite file (OVRWRTFL) against every node listed
+  (NGROUP 0) with a conductivity anomaly (NEBK); `test_gw_return_flow.py`:
+  groundwater return flow (IFLAGRF 1) to a stream node and to the lake.
 
 Coverage (Linux, gfortran and gcovr):
 

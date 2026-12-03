@@ -743,9 +743,10 @@ CONTAINS
    TranspDT=TimeStep%DeltaT
 
    
-   Umax=MAXVAL(Vx(:,:))  
-   Vmax=MAXVAL(Vy(:,:)) 
-   Wmax=MAXVAL(Vz(:,:)) 
+   !-Largest velocity magnitudes (flow in the negative directions counts as well)
+   Umax=MAXVAL(ABS(Vx(:,:)))  
+   Vmax=MAXVAL(ABS(Vy(:,:))) 
+   Wmax=MAXVAL(ABS(Vz(:,:))) 
    
 
    !--Set up the max horizontal allowed velocity (currently set it to 100 ft/day) 
