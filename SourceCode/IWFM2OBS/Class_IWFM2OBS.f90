@@ -1,17 +1,28 @@
 !***********************************************************************
 !  IWFM2OBS - Class_IWFM2OBS
-!  Main orchestrator: input file parsing, 4 hydrograph types,
-!  optional multi-layer target, head differences
+!  Main orchestrator: input file, the four hydrograph types, layer
+!  combination, time interpolation, PEST files
 !
-!  Replaces the old iwfm2obs main program + multilayertarget
-!  Input: unified input file format with optional simulation main file
-!  Output: PEST SMP, instruction, and PCF files
+!  Combines the old iwfm2obs (time interpolation of simulated hydrographs
+!  to the observation times) and MultiLayerTarget (transmissivity-weighted
+!  average of the heads in the layers a well screens).
 !
-!  NEW: If a simulation main file path is provided as the first data
-!  line, .out files are auto-discovered and converted to temp SMP files
-!  before the normal SMP2SMP interpolation runs. This combines the
-!  capabilities of the old iwfm2obs (direct .out reading) with the new
-!  multi-layer T-weighted averaging.
+!  With a simulation main file on the first data line, the model's
+!  hydrographs are read directly ("AUTO": the output the groundwater,
+!  stream, tile drain and subsidence main files specify; or a ResultsExtract
+!  input file, whose output is read). Hydrographs are named as IWFM
+!  specifies them (ID HYDTYP LAYER X/NODE [Y] NAME): hydrographs with the
+!  same NAME are the layers of one well. For each name:
+!    - groundwater heads of a well in the multi-layer well file: the
+!      transmissivity-weighted average of its layers (every layer with a
+!      weight must have a hydrograph)
+!    - subsidence: the sum over its layers
+!    - otherwise a single hydrograph (two with one name is an error)
+!  The layers are combined at every model time step (written in full to
+!  <output>_ml_continuous<ext> for plotting), then interpolated in time
+!  to the observations.
+!  Without a simulation main file, model hydrograph SMP files are
+!  interpolated as they are (no layer combination).
 !***********************************************************************
 MODULE Class_IWFM2OBS
 
@@ -24,22 +35,14 @@ MODULE Class_IWFM2OBS
   USE GeneralUtilities   , ONLY: IntToText         , &
                                  NativePathName    , &
                                  UpperCase
-  USE IWFM2OBS_Utilities , ONLY: StripAndClean
-  USE TimeSeriesUtilities, ONLY: JulianDateToDayMonthYear
+  USE IWFM2OBS_Utilities , ONLY: StripAndClean     , &
+                                 SortStringsIndex
   USE IOInterface        , ONLY: GenericFileType
-  USE Class_SMP2SMP      , ONLY: SMP2SMPType           , &
-                                 SMPRecordType         , &
-                                 SMPIDGroupType        , &
-                                 TokenizeSMPLine       , &
-                                 ExpandObsIDsToLayers  , &
-                                 ExpandSMPDataToLayers
-  USE Class_HeadDifference, ONLY: HeadDifferenceType, &
-                                  HeadDiffPairType
+  USE Class_SMP2SMP      , ONLY: SMP2SMPType       , &
+                                 TokenizeSMPLine
+  USE Class_HeadDifference, ONLY: HeadDifferenceType
   USE Class_MultiLayerTarget, ONLY: MultiLayerTargetType
-  USE Class_HydrographReader, ONLY: HydrographReaderType, &
-                                    iHR_SUBSID, iHR_TILEDR, &
-                                    iHR_STREAM, iHR_GWHEAD, &
-                                    iHR_NUMHYD
+  USE Class_HydrographReader, ONLY: HydrographReaderType
   USE Class_PESTOutput      , ONLY: PESTOutputType
 
   IMPLICIT NONE
@@ -49,7 +52,7 @@ MODULE Class_IWFM2OBS
 
   CHARACTER(LEN=25), PARAMETER :: cModName = 'Class_IWFM2OBS'
 
-  ! Hydrograph type indices (matching original convention)
+  ! Hydrograph type indices (same as Class_HydrographReader)
   INTEGER, PARAMETER :: iSUBSID = 1
   INTEGER, PARAMETER :: iTILEDR = 2
   INTEGER, PARAMETER :: iSTREAM = 3
@@ -59,22 +62,18 @@ MODULE Class_IWFM2OBS
   CHARACTER(LEN=12), PARAMETER :: cHydName(4) = &
        (/ 'Subsidence  ', 'Tile Drain  ', 'Stream      ', 'Groundwater ' /)
 
-  ! Temp SMP file names for .out → SMP conversion
-  CHARACTER(LEN=20), PARAMETER :: cTempSMP(4) = &
-       (/ 'sb_temp_iwfm2obs.smp', 'td_temp_iwfm2obs.smp', &
-          'st_temp_iwfm2obs.smp', 'gw_temp_iwfm2obs.smp' /)
-
   ! =====================================================================
   ! HydTypeConfigType - Configuration for one hydrograph type
   ! =====================================================================
   TYPE :: HydTypeConfigType
-    CHARACTER(LEN=500) :: cHydFile  = ' '   ! Model hydrograph SMP file
+    CHARACTER(LEN=500) :: cHydFile  = ' '   ! AUTO, ResultsExtract input, or model SMP file
     CHARACTER(LEN=500) :: cObsFile  = ' '   ! Observation SMP file
     CHARACTER(LEN=500) :: cOutFile  = ' '   ! Output SMP file
     REAL(8)            :: rThreshold = 1.0D0 ! Extrapolation threshold (days)
     CHARACTER(LEN=500) :: cInsFile  = ' '   ! PEST instruction file (blank = none)
     CHARACTER(LEN=500) :: cPCFFile  = ' '   ! PEST PCF file (blank = none)
     LOGICAL            :: lActive   = .FALSE.
+    LOGICAL            :: lDirect   = .FALSE. ! model hydrographs read directly (not an SMP file)
   END TYPE HydTypeConfigType
 
   ! =====================================================================
@@ -88,15 +87,11 @@ MODULE Class_IWFM2OBS
     TYPE(HydrographReaderType)   :: HydReader
     LOGICAL                      :: lMultiLayer = .FALSE.
     LOGICAL                      :: lHeadDiff   = .FALSE.
-    LOGICAL                      :: lModelMode  = .FALSE. ! .TRUE. = auto-discover .out files
+    LOGICAL                      :: lModelMode  = .FALSE.
     CHARACTER(LEN=500)           :: cSimMainFile = ' '
     CHARACTER(LEN=500)           :: cHDiffFile  = ' '
-    ! Multi-layer file paths
     CHARACTER(LEN=500)           :: cObsWellFile = ' '
-    CHARACTER(LEN=500)           :: cElemsFile   = ' '
-    CHARACTER(LEN=500)           :: cNodesFile   = ' '
-    CHARACTER(LEN=500)           :: cStratFile   = ' '
-    CHARACTER(LEN=500)           :: cGWMainFile  = ' '
+    REAL(8)                      :: rFactXY      = 1.0D0
   CONTAINS
     PROCEDURE, PASS :: New
     PROCEDURE, PASS :: Run
@@ -109,17 +104,10 @@ CONTAINS
   ! =====================================================================
   ! New - Read input file and initialize
   !
-  !   Input file format (new, backward compatible):
-  !     Line 1: Simulation main file path (blank = explicit SMP mode)
-  !     Line 2: Date format (1=dd/mm, 2=mm/dd)
-  !     Lines 3+: Same as before (4 hyd blocks of 6 lines each, etc.)
-  !
-  !   When a simulation main file is provided:
-  !     - Auto-discovers .out file paths from component main files
-  !     - Converts .out files to temp SMP files
-  !     - Overrides cHydFile in each HydConfig with the temp SMP path
-  !     - The "Model hydrograph SMP file" line in each block is ignored
-  !       but still needs an observation SMP path to be active
+  !   Simulation main file (blank: model SMP files), date format, four
+  !   hydrograph blocks of 6 lines (groundwater, stream, tile drain,
+  !   subsidence), head differences (Y/N [+ file]), multi-layer target
+  !   (Y/N [+ observation well file + FACTXY]); see iwfm2obs_template.in
   ! =====================================================================
   SUBROUTINE New(This, cInputFile, iStat)
     CLASS(IWFM2OBSType), INTENT(INOUT) :: This
@@ -134,7 +122,7 @@ CONTAINS
 
     iStat = 0
 
-    ! Determine working directory from input file path
+    ! Working directory from input file path
     cWorkDir = cInputFile
     iPos = MAX(SCAN(cWorkDir, '/\', BACK=.TRUE.), 0)
     IF (iPos > 0) THEN
@@ -147,28 +135,21 @@ CONTAINS
                     Descriptor='IWFM2OBS input', iStat=iStat)
     IF (iStat == -1) RETURN
 
-    ! ---- Simulation main file (first data line) ----
+    ! ---- Simulation main file (first data line) and date format ----
     CALL InFile%ReadData(cLine, iStat)
     IF (iStat == -1) RETURN
     CALL StripAndClean(cLine, cClean)
-
-    ! Check if first line is a file path or a date format integer
     IF (TRIM(cClean) == '1' .OR. TRIM(cClean) == '2') THEN
       READ(cClean, *, IOSTAT=iErr) iDateSpec
-      This%lModelMode = .FALSE.
-    ELSE IF (LEN_TRIM(cClean) == 0) THEN
-      This%lModelMode = .FALSE.
-      CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
-      CALL StripAndClean(cLine, cClean)
-      READ(cClean, *, IOSTAT=iErr) iDateSpec
     ELSE
-      This%cSimMainFile = cClean
-      This%lModelMode = .TRUE.
+      IF (LEN_TRIM(cClean) > 0) THEN
+        This%cSimMainFile = cClean
+        This%lModelMode   = .TRUE.
+      END IF
       CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
       CALL StripAndClean(cLine, cClean)
       READ(cClean, *, IOSTAT=iErr) iDateSpec
     END IF
-
     IF (iErr /= 0 .OR. (iDateSpec /= 1 .AND. iDateSpec /= 2)) THEN
       CALL DefaultLogger%SetLastMessage('Invalid date format (must be 1 or 2)', &
            f_iFatal, cModName)
@@ -176,7 +157,7 @@ CONTAINS
     END IF
     CALL This%Interp%Init(DefaultLogger, iDateSpec)
 
-    ! ---- Read 4 hydrograph type blocks (6 lines each) ----
+    ! ---- 4 hydrograph type blocks (6 lines each) ----
     DO iHyd = iGWHEAD, iSUBSID, -1
       CALL InFile%ReadData(cLine, iStat)
       IF (iStat == -1) THEN
@@ -187,7 +168,6 @@ CONTAINS
       CALL StripAndClean(cLine, cClean)
 
       IF (LEN_TRIM(cClean) == 0) THEN
-        This%HydConfig(iHyd)%lActive = .FALSE.
         DO i = 1, 5
           CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
         END DO
@@ -199,18 +179,14 @@ CONTAINS
 
       CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
       CALL StripAndClean(cLine, This%HydConfig(iHyd)%cObsFile)
-
       CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
       CALL StripAndClean(cLine, This%HydConfig(iHyd)%cOutFile)
-
       CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
       CALL StripAndClean(cLine, cClean)
       READ(cClean, *, IOSTAT=iErr) This%HydConfig(iHyd)%rThreshold
       IF (iErr /= 0) This%HydConfig(iHyd)%rThreshold = 1.0D0
-
       CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
       CALL StripAndClean(cLine, This%HydConfig(iHyd)%cInsFile)
-
       CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
       CALL StripAndClean(cLine, This%HydConfig(iHyd)%cPCFFile)
     END DO
@@ -225,7 +201,7 @@ CONTAINS
       CALL StripAndClean(cLine, This%cHDiffFile)
     END IF
 
-    ! ---- Multi-layer target (Y/N, then 5 file paths if Y) ----
+    ! ---- Multi-layer target (Y/N, then observation well file and FACTXY) ----
     CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
     CALL StripAndClean(cLine, cClean)
     cYN = UpperCase(cClean(1:1))
@@ -233,71 +209,106 @@ CONTAINS
       This%lMultiLayer = .TRUE.
       CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
       CALL StripAndClean(cLine, This%cObsWellFile)
-      CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
-      CALL StripAndClean(cLine, This%cElemsFile)
-      CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
-      CALL StripAndClean(cLine, This%cNodesFile)
-      CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
-      CALL StripAndClean(cLine, This%cStratFile)
-      CALL InFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
-      CALL StripAndClean(cLine, This%cGWMainFile)
+      CALL InFile%ReadData(cLine, iStat)
+      IF (iStat == 0) THEN
+        CALL StripAndClean(cLine, cClean)
+        READ(cClean, *, IOSTAT=iErr) This%rFactXY
+      END IF
+      IF (iStat /= 0 .OR. iErr /= 0) THEN
+        CALL DefaultLogger%SetLastMessage('Multi-layer target: the line after the observation '// &
+             'well file must be FACTXY, the factor that converts the well coordinates to '// &
+             'model units (the element, node, stratigraphy and groundwater file lines are '// &
+             'no longer needed: they are read from the simulation)', f_iFatal, cModName)
+        iStat = -1; RETURN
+      END IF
     END IF
-
     CALL InFile%Kill()
 
-    ! ---- Model discovery mode: discover .out files (reading deferred to Run) ----
+    ! ---- Model hydrographs: discover the model's output, or ResultsExtract output ----
     IF (This%lModelMode) THEN
       CALL DefaultLogger%LogMessage('Model discovery mode: parsing simulation main file...', &
            f_iInfo, cModName)
-      CALL This%HydReader%DiscoverModelFiles(This%cSimMainFile, cWorkDir, &
-           iDateSpec, iStat)
+      CALL This%HydReader%DiscoverModelFiles(This%cSimMainFile, cWorkDir, iDateSpec, iStat)
       IF (iStat /= 0) THEN
         CALL LogLastMessage()
         CALL DefaultLogger%SetLastMessage('Failed to discover model files from: '// &
              TRIM(This%cSimMainFile), f_iFatal, cModName)
         RETURN
       END IF
-
-      ! Log discovered .out files (direct in-memory reading happens in Run)
       DO iHyd = 1, iNUMHYD
-        IF (This%HydReader%HydInfo(iHyd)%lActive) THEN
-          CALL DefaultLogger%LogMessage('  '//TRIM(cHydName(iHyd))//': .out = '// &
+        ASSOCIATE (Cfg => This%HydConfig(iHyd))
+          IF (.NOT. Cfg%lActive) CYCLE
+          IF (UpperCase(Cfg%cHydFile) == 'AUTO') THEN
+            Cfg%lDirect = This%HydReader%HydInfo(iHyd)%lActive
+          ELSE IF (IsResultsExtractInput(Cfg%cHydFile)) THEN
+            CALL This%HydReader%ReadResultsExtractInput(iHyd, Cfg%cHydFile, iStat)
+            IF (iStat /= 0) RETURN
+            Cfg%lDirect = .TRUE.
+          END IF
+          IF (Cfg%lDirect) CALL DefaultLogger%LogMessage('  '//TRIM(cHydName(iHyd))// &
+               ': '//TRIM(IntToText(This%HydReader%HydInfo(iHyd)%iNHyd))//' hydrographs in '// &
                TRIM(This%HydReader%HydInfo(iHyd)%cOutFilePath), f_iInfo, cModName)
-        END IF
+        END ASSOCIATE
       END DO
     END IF
 
-    ! ---- Initialize multi-layer target if requested ----
+    ! ---- Multi-layer target: layer weights from the model ----
     IF (This%lMultiLayer) THEN
-      CALL This%MultiLayer%New(This%cNodesFile, This%cElemsFile, &
-           This%cStratFile, This%cGWMainFile, This%cObsWellFile, iStat)
+      IF (.NOT. This%HydConfig(iGWHEAD)%lDirect) THEN
+        CALL DefaultLogger%SetLastMessage('Multi-layer target needs the groundwater '// &
+             'hydrographs of the model: give the simulation main file on the first line '// &
+             'and AUTO or a ResultsExtract input file as the groundwater hydrograph file', &
+             f_iFatal, cModName)
+        iStat = -1; RETURN
+      END IF
+      CALL This%MultiLayer%New(This%HydReader%cPPBinaryFile, This%HydReader%cGWMainFile, &
+           This%HydReader%cSimDir, This%HydReader%cBeginDateTime, This%HydReader%cEndDateTime, &
+           This%HydReader%cTimeUnit, &
+           This%cObsWellFile, &
+           This%rFactXY, iStat)
       IF (iStat /= 0) RETURN
-      ! Pass well_specs path to HydReader for ResultsExtract fallback
-      This%HydReader%cWellSpecFile = This%cObsWellFile
     END IF
 
-    ! ---- Initialize head differences if requested ----
+    ! ---- Head differences ----
     IF (This%lHeadDiff) THEN
       CALL This%HeadDiff%New(DefaultLogger, This%cHDiffFile, iStat)
       IF (iStat /= 0) RETURN
     END IF
 
-    ! Report configuration
-    DO iHyd = 1, iNUMHYD
-      IF (This%HydConfig(iHyd)%lActive) THEN
-        CALL DefaultLogger%LogMessage('  '//TRIM(cHydName(iHyd))//': '// &
-             TRIM(This%HydConfig(iHyd)%cHydFile), f_iInfo, cModName)
-      END IF
-    END DO
-    IF (This%lHeadDiff) &
-      CALL DefaultLogger%LogMessage('  Head differences: '//TRIM(This%cHDiffFile), &
-           f_iInfo, cModName)
-    IF (This%lMultiLayer) &
-      CALL DefaultLogger%LogMessage('  Multi-layer target: active ('// &
-           TRIM(IntToText(This%MultiLayer%GetNObs()))//' wells)', &
-           f_iInfo, cModName)
-
   END SUBROUTINE New
+
+
+  ! =====================================================================
+  ! IsResultsExtractInput - .TRUE. if the file's second data line is a
+  !   ResultsExtract DATATYPE (HEAD, SUBSIDENCE, ...); an SMP file has a
+  !   date there
+  ! =====================================================================
+  FUNCTION IsResultsExtractInput(cFile) RESULT(lRE)
+    CHARACTER(LEN=*), INTENT(IN) :: cFile
+    LOGICAL :: lRE
+    CHARACTER(LEN=1000) :: cLine, cClean
+    CHARACTER(LEN=30)   :: cTok
+    INTEGER :: iUnit, iErr, n
+
+    lRE = .FALSE.
+    OPEN(NEWUNIT=iUnit, FILE=NativePathName(cFile), STATUS='OLD', ACTION='READ', IOSTAT=iErr)
+    IF (iErr /= 0) RETURN
+    n = 0
+    DO
+      READ(iUnit, '(A)', IOSTAT=iErr) cLine
+      IF (iErr /= 0) EXIT
+      IF (LEN_TRIM(cLine) == 0 .OR. SCAN(cLine(1:1), 'Cc*') > 0) CYCLE
+      n = n + 1
+      IF (n < 2) CYCLE
+      CALL StripAndClean(cLine, cClean)
+      READ(cClean, *, IOSTAT=iErr) cTok
+      cTok = UpperCase(cTok)
+      lRE  = (cTok == 'HEAD' .OR. cTok(1:10) == 'SUBSIDENCE')
+      EXIT
+    END DO
+    CLOSE(iUnit)
+  END FUNCTION IsResultsExtractInput
+
 
   ! =====================================================================
   ! Run - Execute the interpolation workflow
@@ -306,101 +317,46 @@ CONTAINS
     CLASS(IWFM2OBSType), INTENT(INOUT) :: This
     INTEGER,             INTENT(OUT)   :: iStat
 
-    INTEGER :: iHyd, i
+    INTEGER :: iHyd
     LOGICAL :: lDone(iNUMHYD)
 
     iStat = 0
     lDone = .FALSE.
 
-    ! Process each hydrograph type
     DO iHyd = 1, iNUMHYD
-      IF (.NOT. This%HydConfig(iHyd)%lActive) CYCLE
-
-      CALL DefaultLogger%LogMessage('Processing '//TRIM(cHydName(iHyd))//' hydrographs...', &
-           f_iInfo, cModName)
-
-      IF (This%lModelMode .AND. This%HydReader%HydInfo(iHyd)%lActive) THEN
-        ! Direct path: .out -> memory -> interpolation (no temp SMP file)
-        CALL ProcessDirect(This, iHyd, iStat)
-      ELSE IF (This%lModelMode .AND. &
-               UpperCase(ADJUSTL(TRIM(This%HydConfig(iHyd)%cHydFile))) == 'AUTO') THEN
-        ! Model discovery mode but no .out file found for this type — skip
-        CALL DefaultLogger%LogMessage('  '//TRIM(cHydName(iHyd))// &
-             ': AUTO specified but no .out file discovered — skipping', &
+      ASSOCIATE (Cfg => This%HydConfig(iHyd))
+        IF (.NOT. Cfg%lActive) CYCLE
+        CALL DefaultLogger%LogMessage('Processing '//TRIM(cHydName(iHyd))//' hydrographs...', &
              f_iInfo, cModName)
-      ELSE
-        ! Standard path: SMP-to-SMP file interpolation
-        CALL This%Interp%Interpolate( &
-             This%HydConfig(iHyd)%cObsFile, &
-             This%HydConfig(iHyd)%cHydFile, &
-             This%HydConfig(iHyd)%cOutFile, &
-             This%HydConfig(iHyd)%rThreshold, &
-             iStat)
-      END IF
 
-      IF (iStat /= 0) THEN
-        CALL LogLastMessage()
-        CALL DefaultLogger%LogMessage('  Error processing '//TRIM(cHydName(iHyd)), &
-             f_iWarn, cModName)
-        iStat = 0  ! Continue with other types
-        CYCLE
-      END IF
-      lDone(iHyd) = .TRUE.
+        IF (Cfg%lDirect) THEN
+          CALL ProcessDirect(This, iHyd, iStat)
+          IF (iStat /= 0) RETURN                  ! input errors (names, layers) are fatal
+        ELSE IF (UpperCase(Cfg%cHydFile) == 'AUTO') THEN
+          CALL DefaultLogger%LogMessage('  '//TRIM(cHydName(iHyd))// &
+               ': AUTO specified but no hydrograph output found - skipping', f_iWarn, cModName)
+          CYCLE
+        ELSE
+          CALL This%Interp%Interpolate(Cfg%cObsFile, Cfg%cHydFile, Cfg%cOutFile, &
+                                       Cfg%rThreshold, iStat)
+          IF (iStat /= 0) THEN
+            CALL LogLastMessage()
+            CALL DefaultLogger%LogMessage('  Error processing '//TRIM(cHydName(iHyd)), &
+                 f_iWarn, cModName)
+            iStat = 0
+            CYCLE
+          END IF
+        END IF
+        lDone(iHyd) = .TRUE.
+      END ASSOCIATE
     END DO
 
-    ! Multi-layer target for GW: averaging now happens pre-interpolation
-    ! in ProcessDirect/PreAverageMultiLayer. The output file (GW_Sim.smp)
-    ! already contains T-weighted composite heads.  Copy it to GW_Sim_ml.smp
-    ! for backward compatibility with CalcTypeHyd and PEST setup.
-    IF (This%lMultiLayer .AND. This%HydConfig(iGWHEAD)%lActive) THEN
-      BLOCK
-        CHARACTER(LEN=500) :: cSrcFile, cMlFile
-        INTEGER :: iPos2, iCopyUnit, iErr2
-        CHARACTER(LEN=500) :: cCopyLine
+    ! Groundwater output with multi-layer target: also as <output>_ml<ext>
+    ! (same contents; the name CalcTypeHyd and PEST setups use)
+    IF (This%lMultiLayer .AND. lDone(iGWHEAD)) &
+      CALL CopyFile(This%HydConfig(iGWHEAD)%cOutFile, SuffixedName(This%HydConfig(iGWHEAD)%cOutFile, '_ml'))
 
-        cSrcFile = TRIM(This%HydConfig(iGWHEAD)%cOutFile)
-        iPos2 = SCAN(cSrcFile, '.', BACK=.TRUE.)
-        IF (iPos2 > 0) THEN
-          cMlFile = cSrcFile(1:iPos2-1)//'_ml'//cSrcFile(iPos2:)
-        ELSE
-          cMlFile = TRIM(cSrcFile)//'_ml'
-        END IF
-
-        ! Copy GW_Sim.smp -> GW_Sim_ml.smp (contents are identical since
-        ! InterpolateDirect already wrote the averaged data)
-        OPEN(UNIT=198, FILE=NativePathName(TRIM(cSrcFile)), STATUS='OLD', IOSTAT=iErr2)
-        IF (iErr2 == 0) THEN
-          OPEN(UNIT=199, FILE=NativePathName(TRIM(cMlFile)), STATUS='REPLACE', IOSTAT=iErr2)
-          IF (iErr2 == 0) THEN
-            DO
-              READ(198, '(A)', IOSTAT=iErr2) cCopyLine
-              IF (iErr2 /= 0) EXIT
-              WRITE(199, '(A)') TRIM(cCopyLine)
-            END DO
-            CLOSE(199)
-          END IF
-          CLOSE(198)
-          CALL DefaultLogger%LogMessage('Copied '//TRIM(cSrcFile)//' -> '// &
-               TRIM(cMlFile)//' (pre-averaged composite)', f_iInfo, cModName)
-        END IF
-      END BLOCK
-    END IF
-
-    ! Multi-layer target: post-process subsidence output (sum across layers)
-    IF (This%lMultiLayer .AND. This%HydConfig(iSUBSID)%lActive) THEN
-      CALL DefaultLogger%LogMessage('Applying multi-layer subsidence summation...', &
-           f_iInfo, cModName)
-      CALL ApplyMultiLayerSubsidence(This, iStat)
-      IF (iStat /= 0) THEN
-        CALL LogLastMessage()
-        CALL DefaultLogger%LogMessage('  Error in multi-layer subsidence processing', &
-             f_iWarn, cModName)
-        iStat = 0
-      END IF
-    END IF
-
-    ! PEST instruction / PCF files, from the final output SMP files
-    ! (after the multi-layer post-processing above)
+    ! PEST instruction / PCF files from the output SMP files
     DO iHyd = 1, iNUMHYD
       IF (.NOT. lDone(iHyd)) CYCLE
       IF (LEN_TRIM(This%HydConfig(iHyd)%cInsFile) == 0) CYCLE
@@ -414,6 +370,42 @@ CONTAINS
     END DO
 
   END SUBROUTINE Run
+
+
+  ! =====================================================================
+  ! SuffixedName - file name with a suffix before its extension
+  ! =====================================================================
+  FUNCTION SuffixedName(cFile, cSuffix) RESULT(cOut)
+    CHARACTER(LEN=*), INTENT(IN) :: cFile, cSuffix
+    CHARACTER(LEN=500) :: cOut
+    INTEGER :: iDot
+    iDot = SCAN(cFile, '.', BACK=.TRUE.)
+    IF (iDot > SCAN(cFile, '/\', BACK=.TRUE.)) THEN
+      cOut = cFile(1:iDot-1)//cSuffix//TRIM(cFile(iDot:))
+    ELSE
+      cOut = TRIM(cFile)//cSuffix
+    END IF
+  END FUNCTION SuffixedName
+
+
+  SUBROUTINE CopyFile(cFrom, cTo)
+    CHARACTER(LEN=*), INTENT(IN) :: cFrom, cTo
+    CHARACTER(LEN=1000) :: cLine
+    INTEGER :: iIn, iOut, iErr
+    OPEN(NEWUNIT=iIn, FILE=NativePathName(cFrom), STATUS='OLD', ACTION='READ', IOSTAT=iErr)
+    IF (iErr /= 0) RETURN
+    OPEN(NEWUNIT=iOut, FILE=NativePathName(cTo), STATUS='REPLACE', IOSTAT=iErr)
+    IF (iErr == 0) THEN
+      DO
+        READ(iIn, '(A)', IOSTAT=iErr) cLine
+        IF (iErr /= 0) EXIT
+        WRITE(iOut, '(A)') TRIM(cLine)
+      END DO
+      CLOSE(iOut)
+      CALL DefaultLogger%LogMessage('Copied '//TRIM(cFrom)//' -> '//TRIM(cTo), f_iInfo, cModName)
+    END IF
+    CLOSE(iIn)
+  END SUBROUTINE CopyFile
 
 
   ! =====================================================================
@@ -558,489 +550,10 @@ CONTAINS
 
   END SUBROUTINE WritePESTFiles
 
-  ! =====================================================================
-  ! ApplyMultiLayerTarget - Post-process GW heads with T-weighted averaging
-  !
-  !   Reads the per-layer SMP output (from SMP2SMP) into memory once,
-  !   builds an index of unique IDs, then for each observation well
-  !   finds its layer records and computes weighted averages.
-  !
-  !   Output format matches GW_MultiLayer.out:
-  !     Name(25)  Date(MM/DD/YYYY)  Time(HH:MM:SS)  Simulated(F11.2)
-  !     T1..T4(4*F12.2)  NewTOS(F12.2)  NewBOS(F12.2)
-  !
-  !   PEST .ins format: WLT{well:05d}_{timestep:05d} columns 50:60
-  ! =====================================================================
-  SUBROUTINE ApplyMultiLayerTarget(This, iStat)
-    CLASS(IWFM2OBSType), INTENT(INOUT) :: This
-    INTEGER,             INTENT(OUT)   :: iStat
-
-    INTEGER, PARAMETER :: iInUnit = 192, iOutUnit = 193
-    CHARACTER(LEN=500) :: cOutFile, cLine
-    CHARACTER(LEN=25)  :: cBaseID, cLayerID, cPrevID
-    CHARACTER(LEN=30)  :: cTokens(5)
-    INTEGER            :: iErr, iWell, iNLayers, iPos, iNCols
-    INTEGER            :: iNAll, iRec, i, k, iWellSeq
-    REAL(8), ALLOCATABLE :: rLayerVals(:)
-    REAL(8), ALLOCATABLE :: rLayerT(:)
-    REAL(8)            :: rTOS, rBOS
-    ! In-memory record storage
-    CHARACTER(LEN=25), ALLOCATABLE :: cAllIDs(:)
-    CHARACTER(LEN=30), ALLOCATABLE :: cAllDates(:), cAllTimes(:)
-    REAL(8),           ALLOCATABLE :: rAllVals(:)
-    ! Contiguous ID index
-    INTEGER            :: iNUniq
-    CHARACTER(LEN=25), ALLOCATABLE :: cUniqIDs(:)
-    INTEGER,           ALLOCATABLE :: iIDStart(:), iIDCount(:)
-    ! Per-well layer lookup
-    INTEGER,           ALLOCATABLE :: iLayerStart(:), iLayerCount(:)
-    INTEGER            :: iNRec, iDay, iMon, iYear, iHH, iMM, iSS
-    REAL(8)            :: rWeighted
-
-    iStat = 0
-    iNLayers = This%MultiLayer%GetNLayers()
-    ALLOCATE(rLayerVals(iNLayers), rLayerT(MAX(iNLayers, 4)), STAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot allocate layer values array', &
-           f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-    rLayerT = 0.0D0
-
-    ! Build output file paths (_ml suffix)
-    cOutFile = TRIM(This%HydConfig(iGWHEAD)%cOutFile)
-    iPos = SCAN(cOutFile, '.', BACK=.TRUE.)
-    IF (iPos > 0) THEN
-      cOutFile = cOutFile(1:iPos-1)//'_ml'//cOutFile(iPos:)
-    ELSE
-      cOutFile = TRIM(cOutFile)//'_ml'
-    END IF
-
-    ! ---- Step 1: Read entire per-layer SMP into memory ----
-    OPEN(UNIT=iInUnit, FILE=NativePathName(This%HydConfig(iGWHEAD)%cOutFile), &
-         STATUS='OLD', IOSTAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot open per-layer SMP: '// &
-           TRIM(This%HydConfig(iGWHEAD)%cOutFile), f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    ! Count lines
-    iNAll = 0
-    DO
-      READ(iInUnit, '(A)', IOSTAT=iErr) cLine
-      IF (iErr /= 0) EXIT
-      IF (LEN_TRIM(cLine) > 0) iNAll = iNAll + 1
-    END DO
-
-    IF (iNAll == 0) THEN
-      CLOSE(iInUnit)
-      CALL DefaultLogger%SetLastMessage('Per-layer SMP file is empty', f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    ALLOCATE(cAllIDs(iNAll), cAllDates(iNAll), cAllTimes(iNAll), &
-             rAllVals(iNAll), STAT=iErr)
-    IF (iErr /= 0) THEN
-      CLOSE(iInUnit)
-      CALL DefaultLogger%SetLastMessage('Cannot allocate memory for SMP records ('// &
-           TRIM(IntToText(iNAll))//' lines)', f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    ! Read all records
-    REWIND(iInUnit)
-    iRec = 0
-    DO
-      READ(iInUnit, '(A)', IOSTAT=iErr) cLine
-      IF (iErr /= 0) EXIT
-      IF (LEN_TRIM(cLine) == 0) CYCLE
-      CALL TokenizeSMPLine(cLine, cTokens, iNCols)
-      IF (iNCols < 4) CYCLE
-      iRec = iRec + 1
-      cAllIDs(iRec) = UpperCase(ADJUSTL(cTokens(1)))
-      cAllDates(iRec) = cTokens(2)
-      cAllTimes(iRec) = cTokens(3)
-      READ(cTokens(4), *, IOSTAT=iErr) rAllVals(iRec)
-      IF (iErr /= 0) rAllVals(iRec) = 0.0D0
-    END DO
-    iNAll = iRec
-    CLOSE(iInUnit)
-
-    CALL DefaultLogger%LogMessage('  Read '//TRIM(IntToText(iNAll))// &
-         ' records from per-layer SMP into memory', f_iInfo, cModName)
-
-    ! ---- Step 2: Build contiguous ID index ----
-    iNUniq = 0
-    cPrevID = ' '
-    DO iRec = 1, iNAll
-      IF (cAllIDs(iRec) /= cPrevID) THEN
-        iNUniq = iNUniq + 1
-        cPrevID = cAllIDs(iRec)
-      END IF
-    END DO
-
-    DO  ! Single-pass block for structured error exit
-
-      ALLOCATE(cUniqIDs(iNUniq), iIDStart(iNUniq), iIDCount(iNUniq), STAT=iErr)
-      IF (iErr /= 0) THEN
-        iStat = -1; EXIT
-      END IF
-
-      iNUniq = 0
-      cPrevID = ' '
-      DO iRec = 1, iNAll
-        IF (cAllIDs(iRec) /= cPrevID) THEN
-          IF (iNUniq > 0) iIDCount(iNUniq) = iRec - iIDStart(iNUniq)
-          iNUniq = iNUniq + 1
-          cUniqIDs(iNUniq) = cAllIDs(iRec)
-          iIDStart(iNUniq) = iRec
-          cPrevID = cAllIDs(iRec)
-        END IF
-      END DO
-      IF (iNUniq > 0) iIDCount(iNUniq) = iNAll - iIDStart(iNUniq) + 1
-
-      CALL DefaultLogger%LogMessage('  '//TRIM(IntToText(iNUniq))//' unique IDs in index', &
-           f_iInfo, cModName)
-
-      ! ---- Step 3: Open output files ----
-      OPEN(UNIT=iOutUnit, FILE=NativePathName(cOutFile), STATUS='REPLACE', IOSTAT=iErr)
-      IF (iErr /= 0) THEN
-        CALL DefaultLogger%SetLastMessage('Cannot open multi-layer output: '// &
-             TRIM(cOutFile), f_iFatal, cModName)
-        iStat = -1; EXIT
-      END IF
-      ! Header matching GW_MultiLayer.out format
-      WRITE(iOutUnit, '(A)') &
-           'Name                     Date        Time        Simulated' // &
-           '         T1          T2          T3          T4' // &
-           '      NewTOS      NewBOS'
-
-      ! ---- Step 4: Process each observation well ----
-      ALLOCATE(iLayerStart(iNLayers), iLayerCount(iNLayers))
-
-      iWellSeq = 0
-      DO iWell = 1, This%MultiLayer%GetNObs()
-        cBaseID = This%MultiLayer%GetObsName(iWell)
-        iWellSeq = iWellSeq + 1
-
-        ! Find each layer's records in the index
-        iLayerStart = 0
-        iLayerCount = 0
-        DO k = 1, iNLayers
-          WRITE(cLayerID, '(A,A1,I0)') TRIM(cBaseID), '%', k
-          cLayerID = UpperCase(cLayerID)
-          DO i = 1, iNUniq
-            IF (cUniqIDs(i) == cLayerID) THEN
-              iLayerStart(k) = iIDStart(i)
-              iLayerCount(k) = iIDCount(i)
-              EXIT
-            END IF
-          END DO
-        END DO
-
-        ! Use layer 1's record count as the time step count
-        iNRec = iLayerCount(1)
-        IF (iNRec == 0) CYCLE
-
-        ! Get layer transmissivities and screen TOS/BOS for this well
-        CALL This%MultiLayer%GetWellLayerTransmissivities(iWell, rLayerT, rTOS, rBOS)
-
-        ! Compute weighted averages for each time step
-        DO iRec = 1, iNRec
-          ! Gather layer values at this time step
-          DO k = 1, iNLayers
-            IF (iLayerStart(k) > 0 .AND. iRec <= iLayerCount(k)) THEN
-              rLayerVals(k) = rAllVals(iLayerStart(k) + iRec - 1)
-            ELSE
-              rLayerVals(k) = 0.0D0
-            END IF
-          END DO
-          rWeighted = This%MultiLayer%WeightedAverage(iWell, rLayerVals)
-
-          ! Parse date/time from layer 1 records
-          CALL This%Interp%ParseDateStr(cAllDates(iLayerStart(1) + iRec - 1), &
-               iDay, iMon, iYear, iErr)
-          IF (iErr /= 0) CYCLE
-          CALL This%Interp%ParseTimeStr(cAllTimes(iLayerStart(1) + iRec - 1), &
-               iHH, iMM, iSS, iErr)
-          IF (iErr /= 0) CYCLE
-
-          ! Write GW_MultiLayer.out format line
-          IF (This%Interp%iDateSpec == 1) THEN
-            WRITE(iOutUnit, 100) cBaseID, iDay, iMon, iYear, &
-                 iHH, iMM, iSS, rWeighted, &
-                 (rLayerT(k), k=1,MIN(iNLayers,4)), &
-                 (0.0D0, k=iNLayers+1,4), &
-                 rTOS, rBOS
-          ELSE
-            WRITE(iOutUnit, 100) cBaseID, iMon, iDay, iYear, &
-                 iHH, iMM, iSS, rWeighted, &
-                 (rLayerT(k), k=1,MIN(iNLayers,4)), &
-                 (0.0D0, k=iNLayers+1,4), &
-                 rTOS, rBOS
-          END IF
-100       FORMAT(A25,I2.2,'/',I2.2,'/',I4.4,2X,I2.2,':',I2.2,':',I2.2, &
-               4X,F11.2,4F12.2,2F12.2)
-
-        END DO
-      END DO
-
-      CLOSE(iOutUnit)
-
-      IF (iStat == 0) THEN
-        CALL DefaultLogger%LogMessage('  Multi-layer output written to: '//TRIM(cOutFile), &
-             f_iInfo, cModName)
-      END IF
-
-      EXIT  ! Normal exit from single-pass block
-    END DO
-
-    ! Cleanup
-    IF (ALLOCATED(iLayerStart)) DEALLOCATE(iLayerStart)
-    IF (ALLOCATED(iLayerCount)) DEALLOCATE(iLayerCount)
-    DEALLOCATE(rLayerVals, rLayerT)
-    DEALLOCATE(cAllIDs, cAllDates, cAllTimes, rAllVals)
-    IF (ALLOCATED(cUniqIDs)) DEALLOCATE(cUniqIDs)
-    IF (ALLOCATED(iIDStart)) DEALLOCATE(iIDStart)
-    IF (ALLOCATED(iIDCount)) DEALLOCATE(iIDCount)
-
-  END SUBROUTINE ApplyMultiLayerTarget
 
   ! =====================================================================
-  ! ApplyMultiLayerSubsidence - Post-process subsidence with layer summation
-  !
-  !   Same structure as ApplyMultiLayerTarget but uses SUM instead of
-  !   T-weighted averaging.  Subsidence (compaction) is additive across
-  !   layers, so the composite value is simply the sum of per-layer values.
-  !
-  !   Output format (simpler than GW — no T columns):
-  !     Name(25)  Date(MM/DD/YYYY)  Time(HH:MM:SS)  Summed(F11.4)
-  !
-  !   PEST .ins format: SBT{well:05d}_{timestep:05d} columns 50:60
-  ! =====================================================================
-  SUBROUTINE ApplyMultiLayerSubsidence(This, iStat)
-    CLASS(IWFM2OBSType), INTENT(INOUT) :: This
-    INTEGER,             INTENT(OUT)   :: iStat
-
-    INTEGER, PARAMETER :: iInUnit = 194, iOutUnit = 195
-    CHARACTER(LEN=500) :: cOutFile, cLine
-    CHARACTER(LEN=25)  :: cBaseID, cLayerID, cPrevID
-    CHARACTER(LEN=30)  :: cTokens(5)
-    INTEGER            :: iErr, iWell, iNLayers, iPos, iNCols
-    INTEGER            :: iNAll, iRec, i, k
-    REAL(8), ALLOCATABLE :: rLayerVals(:)
-    REAL(8)            :: rSummed
-    ! In-memory record storage
-    CHARACTER(LEN=25), ALLOCATABLE :: cAllIDs(:)
-    CHARACTER(LEN=30), ALLOCATABLE :: cAllDates(:), cAllTimes(:)
-    REAL(8),           ALLOCATABLE :: rAllVals(:)
-    ! Contiguous ID index
-    INTEGER            :: iNUniq
-    CHARACTER(LEN=25), ALLOCATABLE :: cUniqIDs(:)
-    INTEGER,           ALLOCATABLE :: iIDStart(:), iIDCount(:)
-    ! Per-well layer lookup
-    INTEGER,           ALLOCATABLE :: iLayerStart(:), iLayerCount(:)
-    INTEGER            :: iNRec, iDay, iMon, iYear, iHH, iMM, iSS
-
-    iStat = 0
-    iNLayers = This%MultiLayer%GetNLayers()
-    ALLOCATE(rLayerVals(iNLayers), STAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot allocate layer values array', &
-           f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    ! Build output file path (_ml suffix on subsidence output)
-    cOutFile = TRIM(This%HydConfig(iSUBSID)%cOutFile)
-    iPos = SCAN(cOutFile, '.', BACK=.TRUE.)
-    IF (iPos > 0) THEN
-      cOutFile = cOutFile(1:iPos-1)//'_ml'//cOutFile(iPos:)
-    ELSE
-      cOutFile = TRIM(cOutFile)//'_ml'
-    END IF
-
-    ! ---- Step 1: Read entire per-layer SMP into memory ----
-    OPEN(UNIT=iInUnit, FILE=NativePathName(This%HydConfig(iSUBSID)%cOutFile), &
-         STATUS='OLD', IOSTAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot open per-layer subsidence SMP: '// &
-           TRIM(This%HydConfig(iSUBSID)%cOutFile), f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    ! Count lines
-    iNAll = 0
-    DO
-      READ(iInUnit, '(A)', IOSTAT=iErr) cLine
-      IF (iErr /= 0) EXIT
-      IF (LEN_TRIM(cLine) > 0) iNAll = iNAll + 1
-    END DO
-
-    IF (iNAll == 0) THEN
-      CLOSE(iInUnit)
-      CALL DefaultLogger%SetLastMessage('Per-layer subsidence SMP file is empty', &
-           f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    ALLOCATE(cAllIDs(iNAll), cAllDates(iNAll), cAllTimes(iNAll), &
-             rAllVals(iNAll), STAT=iErr)
-    IF (iErr /= 0) THEN
-      CLOSE(iInUnit)
-      CALL DefaultLogger%SetLastMessage('Cannot allocate memory for subsidence SMP records ('// &
-           TRIM(IntToText(iNAll))//' lines)', f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    ! Read all records
-    REWIND(iInUnit)
-    iRec = 0
-    DO
-      READ(iInUnit, '(A)', IOSTAT=iErr) cLine
-      IF (iErr /= 0) EXIT
-      IF (LEN_TRIM(cLine) == 0) CYCLE
-      CALL TokenizeSMPLine(cLine, cTokens, iNCols)
-      IF (iNCols < 4) CYCLE
-      iRec = iRec + 1
-      cAllIDs(iRec) = UpperCase(ADJUSTL(cTokens(1)))
-      cAllDates(iRec) = cTokens(2)
-      cAllTimes(iRec) = cTokens(3)
-      READ(cTokens(4), *, IOSTAT=iErr) rAllVals(iRec)
-      IF (iErr /= 0) rAllVals(iRec) = 0.0D0
-    END DO
-    iNAll = iRec
-    CLOSE(iInUnit)
-
-    CALL DefaultLogger%LogMessage('  Read '//TRIM(IntToText(iNAll))// &
-         ' records from per-layer subsidence SMP', f_iInfo, cModName)
-
-    ! ---- Step 2: Build contiguous ID index ----
-    iNUniq = 0
-    cPrevID = ' '
-    DO iRec = 1, iNAll
-      IF (cAllIDs(iRec) /= cPrevID) THEN
-        iNUniq = iNUniq + 1
-        cPrevID = cAllIDs(iRec)
-      END IF
-    END DO
-
-    DO  ! Single-pass block for structured error exit
-
-      ALLOCATE(cUniqIDs(iNUniq), iIDStart(iNUniq), iIDCount(iNUniq), STAT=iErr)
-      IF (iErr /= 0) THEN
-        iStat = -1; EXIT
-      END IF
-
-      iNUniq = 0
-      cPrevID = ' '
-      DO iRec = 1, iNAll
-        IF (cAllIDs(iRec) /= cPrevID) THEN
-          IF (iNUniq > 0) iIDCount(iNUniq) = iRec - iIDStart(iNUniq)
-          iNUniq = iNUniq + 1
-          cUniqIDs(iNUniq) = cAllIDs(iRec)
-          iIDStart(iNUniq) = iRec
-          cPrevID = cAllIDs(iRec)
-        END IF
-      END DO
-      IF (iNUniq > 0) iIDCount(iNUniq) = iNAll - iIDStart(iNUniq) + 1
-
-      ! ---- Step 3: Open output file ----
-      OPEN(UNIT=iOutUnit, FILE=NativePathName(cOutFile), STATUS='REPLACE', IOSTAT=iErr)
-      IF (iErr /= 0) THEN
-        CALL DefaultLogger%SetLastMessage('Cannot open multi-layer subsidence output: '// &
-             TRIM(cOutFile), f_iFatal, cModName)
-        iStat = -1; EXIT
-      END IF
-      WRITE(iOutUnit, '(A)') &
-           'Name                     Date        Time        Summed'
-
-      ! ---- Step 4: Process each observation well ----
-      ALLOCATE(iLayerStart(iNLayers), iLayerCount(iNLayers))
-
-      DO iWell = 1, This%MultiLayer%GetNObs()
-        cBaseID = This%MultiLayer%GetObsName(iWell)
-
-        ! Find each layer's records in the index
-        iLayerStart = 0
-        iLayerCount = 0
-        DO k = 1, iNLayers
-          WRITE(cLayerID, '(A,A1,I0)') TRIM(cBaseID), '%', k
-          cLayerID = UpperCase(cLayerID)
-          DO i = 1, iNUniq
-            IF (cUniqIDs(i) == cLayerID) THEN
-              iLayerStart(k) = iIDStart(i)
-              iLayerCount(k) = iIDCount(i)
-              EXIT
-            END IF
-          END DO
-        END DO
-
-        ! Use layer 1's record count as the time step count
-        iNRec = iLayerCount(1)
-        IF (iNRec == 0) CYCLE
-
-        ! Sum layer values for each time step
-        DO iRec = 1, iNRec
-          DO k = 1, iNLayers
-            IF (iLayerStart(k) > 0 .AND. iRec <= iLayerCount(k)) THEN
-              rLayerVals(k) = rAllVals(iLayerStart(k) + iRec - 1)
-            ELSE
-              rLayerVals(k) = 0.0D0
-            END IF
-          END DO
-          rSummed = SUM(rLayerVals(1:iNLayers))
-
-          ! Parse date/time from layer 1 records
-          CALL This%Interp%ParseDateStr(cAllDates(iLayerStart(1) + iRec - 1), &
-               iDay, iMon, iYear, iErr)
-          IF (iErr /= 0) CYCLE
-          CALL This%Interp%ParseTimeStr(cAllTimes(iLayerStart(1) + iRec - 1), &
-               iHH, iMM, iSS, iErr)
-          IF (iErr /= 0) CYCLE
-
-          ! Write summed subsidence line
-          IF (This%Interp%iDateSpec == 1) THEN
-            WRITE(iOutUnit, 200) cBaseID, iDay, iMon, iYear, &
-                 iHH, iMM, iSS, rSummed
-          ELSE
-            WRITE(iOutUnit, 200) cBaseID, iMon, iDay, iYear, &
-                 iHH, iMM, iSS, rSummed
-          END IF
-200       FORMAT(A25,I2.2,'/',I2.2,'/',I4.4,2X,I2.2,':',I2.2,':',I2.2, &
-               4X,F11.4)
-
-        END DO
-      END DO
-
-      CLOSE(iOutUnit)
-
-      IF (iStat == 0) THEN
-        CALL DefaultLogger%LogMessage('  Multi-layer subsidence output written to: '// &
-             TRIM(cOutFile), f_iInfo, cModName)
-      END IF
-
-      EXIT  ! Normal exit from single-pass block
-    END DO
-
-    ! Cleanup
-    IF (ALLOCATED(iLayerStart)) DEALLOCATE(iLayerStart)
-    IF (ALLOCATED(iLayerCount)) DEALLOCATE(iLayerCount)
-    DEALLOCATE(rLayerVals)
-    DEALLOCATE(cAllIDs, cAllDates, cAllTimes, rAllVals)
-    IF (ALLOCATED(cUniqIDs)) DEALLOCATE(cUniqIDs)
-    IF (ALLOCATED(iIDStart)) DEALLOCATE(iIDStart)
-    IF (ALLOCATED(iIDCount)) DEALLOCATE(iIDCount)
-
-  END SUBROUTINE ApplyMultiLayerSubsidence
-
-  ! =====================================================================
-  ! ProcessDirect - Direct .out -> memory -> interpolation for one type
-  !   Phase A optimization: eliminates the multi-GB temp SMP file.
-  !   1. Pre-loads observation IDs from the obs SMP file
-  !   2. Reads the .out file directly into memory (only matching columns)
-  !   3. Interpolates in-memory model data against observation times
+  ! ProcessDirect - Model hydrographs -> layer combination -> time
+  !   interpolation to the observations, for one hydrograph type
   ! =====================================================================
   SUBROUTINE ProcessDirect(This, iHyd, iStat)
     CLASS(IWFM2OBSType), INTENT(INOUT) :: This
@@ -1052,297 +565,202 @@ CONTAINS
     INTEGER :: iNObsIDs, iErr
 
     iStat = 0
+    ASSOCIATE (Cfg => This%HydConfig(iHyd), Rd => This%HydReader)
 
-    ! Step 1: Pre-load observation IDs from the obs SMP file
-    OPEN(UNIT=iObsUnit, FILE=NativePathName(This%HydConfig(iHyd)%cObsFile), &
-         STATUS='OLD', IOSTAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot open observation file: '// &
-           TRIM(This%HydConfig(iHyd)%cObsFile), f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
+      ! Observation IDs
+      OPEN(UNIT=iObsUnit, FILE=NativePathName(Cfg%cObsFile), STATUS='OLD', IOSTAT=iErr)
+      IF (iErr /= 0) THEN
+        CALL DefaultLogger%SetLastMessage('Cannot open observation file: '// &
+             TRIM(Cfg%cObsFile), f_iFatal, cModName)
+        iStat = -1; RETURN
+      END IF
+      CALL This%Interp%ReadSMPIDs(Cfg%cObsFile, iObsUnit, cObsIDs, iNObsIDs, iStat)
+      CLOSE(iObsUnit)
+      IF (iStat /= 0) RETURN
+      CALL DefaultLogger%LogMessage('  Loaded '//TRIM(IntToText(iNObsIDs))// &
+           ' observation IDs from '//TRIM(Cfg%cObsFile), f_iInfo, cModName)
 
-    CALL This%Interp%ReadSMPIDs(This%HydConfig(iHyd)%cObsFile, iObsUnit, &
-         cObsIDs, iNObsIDs, iStat)
-    CLOSE(iObsUnit)
-    IF (iStat /= 0) RETURN
-
-    CALL DefaultLogger%LogMessage('  Loaded '//TRIM(IntToText(iNObsIDs))// &
-         ' observation IDs from '//TRIM(This%HydConfig(iHyd)%cObsFile), &
-         f_iInfo, cModName)
-
-    ! Auto-expand base obs IDs to per-layer IDs for GW/subsidence matching
-    IF ((iHyd == iGWHEAD .OR. iHyd == iSUBSID) .AND. This%lMultiLayer) THEN
-      CALL ExpandObsIDsToLayers(cObsIDs, iNObsIDs, &
-           This%MultiLayer%GetNLayers(), iStat=iStat)
-      IF (iStat /= 0) THEN
-        IF (ALLOCATED(cObsIDs)) DEALLOCATE(cObsIDs)
+      ! Model hydrographs of these names (all their layers)
+      CALL Rd%ReadHydrographData(iHyd, cObsIDs, iNObsIDs, iStat)
+      IF (iStat /= 0) RETURN
+      IF (Rd%iNFiltered == 0 .OR. Rd%iNTimes == 0) THEN
+        CALL DefaultLogger%LogMessage('  No matching data found, skipping interpolation', &
+             f_iWarn, cModName)
         RETURN
       END IF
-    END IF
 
-    ! Step 2: Read hydrograph data into memory (supports text, HDF5, DSS)
-    CALL This%HydReader%ReadHydrographData(iHyd, cObsIDs, iNObsIDs, iStat)
-    IF (iStat /= 0) THEN
-      IF (ALLOCATED(cObsIDs)) DEALLOCATE(cObsIDs)
-      RETURN
-    END IF
+      ! One series per name, at every model time step
+      CALL CombineLayers(This, iHyd, iStat)
+      IF (iStat /= 0) RETURN
 
-    IF (This%HydReader%iNFiltered == 0 .OR. This%HydReader%iNTimes == 0) THEN
-      CALL DefaultLogger%LogMessage('  No matching data found, skipping interpolation', &
-           f_iWarn, cModName)
-      IF (ALLOCATED(cObsIDs)) DEALLOCATE(cObsIDs)
-      RETURN
-    END IF
-
-    ! Step 2b: For GW heads with multi-layer, T-average BEFORE interpolation
-    ! This produces a continuous composite SMP and replaces per-layer data
-    ! with averaged data in memory, so InterpolateDirect operates on
-    ! already-averaged wells (no iExpandLayers needed).
-    IF (iHyd == iGWHEAD .AND. This%lMultiLayer) THEN
-      CALL PreAverageMultiLayer(This, iStat)
-      IF (iStat /= 0) THEN
-        IF (ALLOCATED(cObsIDs)) DEALLOCATE(cObsIDs)
-        RETURN
-      END IF
-    END IF
-
-    ! Step 3: Interpolate directly from in-memory data
-    ! For GW with multi-layer: data is already averaged (no iExpandLayers)
-    ! For subsidence with multi-layer: still needs per-layer expansion
-    ! For other types: no layer expansion
-    IF (iHyd == iSUBSID .AND. This%lMultiLayer) THEN
-      CALL This%Interp%InterpolateDirect( &
-           This%HydConfig(iHyd)%cObsFile, &
-           This%HydConfig(iHyd)%cOutFile, &
-           This%HydConfig(iHyd)%rThreshold, &
-           This%HydReader%cFilteredIDs, &
-           This%HydReader%iNFiltered, &
-           This%HydReader%rModelData, &
-           This%HydReader%iModelDays, &
-           This%HydReader%iModelSecs, &
-           This%HydReader%iNTimes, &
-           iStat, &
-           iExpandLayers=This%MultiLayer%GetNLayers())
-    ELSE
-      CALL This%Interp%InterpolateDirect( &
-           This%HydConfig(iHyd)%cObsFile, &
-           This%HydConfig(iHyd)%cOutFile, &
-           This%HydConfig(iHyd)%rThreshold, &
-           This%HydReader%cFilteredIDs, &
-           This%HydReader%iNFiltered, &
-           This%HydReader%rModelData, &
-           This%HydReader%iModelDays, &
-           This%HydReader%iModelSecs, &
-           This%HydReader%iNTimes, &
-           iStat)
-    END IF
-
-    IF (ALLOCATED(cObsIDs)) DEALLOCATE(cObsIDs)
+      ! Time interpolation to the observations
+      CALL This%Interp%InterpolateDirect(Cfg%cObsFile, Cfg%cOutFile, Cfg%rThreshold, &
+           Rd%cFilteredIDs, Rd%iNFiltered, Rd%rModelData, Rd%iModelDays, Rd%iModelSecs, &
+           Rd%iNTimes, iStat)
+    END ASSOCIATE
 
   END SUBROUTINE ProcessDirect
 
-  ! =====================================================================
-  ! PreAverageMultiLayer - T-weight per-layer data in-memory BEFORE
-  !   time interpolation, and write a continuous composite SMP.
-  !
-  !   Operates on HydReader%rModelData(iNTimes, iNFiltered) where columns
-  !   have %N layer suffixes.  Groups columns by base well name, applies
-  !   MultiLayerTarget T-weights, and replaces the data with averaged
-  !   columns (one per unique well).
-  !
-  !   Also writes GW_Sim_ml_continuous.smp with all timesteps.
-  ! =====================================================================
-  SUBROUTINE PreAverageMultiLayer(This, iStat)
-    CLASS(IWFM2OBSType), INTENT(INOUT) :: This
-    INTEGER,             INTENT(OUT)   :: iStat
 
-    INTEGER, PARAMETER :: iOutUnit = 197
-    INTEGER :: iNTimes, iNFiltered, iNLayers, iNWells
-    INTEGER :: i, j, k, iW, iL, iCol, iErr
-    CHARACTER(LEN=25) :: cBaseID, cLayerID
-    CHARACTER(LEN=10) :: cDateStr
-    CHARACTER(LEN=25), ALLOCATABLE :: cBaseIDs(:)     ! unique base well names
-    INTEGER, ALLOCATABLE :: iWellCol(:,:)              ! (iNWells, iNLayers) column index
-    REAL(8), ALLOCATABLE :: rAvgData(:,:)              ! (iNTimes, iNWells) averaged data
-    REAL(8) :: rLayerVals(4), rWeighted
-    INTEGER :: iDay, iMon, iYear
+  ! =====================================================================
+  ! CombineLayers - Replace the hydrographs read (one per name and layer)
+  !   by one series per name:
+  !     groundwater, well in the multi-layer well file: sum of w(k) * h(k)
+  !       over the layers with a weight w(k) > 0
+  !     subsidence: sum over the layers
+  !     otherwise: the single hydrograph of that name
+  !   When layers were combined, all time steps are also written to
+  !   <output>_ml_continuous<ext>.
+  ! =====================================================================
+  SUBROUTINE CombineLayers(This, iHyd, iStat)
+    CLASS(IWFM2OBSType), TARGET, INTENT(INOUT) :: This
+    INTEGER,                     INTENT(IN)    :: iHyd
+    INTEGER,                     INTENT(OUT)   :: iStat
+
+    TYPE(HydrographReaderType), POINTER :: Rd
+    CHARACTER(LEN=25), ALLOCATABLE :: cSorted(:), cNew(:)
+    INTEGER,           ALLOCATABLE :: iOrder(:), iFirst(:)
+    REAL(8),           ALLOCATABLE :: rNew(:,:)
+    INTEGER :: n, nG, g, i, j, k, a, b, iW, iCol, iUnit, iErr
+    LOGICAL :: lCombined
+    CHARACTER(LEN=500) :: cContFile
+    CHARACTER(LEN=20)  :: cWhat
 
     iStat = 0
-    iNTimes    = This%HydReader%iNTimes
-    iNFiltered = This%HydReader%iNFiltered
-    iNLayers   = This%MultiLayer%GetNLayers()
+    Rd => This%HydReader
+    n  =  Rd%iNFiltered
 
-    IF (iNFiltered == 0 .OR. iNTimes == 0) RETURN
-
-    ! ---- Step 1: Build unique base well names and column mapping ----
-    ! cFilteredIDs has entries like "WELL_A%1", "WELL_A%2", "WELL_B%1", ...
-    ! We need to group these by base name (strip %N)
-    ALLOCATE(cBaseIDs(iNFiltered), iWellCol(iNFiltered, iNLayers), STAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot allocate PreAverage arrays', f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    iWellCol = 0
-    iNWells = 0
-
-    DO iCol = 1, iNFiltered
-      cLayerID = This%HydReader%cFilteredIDs(iCol)
-      ! Strip %N suffix to get base name
-      k = SCAN(cLayerID, '%', BACK=.TRUE.)
-      IF (k > 0) THEN
-        cBaseID = cLayerID(1:k-1)
-        READ(cLayerID(k+1:), *, IOSTAT=iErr) iL
-        IF (iErr /= 0) iL = 1
-      ELSE
-        cBaseID = cLayerID
-        iL = 1
+    ! Group the columns by name
+    ALLOCATE(cSorted(n), iOrder(n), iFirst(n+1))
+    cSorted = Rd%cFilteredIDs(1:n)
+    iOrder  = [(i, i=1, n)]
+    IF (n > 1) CALL SortStringsIndex(cSorted, iOrder, 1, n)
+    nG = 0
+    DO i = 1, n
+      IF (i == 1) THEN
+        nG = 1;  iFirst(1) = 1
+      ELSE IF (cSorted(i) /= cSorted(i-1)) THEN
+        nG = nG + 1;  iFirst(nG) = i
       END IF
+    END DO
+    iFirst(nG+1) = n + 1
 
-      ! Find or add this base ID
+    ALLOCATE(cNew(nG), rNew(Rd%iNTimes, nG))
+    rNew      = 0.0D0
+    lCombined = .FALSE.
+    DO g = 1, nG
+      a = iFirst(g);  b = iFirst(g+1) - 1
+      cNew(g) = cSorted(a)
+
+      ! A layer may appear only once per name
+      DO i = a, b
+        DO j = a, i-1
+          IF (Rd%iFilteredLayers(iOrder(i)) == Rd%iFilteredLayers(iOrder(j))) THEN
+            CALL DefaultLogger%SetLastMessage('Hydrograph name '//TRIM(cNew(g))// &
+                 ' is used more than once for layer '// &
+                 TRIM(IntToText(Rd%iFilteredLayers(iOrder(i)))), f_iFatal, cModName)
+            iStat = -1; RETURN
+          END IF
+        END DO
+      END DO
+
       iW = 0
-      DO j = 1, iNWells
-        IF (TRIM(cBaseIDs(j)) == TRIM(cBaseID)) THEN
-          iW = j
-          EXIT
-        END IF
-      END DO
-      IF (iW == 0) THEN
-        iNWells = iNWells + 1
-        iW = iNWells
-        cBaseIDs(iW) = cBaseID
-      END IF
+      IF (iHyd == iGWHEAD .AND. This%lMultiLayer) iW = This%MultiLayer%FindWell(cNew(g))
 
-      ! Map this column to (well_index, layer)
-      IF (iL >= 1 .AND. iL <= iNLayers) THEN
-        iWellCol(iW, iL) = iCol
-      END IF
-    END DO
-
-    CALL DefaultLogger%LogMessage('  PreAverage: '//TRIM(IntToText(iNFiltered))// &
-         ' per-layer columns -> '//TRIM(IntToText(iNWells))//' wells', &
-         f_iInfo, cModName)
-
-    ! ---- Step 2: Compute T-weighted averages at all timesteps ----
-    ALLOCATE(rAvgData(iNTimes, iNWells), STAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot allocate averaged data array', f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-    rAvgData = 0.0D0
-
-    DO iW = 1, iNWells
-      ! Find this well's T-weight index in MultiLayerTarget
-      ! Match by name (case-insensitive)
-      i = 0
-      DO j = 1, This%MultiLayer%GetNObs()
-        IF (TRIM(UpperCase(This%MultiLayer%GetObsName(j))) == &
-            TRIM(UpperCase(cBaseIDs(iW)))) THEN
-          i = j
-          EXIT
-        END IF
-      END DO
-
-      IF (i == 0) THEN
-        ! Well not in MultiLayerTarget — use first available layer
-        DO iL = 1, iNLayers
-          IF (iWellCol(iW, iL) > 0) THEN
-            rAvgData(:, iW) = This%HydReader%rModelData(:, iWellCol(iW, iL))
-            EXIT
-          END IF
-        END DO
-        CYCLE
-      END IF
-
-      ! Apply T-weighted average at each timestep
-      DO j = 1, iNTimes
-        rLayerVals = 0.0D0
-        DO iL = 1, iNLayers
-          iCol = iWellCol(iW, iL)
-          IF (iCol > 0) THEN
-            rLayerVals(iL) = This%HydReader%rModelData(j, iCol)
-          END IF
-        END DO
-        rAvgData(j, iW) = This%MultiLayer%WeightedAverage(i, rLayerVals(1:iNLayers))
-      END DO
-    END DO
-
-    ! ---- Step 3: Write continuous composite SMP ----
-    OPEN(UNIT=iOutUnit, FILE='GW_Sim_ml_continuous.smp', STATUS='REPLACE', IOSTAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%LogMessage('  WARNING: Cannot open GW_Sim_ml_continuous.smp for writing', &
-           f_iWarn, cModName)
-    ELSE
-      BLOCK
-        INTEGER :: iJulStart, iJulEnd, iJulDay
-
-        ! Model date bounds from parsed timestamps
-        iJulStart = This%HydReader%iModelDays(1)
-        iJulEnd   = This%HydReader%iModelDays(iNTimes)
-
-        ! Header (A25,A12,A12,A11 = CalcTypeHyd-compatible fixed format)
-        WRITE(iOutUnit, '(A25,A12,A12,A11)') &
-          'Name                     ', 'Date        ', 'Time        ', ' Simulated'
-
-        DO iW = 1, iNWells
-          DO j = 1, iNTimes
-            iJulDay = This%HydReader%iModelDays(j)
-
-            ! Validate date is within model simulation period
-            IF (iJulDay < iJulStart .OR. iJulDay > iJulEnd) THEN
-              CALL JulianDateToDayMonthYear(iJulDay, iDay, iMon, iYear, iErr)
-              CALL DefaultLogger%SetLastMessage('Date at timestep '//TRIM(IntToText(j))// &
-                   ' ('//TRIM(IntToText(iMon))//'/'//TRIM(IntToText(iDay))//'/'// &
-                   TRIM(IntToText(iYear))//') is outside model period', &
-                   f_iFatal, cModName)
-              CLOSE(iOutUnit)
-              iStat = -1; RETURN
-            END IF
-
-            CALL JulianDateToDayMonthYear(iJulDay, iDay, iMon, iYear, iErr)
-            IF (iErr /= 0) THEN
-              CALL DefaultLogger%SetLastMessage('Cannot convert Julian day '// &
-                   TRIM(IntToText(iJulDay))//' at timestep '//TRIM(IntToText(j)), &
-                   f_iFatal, cModName)
-              CLOSE(iOutUnit)
-              iStat = -1; RETURN
-            END IF
-
-            WRITE(cDateStr, '(I2.2,A1,I2.2,A1,I4.4)') iMon, '/', iDay, '/', iYear
-            WRITE(iOutUnit, '(A25,A10,2X,A8,4X,F11.5)') &
-              cBaseIDs(iW), cDateStr, '00:00:00', rAvgData(j, iW)
+      IF (iW > 0) THEN
+        ! Transmissivity-weighted head
+        DO k = 1, This%MultiLayer%iNLayers
+          IF (This%MultiLayer%rWeight(k, iW) <= 0.0D0) CYCLE
+          iCol = 0
+          DO i = a, b
+            IF (Rd%iFilteredLayers(iOrder(i)) == k) iCol = iOrder(i)
           END DO
+          IF (iCol == 0) THEN
+            CALL DefaultLogger%SetLastMessage('Well '//TRIM(cNew(g))//' screens layer '// &
+                 TRIM(IntToText(k))//' (weight '//TRIM(RealText(This%MultiLayer%rWeight(k, iW)))// &
+                 '), but there is no hydrograph of it in that layer', f_iFatal, cModName)
+            iStat = -1; RETURN
+          END IF
+          rNew(:, g) = rNew(:, g) + This%MultiLayer%rWeight(k, iW) * Rd%rModelData(1:Rd%iNTimes, iCol)
         END DO
-      END BLOCK
-      CLOSE(iOutUnit)
-      CALL DefaultLogger%LogMessage('  Wrote GW_Sim_ml_continuous.smp ('// &
-           TRIM(IntToText(iNWells))//' wells x '// &
-           TRIM(IntToText(iNTimes))//' timesteps)', f_iInfo, cModName)
-    END IF
+        lCombined = .TRUE.
+      ELSE IF (iHyd == iSUBSID) THEN
+        ! Subsidence of all layers
+        DO i = a, b
+          rNew(:, g) = rNew(:, g) + Rd%rModelData(1:Rd%iNTimes, iOrder(i))
+        END DO
+        IF (b > a) lCombined = .TRUE.
+      ELSE IF (b == a) THEN
+        rNew(:, g) = Rd%rModelData(1:Rd%iNTimes, iOrder(a))
+      ELSE
+        IF (iHyd == iGWHEAD) THEN
+          CALL DefaultLogger%SetLastMessage('Well '//TRIM(cNew(g))//' has hydrographs in '// &
+               TRIM(IntToText(b-a+1))//' layers, but is not in the multi-layer target''s '// &
+               'observation well file, so they cannot be combined', f_iFatal, cModName)
+        ELSE
+          CALL DefaultLogger%SetLastMessage('Hydrograph name '//TRIM(cNew(g))//' is used for '// &
+               TRIM(IntToText(b-a+1))//' hydrographs', f_iFatal, cModName)
+        END IF
+        iStat = -1; RETURN
+      END IF
+    END DO
 
-    ! ---- Step 4: Replace HydReader data with averaged data ----
-    ! Resize arrays to hold only the averaged columns
-    DEALLOCATE(This%HydReader%rModelData)
-    DEALLOCATE(This%HydReader%cFilteredIDs)
-    ALLOCATE(This%HydReader%rModelData(iNTimes, iNWells), &
-             This%HydReader%cFilteredIDs(iNWells), STAT=iErr)
+    ! Replace the per-layer data
+    DEALLOCATE(Rd%rModelData, Rd%cFilteredIDs, Rd%iFilteredLayers)
+    CALL MOVE_ALLOC(rNew, Rd%rModelData)
+    CALL MOVE_ALLOC(cNew, Rd%cFilteredIDs)
+    ALLOCATE(Rd%iFilteredLayers(nG))
+    Rd%iFilteredLayers = 0
+    Rd%iNFiltered      = nG
+    IF (.NOT. lCombined) RETURN
+
+    cWhat = 'heads'
+    IF (iHyd == iSUBSID) cWhat = 'subsidence'
+    CALL DefaultLogger%LogMessage('  Combined '//TRIM(IntToText(n))//' layer hydrographs into '// &
+         TRIM(IntToText(nG))//' well '//TRIM(cWhat), f_iInfo, cModName)
+
+    ! Combined series at every time step
+    cContFile = SuffixedName(This%HydConfig(iHyd)%cOutFile, '_ml_continuous')
+    OPEN(NEWUNIT=iUnit, FILE=NativePathName(cContFile), STATUS='REPLACE', IOSTAT=iErr)
     IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot reallocate HydReader arrays', f_iFatal, cModName)
-      iStat = -1; RETURN
+      CALL DefaultLogger%LogMessage('  Cannot write '//TRIM(cContFile), f_iWarn, cModName)
+      RETURN
     END IF
+    WRITE(iUnit, '(A25,A12,A12,A11)') 'Name', 'Date', 'Time', ' Simulated'
+    DO g = 1, nG
+      DO j = 1, Rd%iNTimes
+        WRITE(iUnit, '(A25,A10,2X,A8,4X,F11.5)') Rd%cFilteredIDs(g), &
+             DateText(This%Interp%iDateSpec, Rd%iModelDays(j)), '00:00:00', Rd%rModelData(j, g)
+      END DO
+    END DO
+    CLOSE(iUnit)
+    CALL DefaultLogger%LogMessage('  Wrote '//TRIM(cContFile)//' ('//TRIM(IntToText(nG))// &
+         ' wells x '//TRIM(IntToText(Rd%iNTimes))//' time steps)', f_iInfo, cModName)
 
-    This%HydReader%rModelData = rAvgData
-    This%HydReader%cFilteredIDs(1:iNWells) = cBaseIDs(1:iNWells)
-    This%HydReader%iNFiltered = iNWells
+  END SUBROUTINE CombineLayers
 
-    ! Clean up
-    DEALLOCATE(cBaseIDs, iWellCol, rAvgData)
 
-    CALL DefaultLogger%LogMessage('  Replaced per-layer data with '// &
-         TRIM(IntToText(iNWells))//' composite wells', f_iInfo, cModName)
+  FUNCTION DateText(iDateSpec, iJulDay) RESULT(cDate)
+    USE TimeSeriesUtilities, ONLY: JulianDateToDayMonthYear
+    INTEGER, INTENT(IN) :: iDateSpec, iJulDay
+    CHARACTER(LEN=10) :: cDate
+    INTEGER :: iDay, iMon, iYear, iErr
+    CALL JulianDateToDayMonthYear(iJulDay, iDay, iMon, iYear, iErr)
+    IF (iDateSpec == 1) THEN
+      WRITE(cDate, '(I2.2,A1,I2.2,A1,I4.4)') iDay, '/', iMon, '/', iYear
+    ELSE
+      WRITE(cDate, '(I2.2,A1,I2.2,A1,I4.4)') iMon, '/', iDay, '/', iYear
+    END IF
+  END FUNCTION DateText
 
-  END SUBROUTINE PreAverageMultiLayer
+
+  FUNCTION RealText(r) RESULT(c)
+    REAL(8), INTENT(IN) :: r
+    CHARACTER(LEN=20) :: c
+    WRITE(c, '(F8.4)') r
+    c = ADJUSTL(c)
+  END FUNCTION RealText
+
 
   ! =====================================================================
   ! Kill - Clean up
@@ -1351,8 +769,8 @@ CONTAINS
     CLASS(IWFM2OBSType), INTENT(INOUT) :: This
 
     CALL This%HeadDiff%Kill()
-    IF (This%lMultiLayer) CALL This%MultiLayer%Kill()
-    IF (This%lModelMode) CALL This%HydReader%Kill()
+    CALL This%MultiLayer%Kill()
+    CALL This%HydReader%Kill()
 
   END SUBROUTINE Kill
 

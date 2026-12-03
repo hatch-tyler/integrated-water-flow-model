@@ -35,6 +35,7 @@ MODULE Class_ResultsExtract
                                     f_cInlineCommentChar
   USE TimeSeriesUtilities  , ONLY: TimeStepType              , &
                                     f_iTimeStampLength        , &
+                                    IsTimeStampValid          , &
                                     IncrementTimeStamp        , &
                                     NPeriods                  , &
                                     CTimeStep_To_RTimeStep
@@ -430,18 +431,18 @@ CONTAINS
     CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(cClean)), TRIM(cSimDir), cAbsPathFileName)
     This%cGWMainFile = cAbsPathFileName
 
-    ! Files 3-11: skip 9 more file entries
-    DO i = 1, 9
+    ! Remaining file entries, then BDT (start date). The number of file entries
+    ! differs between IWFM versions (12 in 2025.0.1747; 13 in 2026.0.1848, which
+    ! added the transport main file): skip entries until the first time stamp.
+    DO i = 1, 30
       CALL SimFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
+      cClean = StripTextUntilCharacter(cLine, f_cInlineCommentChar)
+      CALL CleanSpecialCharacters(cClean)
+      cClean = ADJUSTL(TRIM(cClean))
+      iPos = INDEX(cClean, ' ')
+      IF (iPos > 1) cClean = cClean(1:iPos-1)
+      IF (IsTimeStampValid(cClean(1:f_iTimeStampLength))) EXIT
     END DO
-
-    ! BDT (start date) -- extract first whitespace-delimited token
-    CALL SimFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
-    cClean = StripTextUntilCharacter(cLine, f_cInlineCommentChar)
-    CALL CleanSpecialCharacters(cClean)
-    cClean = ADJUSTL(TRIM(cClean))
-    iPos = INDEX(cClean, ' ')
-    IF (iPos > 1) cClean = cClean(1:iPos-1)
     This%TimeStep%CurrentDateAndTime = cClean
     This%TimeStep%TrackTime = .TRUE.
 
@@ -723,8 +724,10 @@ CONTAINS
         CYCLE
       END IF
       This%Hyd_AtXY(i)%iElement = iElem
-      This%Hyd_AtXY(i)%iNodes   = iNodes
-      This%Hyd_AtXY(i)%rFactors = rCoeff
+      ! (MOVE_ALLOC: the code is compiled with norealloc_lhs, so assigning to an
+      !  unallocated component would leave it empty: every value 0)
+      CALL MOVE_ALLOC(iNodes, This%Hyd_AtXY(i)%iNodes)
+      CALL MOVE_ALLOC(rCoeff, This%Hyd_AtXY(i)%rFactors)
 
       IF (This%Hyd_AtXY(i)%iLayer > This%Stratigraphy%NLayers) THEN
         CALL DefaultLogger%SetLastMessage('Hydrograph '//TRIM(IntToText(This%Hyd_AtXY(i)%ID))// &

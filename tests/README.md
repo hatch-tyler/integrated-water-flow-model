@@ -71,6 +71,12 @@ Layout:
   `rootzone/test_rootzone_api.py` call the library functions no other test
   calls (type IDs, wells, parametric grids, stream flows, overwriting time
   series data, future demands, zone budgets, root zone getters by version).
+- `iwfm2obs/` runs IWFM2OBS (and ResultsExtract) on SampleModel hydrographs
+  printed per layer under one well name: transmissivity-weighted heads at
+  every time step against values computed from the stratigraphy and
+  conductivity, their interpolation to observation times, names starting
+  with C, the former `NAME%k` names, and the inputs that must stop the run.
+  Needs `IWFM2OBS`, `PreProcessor` and `ResultsExtract` next to the library.
 - `SampleModel.run_api(func, inquiry=False)` loads the model through the
   library in its own process and calls a test's function on it
   (`runner_api.py`); `model_api/test_simulation_api.py` uses it to check

@@ -1910,7 +1910,8 @@ CONTAINS
     INTEGER,INTENT(OUT)               :: iStat
     
     !Local variables
-    INTEGER                  :: iDummy,indx,iNSkip,iNNodes,iNLayers,iGWNodeIDs(AppGrid%NNodes),indxNode,indxLayer
+    INTEGER                  :: iDummy,indx,iNSkip,iNNodes,iNLayers,iGWNodeIDs(AppGrid%NNodes),indxNode,indxLayer, &
+                                iLineNumberToRewindTo,iGWReturnFlowDataFlag,iErrorCode1,iErrorCode2
     REAL(8)                  :: rDummy,rHeads(AppGrid%NNodes,Stratigraphy%NLayers),rFactor
     CHARACTER                :: cALine*3000,cOverwriteFileName*1200,cSubsidenceFileName*1200,cVarTimeUnit*6,cBCFileName*1200, &
                                 cUnitFlow*10
@@ -2034,6 +2035,23 @@ CONTAINS
     !Aquifer parameters
     CALL ReadAquiferParameters(Logger,iNLayers,AppGrid,TimeStep,AppGWParamFile,cVarTimeUnit,Nodes,iStat)
     IF (iStat .EQ. -1) GOTO 10
+    
+    !Skip groundwater return flow data, if provided (same test as AppGW_New: return flow
+    !flag, destinations if it is 1, then the initial conditions must follow)
+    iLineNumberToRewindTo = AppGWParamFile%GetLineNumber()
+    iGWReturnFlowDataFlag = 0
+    iErrorCode2           = 0
+    CALL AppGWParamFile%ReadData(iGWReturnFlowDataFlag,iErrorCode1)
+    IF (iGWReturnFlowDataFlag .EQ. 1) CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
+    CALL AppGWParamFile%ReadData(rDummy,iErrorCode1)
+    CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
+    CALL AppGWParamFile%GotoLine(iLineNumberToRewindTo,iStat)  ;  IF (iStat .NE. 0) GOTO 10
+    IF (iErrorCode1+iErrorCode2 .EQ. 0) THEN
+        CALL AppGWParamFile%ReadData(iGWReturnFlowDataFlag,iStat)  ;  IF (iStat .NE. 0) GOTO 10
+        IF (iGWReturnFlowDataFlag .EQ. 1) THEN
+            CALL AppGWParamFile%ReadData(cCountLines,iStat)  ;  IF (iStat .NE. 0) GOTO 10
+        END IF
+    END IF
     
     !Initial conditions
     CALL ReadInitialHeads(Logger,AppGWParamFile,iNNodes,iGWNodeIDs,Stratigraphy,rHeads,iStat)
@@ -6009,7 +6027,7 @@ CONTAINS
                 rUpdateRHS(iGWNode) = rUpdateRHS(iGWNode) + SUM(rFlow)
                 rUpdateCOEFF(1)     = SUM(rUpdateCOEFF_Add) 
   
-                !Update Jacobian (same additions as UpdateCOEFF_SingleComp, at cached storage indices)
+                !Update Jacobian (same additions as UpdateCOEFF, at cached storage indices)
                 ASSOCIATE (pIndex => AppGW%iHFlowCOEFFIndex(:,indxVertex_I,indxElem,indxLayer))
                     IF (pIndex(1) .LT. 0) CALL Matrix%GetCOEFFIndices_SingleComp(f_iGWComp,iGWNode,NVertex,iNodes(1:NVertex),pIndex(1:NVertex))
                     CALL Matrix%UpdateCOEFF_ByIndex(NVertex,pIndex(1:NVertex),rUpdateCOEFF(1:NVertex))

@@ -1,96 +1,122 @@
 C  IWFM2OBS Input File
 C  ==================
-C  Comment lines start with C, c, *, or #
-C  Inline comments use / delimiter
+C  Comment lines start with C, c or * in column 1; inline comments follow " /".
+C  As in IWFM input files, indent data lines: a path starting in column 1
+C  with C (e.g. C2VSimFG.in) would be read as a comment.
 C
-C  *** NEW FORMAT ***
-C  The first data line is the IWFM Simulation main file path.
-C  If provided, IWFM2OBS auto-discovers hydrograph .out files from the
-C  component main files, converts them to SMP format, and uses those for
-C  interpolation. The "Model hydrograph SMP file" lines below are ignored
-C  but each block still needs an observation SMP path to be active.
+C  SIMULATION MAIN FILE (blank = model hydrograph SMP files, see below)
+C  With a simulation main file, IWFM2OBS reads the model's hydrographs
+C  directly: give AUTO as a block's hydrograph file to use the output the
+C  groundwater, stream, tile drain or subsidence main file specifies, or a
+C  ResultsExtract input file to use the output of that ResultsExtract run.
 C
-C  For backward compatibility: if the first data line is "1" or "2",
-C  it is treated as the date format (old format, no model discovery).
+C  HYDROGRAPH NAMES AND LAYERS
+C  Hydrographs are matched to observations by the NAME on their
+C  specification line, which has the same form in the groundwater and
+C  subsidence main files and in ResultsExtract input files:
+C      ID  HYDTYP  LAYER  X  Y  NAME      (HYDTYP 0)
+C      ID  HYDTYP  LAYER  NODE  NAME      (HYDTYP 1)
+C  NAME is the observation ID, LAYER the model layer. A well printed in
+C  several layers has one line per layer, all with the same NAME:
+C      1   0   1   872235.02   3878824.90   C_349836N1189228W001
+C      2   0   2   872235.02   3878824.90   C_349836N1189228W001
+C  For each NAME, IWFM2OBS combines the layers at every model time step,
+C  then interpolates in time to the observation dates:
+C    groundwater heads of a well in the multi-layer observation well file:
+C        transmissivity-weighted average of its layers
+C    subsidence: sum over its layers
+C    otherwise one hydrograph per NAME
+C  (NAME%1, NAME%2, ... from earlier setups is read as NAME in layers 1, 2.)
+C  The combined series at every time step is written to
+C  <output>_ml_continuous.smp for plotting.
 C
-C  SIMULATION MAIN FILE (blank = explicit SMP mode)
-C2VSimFG.in                                     / IWFM simulation main file
+C  Without a simulation main file, each block's model hydrograph SMP file is
+C  interpolated as it is: its IDs must be the observation IDs, and there is
+C  no layer combination (multi-layer target needs the simulation main file).
+C
+     C2VSimFG.in                                     / Simulation main file
 C
 C  DATE FORMAT
 C  1 = dd/mm/yyyy
 C  2 = mm/dd/yyyy
-2                                              / Date format
+     2                                               / Date format
 C
 C  ===========================================================================
 C  GROUNDWATER HEAD HYDROGRAPH (6 lines)
-C  Line 1: Model hydrograph SMP file (ignored in model-discovery mode)
-C  Line 2: Observation SMP file (blank = skip this type)
+C  Line 1: AUTO, a ResultsExtract input file (DATATYPE HEAD), or a model
+C          hydrograph SMP file (blank = skip this type)
+C  Line 2: Observation SMP file
 C  Line 3: Output SMP file
 C  Line 4: Extrapolation threshold (days)
 C  Line 5: PEST instruction file (blank = skip)
 C  Line 6: PEST PCF file (blank = skip)
 C  ===========================================================================
-..\Simulation\Results\GW_Hydrographs.smp       / Model hydrograph SMP file
-GW_obs.smp                                      / Observation SMP file
-GW_sim.smp                                      / Output SMP file
-1.0                                             / Extrapolation threshold (days)
-GW_sim.ins                                      / PEST instruction file (blank=skip)
-pcf_GW_sim.dat                                  / PEST PCF file (blank=skip)
+     AUTO                                            / Model hydrographs
+     GW_obs.smp                                      / Observation SMP file
+     GW_sim.smp                                      / Output SMP file
+     1.0                                             / Extrapolation threshold (days)
+     GW_sim.ins                                      / PEST instruction file (blank=skip)
+     pcf_GW_sim.dat                                  / PEST PCF file (blank=skip)
 C
 C  ===========================================================================
 C  STREAM HYDROGRAPH (6 lines)
 C  ===========================================================================
-..\Simulation\Results\Stream_Hydrographs.smp    / Model hydrograph SMP file
-ST_obs.smp                                      / Observation SMP file
-ST_sim.smp                                      / Output SMP file
-1.0                                             / Extrapolation threshold (days)
-ST_sim.ins                                      / PEST instruction file (blank=skip)
-pcf_ST_sim.dat                                  / PEST PCF file (blank=skip)
+     AUTO                                            / Model hydrographs
+     ST_obs.smp                                      / Observation SMP file
+     ST_sim.smp                                      / Output SMP file
+     1.0                                             / Extrapolation threshold (days)
+     ST_sim.ins                                      / PEST instruction file (blank=skip)
+     pcf_ST_sim.dat                                  / PEST PCF file (blank=skip)
 C
 C  ===========================================================================
 C  TILE DRAIN HYDROGRAPH (6 lines, blank first line = skip)
 C  ===========================================================================
-                                                / Model hydrograph SMP file
-                                                / Observation SMP file
-                                                / Output SMP file
-                                                / Extrapolation threshold (days)
-                                                / PEST instruction file
-                                                / PEST PCF file
+                                                     / Model hydrographs
+                                                     / Observation SMP file
+                                                     / Output SMP file
+                                                     / Extrapolation threshold (days)
+                                                     / PEST instruction file
+                                                     / PEST PCF file
 C
 C  ===========================================================================
 C  SUBSIDENCE HYDROGRAPH (6 lines, blank first line = skip)
+C  Line 1: AUTO, a ResultsExtract input file (DATATYPE SUBSIDENCE...), or a
+C          model hydrograph SMP file
 C  ===========================================================================
-                                                / Model hydrograph SMP file
-                                                / Observation SMP file
-                                                / Output SMP file
-                                                / Extrapolation threshold (days)
-                                                / PEST instruction file
-                                                / PEST PCF file
+                                                     / Model hydrographs
+                                                     / Observation SMP file
+                                                     / Output SMP file
+                                                     / Extrapolation threshold (days)
+                                                     / PEST instruction file
+                                                     / PEST PCF file
 C
 C  ===========================================================================
 C  HEAD DIFFERENCES
 C  Y = compute head differences (reads file path on next line)
 C  N = skip head differences
 C  ===========================================================================
-N                                               / Head differences (Y/N)
-C  head_diff_pairs.dat                          / (Example) Head difference pair file
+     N                                               / Head differences (Y/N)
+C    head_diff_pairs.dat                             / (Example) Head difference pair file
 C
 C  ===========================================================================
 C  MULTI-LAYER TARGET
-C  Y = enable transmissivity-weighted depth averaging for GW heads
-C  N = skip multi-layer processing
-C  If Y, provide 5 file paths:
-C    1. Observation well file (Name, X, Y, Element, BOS, TOS, OverwriteLayer)
-C    2. IWFM element connectivity file
-C    3. IWFM node coordinates file
-C    4. IWFM stratigraphy file
-C    5. IWFM groundwater main file (for hydraulic conductivity)
-C  Output format: GW_MultiLayer.out with per-layer T and screen TOS/BOS
-C  PEST .ins format: WLT{well:05d}_{timestep:05d} at columns 50:60
+C  Y = average the heads of the layers each listed well screens, weighted by
+C      transmissivity; N = no averaging
+C  If Y, two more lines:
+C    1. Observation well file: one header line, then per well (tab or blank
+C       delimited)  NAME  X  Y  ELEMENT  BOS  TOS  LAYER
+C         X, Y      well location (times FACTXY = model coordinates)
+C         ELEMENT   model element containing the well
+C         BOS, TOS  bottom and top of screen elevation (model units)
+C         LAYER     -1: weight the layers by the transmissivity of the
+C                       screened part of each aquifer layer (thickness x Kh)
+C                   k : layer k only
+C    2. FACTXY: factor converting the well coordinates to model units
+C  The grid, stratigraphy (number of layers) and hydraulic conductivity are
+C  read from the simulation's preprocessor binary file and groundwater main
+C  file. Every layer a well's weights use needs a groundwater hydrograph of
+C  that well (same NAME) in that layer.
 C  ===========================================================================
-N                                               / Multi-layer target (Y/N)
-C  obs_wells.dat                                / Observation well locations + screen intervals
-C  ..\PreProcessor\Elements.dat                 / IWFM element connectivity
-C  ..\PreProcessor\Nodes.dat                    / IWFM node coordinates
-C  ..\PreProcessor\Stratigraphy.dat             / Layer elevations
-C  ..\Simulation\Groundwater.dat                / GW main file (for HK values)
+     N                                               / Multi-layer target (Y/N)
+C    obs_wells.dat                                   / Observation well file
+C    3.2808                                          / FACTXY

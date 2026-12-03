@@ -159,6 +159,7 @@ $script:ExitCode = 0
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SourceDir = $ScriptDir
 $BuildPath = Join-Path $SourceDir $BuildDir
+$BuildDirGiven = $PSBoundParameters.ContainsKey('BuildDir')   # (inside a function $PSBoundParameters is the function's)
 $BinDir = Join-Path $SourceDir "Bin"
 
 # Banner
@@ -333,7 +334,7 @@ function Initialize-BuildEnvironment {
 
     # A non-default compiler gets its own build directory (own CMake cache)
     # unless the caller chose one explicitly.
-    if ($FortranCompiler -and -not $PSBoundParameters.ContainsKey('BuildDir') -and $script:IFXVersion) {
+    if ($FortranCompiler -and -not $script:BuildDirGiven -and $script:IFXVersion) {
         $script:BuildPath = Join-Path $SourceDir "build-ifx-$script:IFXVersion"
     }
 

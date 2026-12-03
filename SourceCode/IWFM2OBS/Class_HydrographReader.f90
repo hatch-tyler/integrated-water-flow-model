@@ -1,7 +1,15 @@
 !***********************************************************************
 !  IWFM2OBS - Class_HydrographReader
 !  Model file discovery (simulation main → component files → .out paths)
-!  and hydrograph .out file reading with conversion to temp SMP files.
+!  and reading of hydrograph output files into memory.
+!
+!  Hydrographs are identified as IWFM specifies them, in the groundwater
+!  and subsidence main files and in ResultsExtract input files alike:
+!    ID  HYDTYP  LAYER  X/NODE  [Y]  NAME
+!  NAME is the observation (well) name and LAYER the model layer, so a
+!  well printed in several layers has one line per layer with the same
+!  name. (A name ending in "%<LAYER>", the former convention, is read as
+!  the name without that suffix.)
 !
 !  Ports the model-file-parsing functionality from the old iwfm2obs
 !  (iwfm2obs_2015) into a reusable, modern Fortran module that
@@ -54,7 +62,7 @@ MODULE Class_HydrographReader
     INTEGER              :: iNHyd   = 0         ! number of hydrographs
     CHARACTER(LEN=500)   :: cOutFilePath = ' '   ! .out file path
     CHARACTER(LEN=25), ALLOCATABLE :: cHydIDs(:) ! bore IDs from component main
-    INTEGER, ALLOCATABLE :: iLayers(:)           ! IOUTHL layer numbers (GW/subsid only)
+    INTEGER, ALLOCATABLE :: iLayers(:)           ! layer numbers (GW/subsidence; 0 otherwise)
     LOGICAL              :: lActive = .FALSE.
   END TYPE HydFileInfoType
 
@@ -65,6 +73,7 @@ MODULE Class_HydrographReader
     CHARACTER(LEN=500)  :: cSimMainFile = ' '
     CHARACTER(LEN=500)  :: cWorkDir     = ' '
     CHARACTER(LEN=500)  :: cSimDir      = ' '  ! Simulation main file directory
+    CHARACTER(LEN=500)  :: cPPBinaryFile = ' '
     CHARACTER(LEN=500)  :: cGWMainFile  = ' '
     CHARACTER(LEN=500)  :: cStreamMainFile = ' '
     CHARACTER(LEN=500)  :: cTileDrainFile = ' '
@@ -72,23 +81,24 @@ MODULE Class_HydrographReader
     TYPE(HydFileInfoType) :: HydInfo(iHR_NUMHYD)
     ! Simulation time info
     CHARACTER(LEN=10)   :: cTimeUnit  = ' '
+    CHARACTER(LEN=16)   :: cBeginDateTime = ' '  ! BDT, e.g. 09/30/1973_24:00
+    CHARACTER(LEN=16)   :: cEndDateTime   = ' '  ! EDT
     INTEGER             :: iStartDay  = 0
     INTEGER             :: iStartMon  = 0
     INTEGER             :: iStartYr   = 0
     INTEGER             :: iDateSpec  = 2  ! 1=dd/mm, 2=mm/dd
     LOGICAL             :: lDiscovered = .FALSE.
-    CHARACTER(LEN=500)  :: cWellSpecFile = ' '  ! well_specs.dat path (for ResultsExtract fallback)
-    INTEGER             :: iNLayers = 4         ! Number of model layers
     ! In-memory model data (populated by ReadDotOutFileDirect)
     REAL(8), ALLOCATABLE    :: rModelData(:,:)   ! (iNTimes, iNFiltered)
     INTEGER, ALLOCATABLE    :: iModelDays(:)     ! Julian days per timestep
     INTEGER, ALLOCATABLE    :: iModelSecs(:)     ! Seconds per timestep
     INTEGER                 :: iNTimes = 0
-    CHARACTER(LEN=25), ALLOCATABLE :: cFilteredIDs(:) ! IDs of stored hydrographs
+    CHARACTER(LEN=25), ALLOCATABLE :: cFilteredIDs(:) ! names of stored hydrographs (upper case)
+    INTEGER, ALLOCATABLE    :: iFilteredLayers(:) ! their layers (0: not layered / all layers)
     INTEGER                 :: iNFiltered = 0
   CONTAINS
     PROCEDURE, PASS :: DiscoverModelFiles
-    PROCEDURE, PASS :: ReadHydrographToSMP
+    PROCEDURE, PASS :: ReadResultsExtractInput
     PROCEDURE, PASS :: ReadHydrographData
     PROCEDURE, PASS :: Kill
   END TYPE HydrographReaderType
@@ -133,6 +143,33 @@ CONTAINS
     iStart = SCAN(cLine(1:iEnd), ' '//CHAR(9), BACK=.TRUE.) + 1
     cTok   = cLine(iStart:iEnd)
   END FUNCTION LastToken
+
+
+  ! =====================================================================
+  ! ParseHydSpec - Name and layer from a hydrograph specification line
+  !   "ID HYDTYP LAYER X Y NAME" or "ID HYDTYP LAYER NODE NAME"
+  !   A trailing "%<LAYER>" on the name is dropped (former convention).
+  ! =====================================================================
+  SUBROUTINE ParseHydSpec(cLine, i, cDefault, cName, iLayer)
+    CHARACTER(LEN=*), INTENT(IN)  :: cLine, cDefault
+    INTEGER,          INTENT(IN)  :: i
+    CHARACTER(LEN=*), INTENT(OUT) :: cName
+    INTEGER,          INTENT(OUT) :: iLayer
+    INTEGER          :: iID, iHydTyp, iErr, n
+    CHARACTER(LEN=12) :: cSuffix
+
+    READ(cLine, *, IOSTAT=iErr) iID, iHydTyp, iLayer
+    IF (iErr /= 0) iLayer = 0
+    cName = LastToken(cLine)
+    IF (iLayer > 0) THEN
+      cSuffix = '%'//IntToText(iLayer)
+      n = LEN_TRIM(cName) - LEN_TRIM(cSuffix)
+      IF (n > 0) THEN
+        IF (cName(n+1:) == cSuffix) cName = cName(1:n)
+      END IF
+    END IF
+    IF (LEN_TRIM(cName) == 0) WRITE(cName, '(A,I0)') TRIM(cDefault), i
+  END SUBROUTINE ParseHydSpec
 
 
   ! =====================================================================
@@ -256,8 +293,11 @@ CONTAINS
     CALL SimFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
     CALL SimFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
 
-    ! File 1: preprocessor output (skip)
+    ! File 1: preprocessor binary output
     CALL SimFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
+    CALL StripAndClean(cLine, cClean)
+    CALL EstablishAbsolutePathFileName(TRIM(cClean), TRIM(cSimDir), cAbsPath)
+    This%cPPBinaryFile = cAbsPath
 
     ! File 2: GW main file
     CALL SimFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
@@ -281,6 +321,7 @@ CONTAINS
       CALL StripAndClean(cLine, cClean)
       iPos = INDEX(cClean, ' ')
       IF (iPos > 1) cClean = cClean(1:iPos-1)
+      This%cBeginDateTime = cClean
       iPos = SCAN(cClean, '_')
       IF (iPos > 0) cClean = cClean(1:iPos-1)
       CALL ParseDateFromString(cClean, iDateSpec, This%iStartDay, This%iStartMon, &
@@ -309,6 +350,11 @@ CONTAINS
     ELSE
       This%cTimeUnit = TRIM(cClean)
     END IF
+
+    ! End date (EDT)
+    CALL SimFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) RETURN
+    CALL StripAndClean(cLine, cClean)
+    This%cEndDateTime = cClean
 
     CALL SimFile%Kill()
 
@@ -369,9 +415,6 @@ CONTAINS
     CHARACTER(LEN=500)  :: cGWDir, cPath
     CHARACTER(:), ALLOCATABLE :: cAbsPath
     INTEGER :: iErr, i, iPos, iNOUTH
-    INTEGER :: iID, iHydTyp, iOutHL
-    REAL(8) :: rX, rY
-    CHARACTER(LEN=25) :: cName
     LOGICAL :: lFound
 
     iStat = 0
@@ -468,28 +511,8 @@ CONTAINS
       DO i = 1, iNOUTH
         CALL GWFile%ReadData(cLine, iStat)
         IF (iStat == -1) EXIT
-        ! Parse: ID HYDTYP IOUTHL X Y NAME  or  ID HYDTYP IOUTHL IOUTH NAME
-        READ(cLine, *, IOSTAT=iErr) iID, iHydTyp, iOutHL
-        IF (iErr /= 0) THEN
-          iOutHL = 1
-          iHydTyp = 0
-        END IF
-
-        ! Extract the name (last token on the line)
-        cName = ' '
-        IF (iHydTyp == 0) THEN
-          ! Format: ID HYDTYP IOUTHL X Y NAME
-          READ(cLine, *, IOSTAT=iErr) iID, iHydTyp, iOutHL, rX, rY, cName
-        ELSE
-          ! Format: ID HYDTYP IOUTHL IOUTH NAME
-          READ(cLine, *, IOSTAT=iErr) iID, iHydTyp, iOutHL, iID, cName
-        END IF
-        IF (iErr /= 0) THEN
-          WRITE(cName, '(A,I0)') 'HYD', i
-        END IF
-
-        This%HydInfo(iHR_GWHEAD)%cHydIDs(i) = ADJUSTL(TRIM(cName))
-        This%HydInfo(iHR_GWHEAD)%iLayers(i) = iOutHL
+        CALL ParseHydSpec(cLine, i, 'HYD', This%HydInfo(iHR_GWHEAD)%cHydIDs(i), &
+                          This%HydInfo(iHR_GWHEAD)%iLayers(i))
       END DO
     END IF
 
@@ -665,7 +688,6 @@ CONTAINS
     CHARACTER(LEN=500) :: cPath
     CHARACTER(:), ALLOCATABLE :: cAbsPath
     INTEGER :: iErr, i, iNOUTS, iFallback
-    INTEGER :: iID, iHydTyp, iOutHL
     LOGICAL :: lFound
 
     iStat = 0
@@ -718,13 +740,8 @@ CONTAINS
       DO i = 1, iNOUTS
         CALL SBFile%ReadData(cLine, iStat)
         IF (iStat == -1) EXIT
-        ! "ID HYDTYP IOUTSL X Y NAME" or "ID HYDTYP IOUTSL NODE NAME": name is the last word
-        READ(cLine, *, IOSTAT=iErr) iID, iHydTyp, iOutHL
-        IF (iErr /= 0) iOutHL = 1
-        This%HydInfo(iHR_SUBSID)%cHydIDs(i) = LastToken(cLine)
-        IF (LEN_TRIM(This%HydInfo(iHR_SUBSID)%cHydIDs(i)) == 0) &
-          WRITE(This%HydInfo(iHR_SUBSID)%cHydIDs(i), '(A,I0)') 'SUB', i
-        This%HydInfo(iHR_SUBSID)%iLayers(i) = iOutHL
+        CALL ParseHydSpec(cLine, i, 'SUB', This%HydInfo(iHR_SUBSID)%cHydIDs(i), &
+                          This%HydInfo(iHR_SUBSID)%iLayers(i))
       END DO
     END IF
 
@@ -734,129 +751,71 @@ CONTAINS
   END SUBROUTINE ParseSubsidenceMainFile
 
   ! =====================================================================
-  ! ReadDotOutFile - Read hydrograph .out file and write temp SMP
-  !
-  !   Reads IWFM hydrograph output in the appropriate format:
-  !     GW:         READ(iUnit, '(A22,60000F12.4)') ...
-  !     Stream:     READ(iUnit, '(A22,60000F14.2)') ...
-  !     Subsid/TD:  READ(iUnit, '(A22,60000F12.2)') ...
-  !   Skips *-prefixed header rows.
-  !   Writes output as temp SMP file for SMP2SMP consumption.
-  !
-  !   Adapted from old iwfm2obs.f90 lines 510-588
+  ! ReadResultsExtractInput - Take the hydrographs of one type from a
+  !   ResultsExtract input file instead of the model's own output:
+  !     SIMFILE, DATATYPE, OUTFILE, NHYD, FACTXY, then NHYD lines
+  !     "ID HYDTYP LAYER X/NODE [Y] NAME"
+  !   (paths relative to the ResultsExtract input file, as it reads them)
   ! =====================================================================
-  SUBROUTINE ReadHydrographToSMP(This, iHydType, cTempSMPFile, iStat)
-    CLASS(HydrographReaderType), INTENT(IN)  :: This
-    INTEGER,                     INTENT(IN)  :: iHydType
-    CHARACTER(LEN=*),            INTENT(IN)  :: cTempSMPFile
-    INTEGER,                     INTENT(OUT) :: iStat
+  SUBROUTINE ReadResultsExtractInput(This, iHydType, cREFile, iStat)
+    CLASS(HydrographReaderType), INTENT(INOUT) :: This
+    INTEGER,                     INTENT(IN)    :: iHydType
+    CHARACTER(LEN=*),            INTENT(IN)    :: cREFile
+    INTEGER,                     INTENT(OUT)   :: iStat
 
-    INTEGER, PARAMETER :: iInUnit = 198, iOutUnit = 199
-    INTEGER, PARAMETER :: MAXHYD = 60000
-    CHARACTER(LEN=21) :: cTimestamp
-    REAL(4), ALLOCATABLE :: rVal(:)
-    INTEGER :: iErr, iNHyd, iTime, j, k, iPos
-    INTEGER :: iDay, iMon, iYr
-    CHARACTER(LEN=1000) :: cLine
+    TYPE(GenericFileType) :: REFile
+    CHARACTER(LEN=1000) :: cLine, cClean, cDir
+    CHARACTER(:), ALLOCATABLE :: cAbsPath
+    INTEGER :: iErr, i, iNHyd, iPos
 
     iStat = 0
+    cDir = cREFile
+    iPos = SCAN(cDir, '/\', BACK=.TRUE.)
+    cDir = cDir(1:iPos)
 
-    IF (.NOT. This%HydInfo(iHydType)%lActive) RETURN
-    IF (This%HydInfo(iHydType)%iNHyd <= 0) RETURN
-
-    iNHyd = This%HydInfo(iHydType)%iNHyd
-    ALLOCATE(rVal(iNHyd), STAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot allocate array for '//TRIM(IntToText(iNHyd))// &
-           ' hydrographs', f_iFatal, cModName)
-      iStat = -1; RETURN
+    CALL REFile%New(FileName=cREFile, InputFile=.TRUE., IsTSFile=.FALSE., &
+                    Descriptor='ResultsExtract input', iStat=iStat)
+    IF (iStat == -1) RETURN
+    CALL REFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) GOTO 10     ! SIMFILE
+    CALL REFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) GOTO 10     ! DATATYPE
+    CALL StripAndClean(cLine, cClean)
+    cClean = UpperCase(cClean)
+    IF ((iHydType == iHR_GWHEAD .AND. cClean /= 'HEAD') .OR. &
+        (iHydType == iHR_SUBSID .AND. cClean(1:10) /= 'SUBSIDENCE') .OR. &
+        (iHydType /= iHR_GWHEAD .AND. iHydType /= iHR_SUBSID)) THEN
+      CALL DefaultLogger%SetLastMessage('ResultsExtract output of type '//TRIM(cClean)// &
+           ' does not fit this hydrograph block: '//TRIM(cREFile), f_iFatal, cModName)
+      iStat = -1; GOTO 10
     END IF
-
-    ! Open the .out file
-    OPEN(UNIT=iInUnit, FILE=NativePathName(This%HydInfo(iHydType)%cOutFilePath), &
-         STATUS='OLD', IOSTAT=iErr)
-    IF (iErr /= 0) THEN
-      CALL DefaultLogger%SetLastMessage('Cannot open .out file: '// &
-           TRIM(This%HydInfo(iHydType)%cOutFilePath), f_iFatal, cModName)
-      DEALLOCATE(rVal)
-      iStat = -1; RETURN
+    CALL REFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) GOTO 10     ! OUTFILE
+    CALL StripAndClean(cLine, cClean)
+    CALL EstablishAbsolutePathFileName(TRIM(cClean), TRIM(cDir), cAbsPath)
+    CALL REFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) GOTO 10     ! NHYD
+    CALL StripAndClean(cLine, cClean)
+    READ(cClean, *, IOSTAT=iErr) iNHyd
+    IF (iErr /= 0 .OR. iNHyd <= 0) THEN
+      CALL DefaultLogger%SetLastMessage('Invalid NHYD in '//TRIM(cREFile), f_iFatal, cModName)
+      iStat = -1; GOTO 10
     END IF
+    CALL REFile%ReadData(cLine, iStat)  ;  IF (iStat == -1) GOTO 10     ! FACTXY
 
-    ! Skip *-prefixed header lines
-    DO
-      READ(iInUnit, '(A)', IOSTAT=iErr) cLine
-      IF (iErr /= 0) THEN
-        CLOSE(iInUnit); DEALLOCATE(rVal); iStat = -1; RETURN
-      END IF
-      cLine = ADJUSTL(cLine)
-      IF (cLine(1:1) /= '*') THEN
-        BACKSPACE(iInUnit)
-        EXIT
-      END IF
-    END DO
-
-    ! Open temp SMP output
-    OPEN(UNIT=iOutUnit, FILE=NativePathName(cTempSMPFile), STATUS='REPLACE', IOSTAT=iErr)
-    IF (iErr /= 0) THEN
-      CLOSE(iInUnit); DEALLOCATE(rVal)
-      CALL DefaultLogger%SetLastMessage('Cannot create temp SMP: '//TRIM(cTempSMPFile), &
-           f_iFatal, cModName)
-      iStat = -1; RETURN
-    END IF
-
-    ! Read data lines and compute dates
-    iTime = 0
-    DO
-      iTime = iTime + 1
-      rVal = 0.0
-
-      ! Read: first 21 chars = timestamp, rest = values
-      SELECT CASE (iHydType)
-      CASE (iHR_GWHEAD)
-        READ(iInUnit, '(A21,1X,60000F12.4)', IOSTAT=iErr) cTimestamp, (rVal(j), j=1,iNHyd)
-      CASE (iHR_STREAM)
-        READ(iInUnit, '(A21,1X,60000F14.2)', IOSTAT=iErr) cTimestamp, (rVal(j), j=1,iNHyd)
-      CASE DEFAULT  ! SUBSID, TILEDR
-        READ(iInUnit, '(A21,1X,60000F12.2)', IOSTAT=iErr) cTimestamp, (rVal(j), j=1,iNHyd)
-      END SELECT
-
-      IF (iErr /= 0) EXIT
-
-      ! Parse date directly from timestamp (MM/DD/YYYY_HH:MM)
-      cLine = ADJUSTL(TRIM(cTimestamp))
-      iPos = SCAN(cLine, '_')
-      IF (iPos > 0) cLine = cLine(1:iPos-1)
-      CALL ParseDateFromString(cLine, This%iDateSpec, iDay, iMon, iYr, iErr)
-      IF (iErr /= 0) THEN
-        CALL ComputeDateJulian(This%cTimeUnit, iTime, This%iStartDay, This%iStartMon, &
-             This%iStartYr, iDay, iMon, iYr, iErr)
-      END IF
-
-      ! Write SMP records for each hydrograph
-      DO j = 1, iNHyd
-        IF (ALLOCATED(This%HydInfo(iHydType)%cHydIDs)) THEN
-          IF (This%iDateSpec == 1) THEN
-            WRITE(iOutUnit, 850) TRIM(This%HydInfo(iHydType)%cHydIDs(j)), &
-                 iDay, iMon, iYr, DBLE(rVal(j))
-          ELSE
-            WRITE(iOutUnit, 850) TRIM(This%HydInfo(iHydType)%cHydIDs(j)), &
-                 iMon, iDay, iYr, DBLE(rVal(j))
-          END IF
-        END IF
+    ASSOCIATE (Info => This%HydInfo(iHydType))
+      IF (ALLOCATED(Info%cHydIDs)) DEALLOCATE(Info%cHydIDs)
+      IF (ALLOCATED(Info%iLayers)) DEALLOCATE(Info%iLayers)
+      ALLOCATE(Info%cHydIDs(iNHyd), Info%iLayers(iNHyd))
+      DO i = 1, iNHyd
+        CALL REFile%ReadData(cLine, iStat)
+        IF (iStat == -1) EXIT
+        CALL ParseHydSpec(cLine, i, 'HYD', Info%cHydIDs(i), Info%iLayers(i))
       END DO
-    END DO
+      Info%cOutFilePath = cAbsPath
+      Info%iNHyd        = iNHyd
+      Info%lActive      = (iStat == 0)
+    END ASSOCIATE
 
-850 FORMAT(1X,A,10X,I2.2,'/',I2.2,'/',I4.4,'   00:00:00 ',1PG14.7)
+10  CALL REFile%Kill()
+  END SUBROUTINE ReadResultsExtractInput
 
-    CLOSE(iInUnit)
-    CLOSE(iOutUnit)
-    DEALLOCATE(rVal)
-
-    iTime = iTime - 1  ! Subtract failed read
-    CALL DefaultLogger%LogMessage('  Read '//TRIM(IntToText(iTime))//' timesteps from '// &
-         TRIM(This%HydInfo(iHydType)%cOutFilePath), f_iInfo, cModName)
-
-  END SUBROUTINE ReadHydrographToSMP
 
   ! =====================================================================
   ! ReadDotOutFileDirect - Read .out file directly into memory
@@ -874,8 +833,7 @@ CONTAINS
     INTEGER,                     INTENT(OUT)   :: iStat
 
     INTEGER, PARAMETER :: iInUnit = 198
-    INTEGER, PARAMETER :: iWSUnit = 199
-    REAL(4), ALLOCATABLE :: rVal(:)
+    REAL(8), ALLOCATABLE :: rVal(:)
     INTEGER, ALLOCATABLE :: iColMap(:)
     CHARACTER(LEN=25), ALLOCATABLE :: cObsSorted(:)
     INTEGER, ALLOCATABLE :: iObsOrder(:)
@@ -884,10 +842,6 @@ CONTAINS
     CHARACTER(LEN=1000) :: cLine
     INTEGER :: iErr, iNHyd, j, k, iTime, iNTimes, iPos
     INTEGER :: iDay, iMon, iYr, iJulian
-    ! ResultsExtract fallback variables
-    INTEGER :: iOutFileNHyd, iNWells, iL
-    CHARACTER(LEN=25), ALLOCATABLE :: cWellSpecIDs(:)
-    LOGICAL :: lRebuildColMap
     ! HDF5/DSS support
     INTEGER :: iFileType
     TYPE(RealTSDataInFileType) :: HydInFile
@@ -908,6 +862,7 @@ CONTAINS
     IF (ALLOCATED(This%iModelDays))   DEALLOCATE(This%iModelDays)
     IF (ALLOCATED(This%iModelSecs))   DEALLOCATE(This%iModelSecs)
     IF (ALLOCATED(This%cFilteredIDs)) DEALLOCATE(This%cFilteredIDs)
+    IF (ALLOCATED(This%iFilteredLayers)) DEALLOCATE(This%iFilteredLayers)
 
     ! ---- Detect file format from extension ----
     ! Only reads the file IWFM or ResultsExtract actually produced.
@@ -967,101 +922,6 @@ CONTAINS
       REWIND(iInUnit)
     END IF
 
-    ! ---- Check if well_specs.dat provides a different column mapping ----
-    ! Only applies to GW heads — ResultsExtract may produce .out files with
-    ! well_specs-based columns instead of the GW main file's hydrograph list.
-    lRebuildColMap = .FALSE.
-    iOutFileNHyd = 0
-    IF (iHydType == iHR_GWHEAD .AND. LEN_TRIM(This%cWellSpecFile) > 0) THEN
-      ! Count wells in well_specs.dat
-      iNWells = 0
-      OPEN(UNIT=iWSUnit, FILE=NativePathName(This%cWellSpecFile), STATUS='OLD', IOSTAT=iErr)
-      IF (iErr == 0) THEN
-        READ(iWSUnit, '(A)', IOSTAT=iErr) cLine  ! skip header
-        DO
-          READ(iWSUnit, '(A)', IOSTAT=iErr) cLine
-          IF (iErr /= 0) EXIT
-          IF (LEN_TRIM(cLine) > 0) iNWells = iNWells + 1
-        END DO
-        CLOSE(iWSUnit)
-        iOutFileNHyd = iNWells * This%iNLayers
-      END IF
-    END IF
-
-    IF (iOutFileNHyd > 0 .AND. iOutFileNHyd /= iNHyd) THEN
-      CALL DefaultLogger%LogMessage('  well_specs count ('// &
-           TRIM(IntToText(iOutFileNHyd))//') differs from GW main ('// &
-           TRIM(IntToText(iNHyd))//'). Building well_specs-based mapping.', &
-           f_iInfo, cModName)
-
-      IF (LEN_TRIM(This%cWellSpecFile) > 0) THEN
-        iNWells = 0
-        ! Count wells in well_specs.dat (header + data lines)
-        OPEN(UNIT=iWSUnit, FILE=NativePathName(This%cWellSpecFile), STATUS='OLD', IOSTAT=iErr)
-        IF (iErr == 0) THEN
-          READ(iWSUnit, '(A)', IOSTAT=iErr) cLine  ! skip header
-          DO
-            READ(iWSUnit, '(A)', IOSTAT=iErr) cLine
-            IF (iErr /= 0) EXIT
-            IF (LEN_TRIM(cLine) > 0) iNWells = iNWells + 1
-          END DO
-          REWIND(iWSUnit)
-
-          IF (iNWells * This%iNLayers == iOutFileNHyd) THEN
-            ! Well count × layers matches .out column count — build new HydIDs
-            iNHyd = iOutFileNHyd
-            This%HydInfo(iHydType)%iNHyd = iNHyd
-
-            IF (ALLOCATED(This%HydInfo(iHydType)%cHydIDs)) &
-                DEALLOCATE(This%HydInfo(iHydType)%cHydIDs)
-            IF (ALLOCATED(This%HydInfo(iHydType)%iLayers)) &
-                DEALLOCATE(This%HydInfo(iHydType)%iLayers)
-            ALLOCATE(This%HydInfo(iHydType)%cHydIDs(iNHyd), &
-                     This%HydInfo(iHydType)%iLayers(iNHyd), STAT=iErr)
-
-            READ(iWSUnit, '(A)', IOSTAT=iErr) cLine  ! skip header again
-            j = 0
-            DO
-              READ(iWSUnit, '(A)', IOSTAT=iErr) cLine
-              IF (iErr /= 0) EXIT
-              IF (LEN_TRIM(cLine) == 0) CYCLE
-              ! Parse first field (well name) — tab-delimited
-              cID = ADJUSTL(cLine(1:MIN(25, INDEX(cLine, CHAR(9))-1)))
-              IF (LEN_TRIM(cID) == 0) cID = ADJUSTL(cLine(1:25))
-              ! Generate NAME%1, NAME%2, ..., NAME%N_LAYERS
-              DO iL = 1, This%iNLayers
-                j = j + 1
-                IF (j > iNHyd) EXIT
-                WRITE(This%HydInfo(iHydType)%cHydIDs(j), '(A,A1,I1)') &
-                      TRIM(cID), '%', iL
-                This%HydInfo(iHydType)%iLayers(j) = iL
-              END DO
-            END DO
-
-            lRebuildColMap = .TRUE.
-            CALL DefaultLogger%LogMessage('  Built '//TRIM(IntToText(iNHyd))// &
-                 ' hydrograph IDs from well_specs ('// &
-                 TRIM(IntToText(iNWells))//' wells x '// &
-                 TRIM(IntToText(This%iNLayers))//' layers)', f_iInfo, cModName)
-          ELSE
-            CALL DefaultLogger%LogMessage('  well_specs wells ('//TRIM(IntToText(iNWells))// &
-                 ') x layers ('//TRIM(IntToText(This%iNLayers))// &
-                 ') = '//TRIM(IntToText(iNWells*This%iNLayers))// &
-                 ' does not match .out columns ('// &
-                 TRIM(IntToText(iOutFileNHyd))//')', f_iWarn, cModName)
-          END IF
-
-          CLOSE(iWSUnit)
-        ELSE
-          CALL DefaultLogger%LogMessage('  Cannot open well_specs file: '// &
-               TRIM(This%cWellSpecFile), f_iWarn, cModName)
-        END IF
-      ELSE
-        CALL DefaultLogger%LogMessage('  No well_specs file available for fallback', &
-             f_iWarn, cModName)
-      END IF
-    END IF
-
     ! ---- Step 1: Build sorted obs ID list for binary search ----
     ALLOCATE(cObsSorted(iNObsIDs), iObsOrder(iNObsIDs), STAT=iErr)
     IF (iErr /= 0) THEN
@@ -1106,11 +966,14 @@ CONTAINS
     END IF
 
     ! Build filtered ID list
-    ALLOCATE(This%cFilteredIDs(This%iNFiltered), STAT=iErr)
+    ALLOCATE(This%cFilteredIDs(This%iNFiltered), This%iFilteredLayers(This%iNFiltered), STAT=iErr)
+    This%iFilteredLayers = 0
     DO j = 1, iNHyd
       IF (iColMap(j) > 0) THEN
         This%cFilteredIDs(iColMap(j)) = &
              UpperCase(ADJUSTL(TRIM(This%HydInfo(iHydType)%cHydIDs(j))))
+        IF (ALLOCATED(This%HydInfo(iHydType)%iLayers)) &
+          This%iFilteredLayers(iColMap(j)) = This%HydInfo(iHydType)%iLayers(j)
       END IF
     END DO
 
@@ -1232,11 +1095,11 @@ CONTAINS
         rVal = 0.0
         SELECT CASE (iHydType)
         CASE (iHR_GWHEAD)
-          READ(iInUnit, '(A21,1X,100000F12.4)', IOSTAT=iErr) cJunk, (rVal(j), j=1,iNHyd)
+          READ(iInUnit, '(A21,1X,*(F12.4))', IOSTAT=iErr) cJunk, (rVal(j), j=1,iNHyd)
         CASE (iHR_STREAM)
-          READ(iInUnit, '(A21,1X,100000F14.2)', IOSTAT=iErr) cJunk, (rVal(j), j=1,iNHyd)
+          READ(iInUnit, '(A21,1X,*(F14.2))', IOSTAT=iErr) cJunk, (rVal(j), j=1,iNHyd)
         CASE DEFAULT
-          READ(iInUnit, '(A21,1X,100000F12.2)', IOSTAT=iErr) cJunk, (rVal(j), j=1,iNHyd)
+          READ(iInUnit, '(A21,1X,*(F12.2))', IOSTAT=iErr) cJunk, (rVal(j), j=1,iNHyd)
         END SELECT
 
         IF (iErr /= 0) EXIT
@@ -1264,7 +1127,7 @@ CONTAINS
         ! Copy only matching columns to in-memory array
         DO j = 1, iNHyd
           IF (iColMap(j) > 0) THEN
-            This%rModelData(iTime, iColMap(j)) = DBLE(rVal(j))
+            This%rModelData(iTime, iColMap(j)) = rVal(j)
           END IF
         END DO
       END DO
@@ -1309,6 +1172,7 @@ CONTAINS
     IF (ALLOCATED(This%iModelDays))   DEALLOCATE(This%iModelDays)
     IF (ALLOCATED(This%iModelSecs))   DEALLOCATE(This%iModelSecs)
     IF (ALLOCATED(This%cFilteredIDs)) DEALLOCATE(This%cFilteredIDs)
+    IF (ALLOCATED(This%iFilteredLayers)) DEALLOCATE(This%iFilteredLayers)
     This%iNTimes    = 0
     This%iNFiltered = 0
     This%lDiscovered = .FALSE.
