@@ -87,9 +87,21 @@ COV_SKIP_BUILD=1 tests/coverage/run_coverage.sh -k supply   # reuse the build
 It builds the fork in `build-cov/` with `IWFM_COVERAGE=ON` (Debug, library
 layout, so the library and the executables share one set of counters), runs
 the tests against the instrumented `Bin/libiwfm_c.so` and writes line and
-branch coverage per source file to `coverage-report/index.html`. Configure
-with `IWFM_RUNTIME_CHECKS=ON` as well to stop at the first out-of-bounds or
-shape-mismatch array access (`-fcheck=all`).
+branch coverage per source file to `coverage-report/index.html`. Procedures
+that no program or library export can call are left out of the figure:
+`coverage/find_unreachable.py` finds them (a call graph over all of
+`SourceCode/`, rooted at the programs and the `BIND(C)` exports; any name a
+procedure uses counts as a call to every procedure, type-bound binding or
+generic of that name, so it can only err towards "reachable") and writes
+`coverage/gcovr_unreachable.cfg`, one entry per procedure with its line range
+and why it is unreachable (e.g. upstream's Newton line search `BackTrack` is
+commented out, so every `ComputeRHS` hanging from it is too). Rerun it after
+an upstream merge and review the diff; `COV_COUNT_UNREACHABLE=1` counts
+everything. These are upstream procedures (or the fork's versions of them, such
+as the DSS-7 wrappers of the legacy heclib calls they make), kept so that
+upstream releases merge cleanly; dead code the fork adds is deleted instead.
+Configure with `IWFM_RUNTIME_CHECKS=ON` as well to stop at the first
+out-of-bounds or shape-mismatch array access (`-fcheck=all`).
 
 A test that documents a known bug is marked `xfail(strict=True)` with the
 reason: the suite passes, and the test turns into a failure ("XPASS") when

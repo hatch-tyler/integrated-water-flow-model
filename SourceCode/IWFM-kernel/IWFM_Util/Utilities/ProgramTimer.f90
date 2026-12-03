@@ -33,30 +33,9 @@
 !
 !***********************************************************************
 MODULE ProgramTimer
-  USE ISO_FORTRAN_ENV, ONLY: OUTPUT_UNIT
   IMPLICIT NONE
 
   PRIVATE
-
-  ! -------------------------------------------------------------
-  ! --- CONSTANTS
-  ! -------------------------------------------------------------
-  INTEGER,PARAMETER :: MAX_SECTION_NAME = 64
-  INTEGER,PARAMETER :: MAX_SECTIONS     = 32
-
-
-  ! -------------------------------------------------------------
-  ! --- SECTION TIMER TYPE
-  ! -------------------------------------------------------------
-  TYPE :: SectionTimerType
-      CHARACTER(LEN=MAX_SECTION_NAME) :: cName           = ''
-      INTEGER                         :: StartValues(8)  = 0
-      INTEGER                         :: EndValues(8)    = 0
-      REAL(8)                         :: rAccumulatedSec = 0.0d0
-      INTEGER                         :: iCallCount      = 0
-      LOGICAL                         :: lRunning        = .FALSE.
-  END TYPE SectionTimerType
-
 
   ! -------------------------------------------------------------
   ! --- PROGRAM TIMER TYPE
@@ -66,17 +45,10 @@ MODULE ProgramTimer
       LOGICAL                  :: lStarted         = .FALSE.
       INTEGER                  :: StartTimeValues(8) = 0
       INTEGER                  :: EndTimeValues(8)   = 0
-      TYPE(SectionTimerType)   :: Sections(MAX_SECTIONS)
-      INTEGER                  :: nSections        = 0
   CONTAINS
       PROCEDURE,PASS :: Start          => Timer_Start
       PROCEDURE,PASS :: Stop           => Timer_Stop
       PROCEDURE,PASS :: GetRunTime     => Timer_GetRunTime
-      PROCEDURE,PASS :: FormatRunTime  => Timer_FormatRunTime
-      PROCEDURE,PASS :: StartSection   => Timer_StartSection
-      PROCEDURE,PASS :: StopSection    => Timer_StopSection
-      PROCEDURE,PASS :: GetSectionTime => Timer_GetSectionTime
-      PROCEDURE,PASS :: PrintReport    => Timer_PrintReport
   END TYPE ProgramTimerType
 
 
@@ -193,184 +165,6 @@ CONTAINS
     Second  = RunTime - Hour*3600.0d0 - Minute*60.0d0
 
   END SUBROUTINE Timer_GetRunTime
-
-
-  ! -------------------------------------------------------------
-  ! --- FORMAT RUN TIME AS STRING
-  ! -------------------------------------------------------------
-  SUBROUTINE Timer_FormatRunTime(this,cRunTimeString)
-    CLASS(ProgramTimerType),INTENT(INOUT) :: this
-    CHARACTER(LEN=*),INTENT(OUT)          :: cRunTimeString
-
-    !Local variables
-    INTEGER          :: Hour,Minute
-    REAL(8)          :: Second
-    CHARACTER(LEN=5) :: CHour,CMinute
-
-    !Stop timer if not already stopped
-    IF (.NOT. this%lStopped) CALL this%Stop()
-
-    CALL this%GetRunTime(Hour,Minute,Second)
-    WRITE (CHour,'(I5)') Hour
-    WRITE (CMinute,'(I5)') Minute
-    CHour   = ADJUSTL(CHour)
-    CMinute = ADJUSTL(CMinute)
-
-    cRunTimeString = 'TOTAL RUN TIME: '
-    IF (Hour .GT. 0) THEN
-        cRunTimeString = TRIM(cRunTimeString)//' '// &
-                         TRIM(CHour)//' HOURS '    // &
-                         TRIM(CMinute)//' MINUTES '
-    ELSE IF (Minute .GT. 0) THEN
-        cRunTimeString = TRIM(cRunTimeString)//' '//TRIM(CMinute)//' MINUTES '
-    END IF
-    WRITE (cRunTimeString,'(A,1X,F6.3,A)') TRIM(cRunTimeString),Second,' SECONDS'
-
-  END SUBROUTINE Timer_FormatRunTime
-
-
-  ! -------------------------------------------------------------
-  ! --- START A NAMED SECTION TIMER
-  ! -------------------------------------------------------------
-  SUBROUTINE Timer_StartSection(this,cSectionName)
-    CLASS(ProgramTimerType),INTENT(INOUT) :: this
-    CHARACTER(LEN=*),INTENT(IN)           :: cSectionName
-
-    !Local variables
-    INTEGER :: indx
-
-    !Look for existing section
-    DO indx=1,this%nSections
-        IF (TRIM(this%Sections(indx)%cName) .EQ. TRIM(cSectionName)) THEN
-            CALL DATE_AND_TIME(VALUES = this%Sections(indx)%StartValues)
-            this%Sections(indx)%lRunning  = .TRUE.
-            this%Sections(indx)%iCallCount = this%Sections(indx)%iCallCount + 1
-            RETURN
-        END IF
-    END DO
-
-    !Not found — create new section
-    IF (this%nSections .GE. MAX_SECTIONS) RETURN
-    this%nSections = this%nSections + 1
-    indx = this%nSections
-    this%Sections(indx)%cName           = cSectionName
-    this%Sections(indx)%rAccumulatedSec = 0.0d0
-    this%Sections(indx)%iCallCount      = 1
-    this%Sections(indx)%lRunning        = .TRUE.
-    CALL DATE_AND_TIME(VALUES = this%Sections(indx)%StartValues)
-
-  END SUBROUTINE Timer_StartSection
-
-
-  ! -------------------------------------------------------------
-  ! --- STOP A NAMED SECTION TIMER
-  ! -------------------------------------------------------------
-  SUBROUTINE Timer_StopSection(this,cSectionName)
-    CLASS(ProgramTimerType),INTENT(INOUT) :: this
-    CHARACTER(LEN=*),INTENT(IN)           :: cSectionName
-
-    !Local variables
-    INTEGER :: indx,iEndValues(8)
-    REAL(8) :: rElapsed
-
-    CALL DATE_AND_TIME(VALUES = iEndValues)
-
-    DO indx=1,this%nSections
-        IF (TRIM(this%Sections(indx)%cName) .EQ. TRIM(cSectionName)) THEN
-            IF (.NOT. this%Sections(indx)%lRunning) RETURN
-            rElapsed = DateTimeToSeconds(iEndValues) - DateTimeToSeconds(this%Sections(indx)%StartValues)
-            this%Sections(indx)%rAccumulatedSec = this%Sections(indx)%rAccumulatedSec + rElapsed
-            this%Sections(indx)%lRunning = .FALSE.
-            this%Sections(indx)%EndValues = iEndValues
-            RETURN
-        END IF
-    END DO
-
-  END SUBROUTINE Timer_StopSection
-
-
-  ! -------------------------------------------------------------
-  ! --- GET ACCUMULATED TIME FOR A NAMED SECTION
-  ! -------------------------------------------------------------
-  SUBROUTINE Timer_GetSectionTime(this,cSectionName,rSeconds)
-    CLASS(ProgramTimerType),INTENT(IN) :: this
-    CHARACTER(LEN=*),INTENT(IN)        :: cSectionName
-    REAL(8),INTENT(OUT)                :: rSeconds
-
-    !Local variables
-    INTEGER :: indx
-
-    rSeconds = 0.0d0
-
-    DO indx=1,this%nSections
-        IF (TRIM(this%Sections(indx)%cName) .EQ. TRIM(cSectionName)) THEN
-            rSeconds = this%Sections(indx)%rAccumulatedSec
-            RETURN
-        END IF
-    END DO
-
-  END SUBROUTINE Timer_GetSectionTime
-
-
-  ! -------------------------------------------------------------
-  ! --- PRINT TIMER REPORT FOR ALL SECTIONS
-  ! -------------------------------------------------------------
-  SUBROUTINE Timer_PrintReport(this,iUnit)
-    CLASS(ProgramTimerType),INTENT(INOUT) :: this
-    INTEGER,OPTIONAL,INTENT(IN)           :: iUnit
-
-    !Local variables
-    INTEGER          :: indx,iOut,Hour,Minute
-    REAL(8)          :: Second,rTotalSec,rPct
-    CHARACTER(LEN=5) :: CHour,CMinute
-
-    !Determine output unit
-    IF (PRESENT(iUnit)) THEN
-        iOut = iUnit
-    ELSE
-        iOut = OUTPUT_UNIT
-    END IF
-
-    !No sections to report
-    IF (this%nSections .EQ. 0) RETURN
-
-    !Stop timer if not already stopped to get total time
-    IF (.NOT. this%lStopped) CALL this%Stop()
-    CALL this%GetRunTime(Hour,Minute,Second)
-    rTotalSec = Hour*3600.0d0 + Minute*60.0d0 + Second
-
-    !Print header
-    WRITE (iOut,'(A)') ''
-    WRITE (iOut,'(A)') REPEAT('*',66)
-    WRITE (iOut,'(A)') 'SECTION TIMING REPORT'
-    WRITE (iOut,'(A)') REPEAT('-',66)
-    WRITE (iOut,'(A40,A8,A12,A6)') 'Section','Calls','Time (s)','%'
-    WRITE (iOut,'(A)') REPEAT('-',66)
-
-    !Print each section
-    DO indx=1,this%nSections
-        IF (rTotalSec .GT. 0.0d0) THEN
-            rPct = 100.0d0 * this%Sections(indx)%rAccumulatedSec / rTotalSec
-        ELSE
-            rPct = 0.0d0
-        END IF
-        WRITE (iOut,'(A40,I8,F12.3,F6.1)') &
-            this%Sections(indx)%cName,      &
-            this%Sections(indx)%iCallCount,  &
-            this%Sections(indx)%rAccumulatedSec, &
-            rPct
-    END DO
-
-    !Print total
-    WRITE (iOut,'(A)') REPEAT('-',66)
-    WRITE (CHour,'(I5)') Hour
-    WRITE (CMinute,'(I5)') Minute
-    CHour   = ADJUSTL(CHour)
-    CMinute = ADJUSTL(CMinute)
-    WRITE (iOut,'(A40,8X,F12.3,A6)') 'Total',rTotalSec,'100.0'
-    WRITE (iOut,'(A)') REPEAT('*',66)
-
-  END SUBROUTINE Timer_PrintReport
 
 
 ! *************************************************************

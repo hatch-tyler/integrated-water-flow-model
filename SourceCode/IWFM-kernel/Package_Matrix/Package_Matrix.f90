@@ -148,7 +148,6 @@ MODULE Package_Matrix
       PROCEDURE,PASS         :: ResetRHSToZero
       PROCEDURE,PASS         :: ResetToZero
       PROCEDURE,PASS         :: UpdateCOEFF
-      PROCEDURE,PASS         :: UpdateCOEFF_SingleComp
       PROCEDURE,PASS         :: GetCOEFFIndices_SingleComp
       PROCEDURE,PASS         :: UpdateCOEFF_ByIndex
       PROCEDURE,PASS         :: PrintCOEFF_In_MatrixForm
@@ -1934,47 +1933,6 @@ CONTAINS
 
 
   ! -------------------------------------------------------------
-  ! --- UPDATE COEFF FOR SINGLE-COMPONENT CASE
-  ! --- Avoids repeated LocateInList calls when all connected nodes
-  ! --- share the same component ID (e.g., all GW nodes).
-  ! -------------------------------------------------------------
-  SUBROUTINE UpdateCOEFF_SingleComp(Matrix,iCompID,iNodeID,nConn,iNodeIDs_Connect,rUpdateValues)
-    CLASS(MatrixType)  :: Matrix
-    INTEGER,INTENT(IN) :: iCompID,iNodeID,nConn,iNodeIDs_Connect(nConn)
-    REAL(8),INTENT(IN) :: rUpdateValues(nConn)
-
-    !Local variables
-    INTEGER :: iOffset,iGlobalNodeID,iGlobalNodeIDs_Connect(nConn),  &
-               indx,indx_S,indx_L,iCount
-
-    !Single LocateInList call for the shared component
-    iOffset = Matrix%iCompGlobalNodeStart(LocateInList(iCompID, Matrix%iComps)) - 1
-
-    !Convert all node IDs using the shared offset
-    iGlobalNodeID = iNodeID + iOffset
-    iGlobalNodeIDs_Connect(1:nConn) = iNodeIDs_Connect(1:nConn) + iOffset
-
-    !Sort the nodes along with update values
-    IF (nConn .GT. 1) CALL ShellSort(iGlobalNodeIDs_Connect,rUpdateValues)
-
-    !Get a pointer to the data for the matrix row that will be updated
-    indx_S = Matrix%NJD(iGlobalNodeID)
-    indx_L = Matrix%NJD(iGlobalNodeID+1) - 1
-
-    !Update values
-    iCount = 1
-    DO indx=indx_S,indx_L
-        IF (Matrix%JND(indx) .EQ. iGlobalNodeIDs_Connect(iCount)) THEN
-            Matrix%COEFF(indx) = Matrix%COEFF(indx) + rUpdateValues(iCount)
-            iCount             = iCount + 1
-            IF (iCount .GT. nConn) EXIT
-        END IF
-    END DO
-
-  END SUBROUTINE UpdateCOEFF_SingleComp
-
-
-  ! -------------------------------------------------------------
   ! --- FIND THE COEFF STORAGE INDEX OF EACH CONNECTION OF A ROW
   ! --- (same component). The sparsity pattern is fixed once the matrix
   ! --- is set up, so callers that update the same row/connections every
@@ -2007,7 +1965,7 @@ CONTAINS
 
   ! -------------------------------------------------------------
   ! --- ADD VALUES TO COEFF AT PRE-COMPUTED STORAGE INDICES
-  ! --- Equivalent to UpdateCOEFF_SingleComp for distinct connections
+  ! --- Equivalent to UpdateCOEFF within one component for distinct connections
   ! --- (each stored entry receives the same single addition).
   ! -------------------------------------------------------------
   SUBROUTINE UpdateCOEFF_ByIndex(Matrix,nConn,iIndices,rUpdateValues)

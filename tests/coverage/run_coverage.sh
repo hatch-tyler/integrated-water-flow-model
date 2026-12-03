@@ -12,6 +12,8 @@
 # Environment: BUILD (default build-cov), COV_OUT (default coverage-report),
 # IWFM_SAMPLE_MODEL_DIR, PYTHONPATH (pywfm), FC/CC (default gfortran/gcc),
 # COV_SKIP_BUILD=1 to reuse the build, COV_JOBS (default: all cores),
+# COV_COUNT_UNREACHABLE=1 to also count the unreachable upstream procedures that
+# gcovr_unreachable.cfg leaves out (regenerate it with find_unreachable.py),
 # COV_PYWFM_TESTS=<pywfm checkout>/tests to also count pywfm's test suite (it calls
 # most library functions; its exact-value regression tests compare against the
 # Intel release library, so some of them fail on a gfortran build: only the
@@ -54,7 +56,11 @@ fi
 set -e
 
 mkdir -p "$OUT"
-gcovr --root "$ROOT" --object-directory "$BUILD" --filter "$ROOT/SourceCode/" \
+# Leave out upstream procedures no program or library export can call (find_unreachable.py
+# lists them, with the reason for each); COV_COUNT_UNREACHABLE=1 counts them too
+EXCL=(--config "$ROOT/tests/coverage/gcovr_unreachable.cfg")
+if [ "${COV_COUNT_UNREACHABLE:-0}" = 1 ]; then EXCL=(); fi
+gcovr "${EXCL[@]}" --root "$ROOT" --object-directory "$BUILD" --filter "$ROOT/SourceCode/" \
       --gcov-executable "${GCOV:-gcov}" --gcov-ignore-errors=no_working_dir_found \
       --gcov-ignore-parse-errors=suspicious_hits.warn \
       --html-details "$OUT/index.html" --txt "$OUT/summary.txt" --json "$OUT/coverage.json" \

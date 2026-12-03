@@ -69,7 +69,6 @@ MODULE MessageLogger
             PrintRunTime                 , &
             MessageArray                 , &
             EchoProgress                 , &
-            GetMessageCounts             , &
             f_iYesEchoProgress           , &
             f_iNoEchoProgress            , &
             f_iSCREEN_FILE               , &
@@ -142,8 +141,6 @@ MODULE MessageLogger
       INTEGER                  :: iInfoCount              = 0
       INTEGER                  :: iWarnCount              = 0
       INTEGER                  :: iFatalCount             = 0
-      LOGICAL                  :: lForceInfoWarnToScreen  = .TRUE.
-      LOGICAL                  :: lTimestamp              = .FALSE.
       INTEGER(8)               :: iLastMessageSeq         = 0        !Sequence number of cLastMessage across all loggers (0 = none)
       LOGICAL                  :: lOwnsLogFile            = .TRUE.   !.FALSE. when writing into another logger's file (see UseLogFileOf); then Kill does not close it
   CONTAINS
@@ -159,7 +156,6 @@ MODULE MessageLogger
       PROCEDURE,PASS :: SetLastMessage_ThreadSafe => Logger_SetLastMessage_ThreadSafe
       PROCEDURE,PASS :: GetLastMessage        => Logger_GetLastMessage
       PROCEDURE,PASS :: GetLogFileUnit        => Logger_GetLogFileUnit
-      PROCEDURE,PASS :: GetMessageCounts      => Logger_GetMessageCounts
       PROCEDURE,PASS :: LogMsg_Single         => Logger_LogSingleMessage
       PROCEDURE,PASS :: LogMsg_Array          => Logger_LogMessageArray
       GENERIC        :: LogMessage            => LogMsg_Single, LogMsg_Array
@@ -167,8 +163,6 @@ MODULE MessageLogger
       PROCEDURE,PASS :: IsLogFileDefined      => Logger_IsLogFileDefined
       PROCEDURE,PASS :: PrintRunTime          => Logger_PrintRunTime
       PROCEDURE,PASS :: EchoProgress          => Logger_EchoProgress
-      PROCEDURE,PASS :: SetForceInfoWarnToScreen => Logger_SetForceInfoWarnToScreen
-      PROCEDURE,PASS :: SetTimestampLogging   => Logger_SetTimestampLogging
   END TYPE MessageLoggerType
 
 
@@ -376,8 +370,6 @@ CONTAINS
     this%iInfoCount            = DummyLogger%iInfoCount
     this%iWarnCount            = DummyLogger%iWarnCount
     this%iFatalCount           = DummyLogger%iFatalCount
-    this%lForceInfoWarnToScreen = DummyLogger%lForceInfoWarnToScreen
-    this%lTimestamp            = DummyLogger%lTimestamp
 
   END SUBROUTINE Logger_Kill
 
@@ -655,20 +647,6 @@ CONTAINS
 
 
   ! -------------------------------------------------------------
-  ! --- GET MESSAGE COUNTS
-  ! -------------------------------------------------------------
-  SUBROUTINE Logger_GetMessageCounts(this,iInfoCount,iWarnCount,iFatalCount)
-    CLASS(MessageLoggerType),INTENT(IN) :: this
-    INTEGER,INTENT(OUT)                 :: iInfoCount,iWarnCount,iFatalCount
-
-    iInfoCount  = this%iInfoCount
-    iWarnCount  = this%iWarnCount
-    iFatalCount = this%iFatalCount
-
-  END SUBROUTINE Logger_GetMessageCounts
-
-
-  ! -------------------------------------------------------------
   ! --- CHECK IF LOG FILE IS ALREADY DEFINED
   ! -------------------------------------------------------------
   FUNCTION Logger_IsLogFileDefined(this) RESULT(lIsDefined)
@@ -678,30 +656,6 @@ CONTAINS
     lIsDefined = (this%iUnitN .NE. f_iLogFile_NOT_Defined)
 
   END FUNCTION Logger_IsLogFileDefined
-
-
-  ! -------------------------------------------------------------
-  ! --- SET FORCE INFO/WARN TO SCREEN FLAG
-  ! -------------------------------------------------------------
-  SUBROUTINE Logger_SetForceInfoWarnToScreen(this,lFlag)
-    CLASS(MessageLoggerType),INTENT(INOUT) :: this
-    LOGICAL,INTENT(IN)                     :: lFlag
-
-    this%lForceInfoWarnToScreen = lFlag
-
-  END SUBROUTINE Logger_SetForceInfoWarnToScreen
-
-
-  ! -------------------------------------------------------------
-  ! --- SET TIMESTAMP LOGGING FLAG
-  ! -------------------------------------------------------------
-  SUBROUTINE Logger_SetTimestampLogging(this,lEnable)
-    CLASS(MessageLoggerType),INTENT(INOUT) :: this
-    LOGICAL,INTENT(IN)                     :: lEnable
-
-    this%lTimestamp = lEnable
-
-  END SUBROUTINE Logger_SetTimestampLogging
 
 
   ! -------------------------------------------------------------
@@ -716,7 +670,6 @@ CONTAINS
     INTEGER                               :: iUnitN,indx,iNMessage,iStat
     LOGICAL                               :: lWillPrintToFile,lWillPrintToScreen
     CHARACTER(LEN=1005)                   :: cSeveralMessages(SIZE(cMessageArray))
-    CHARACTER(LEN=30)                     :: cTimestamp
 
     !Defaults
     lWillPrintToFile   = .FALSE.
@@ -734,24 +687,14 @@ CONTAINS
     END SELECT
     iNMessage = SIZE(cMessageArray)
 
-    !Optional timestamp prefix
-    cTimestamp = ''
-    IF (this%lTimestamp) THEN
-        BLOCK
-            CHARACTER(LEN=30) :: cDate,cTime
-            CALL DATE_AND_TIME(DATE=cDate,TIME=cTime)
-            cTimestamp = '['//cTime(1:2)//':'//cTime(3:4)//':'//cTime(5:6)//'] '
-        END BLOCK
-    END IF
-
     !Copy messages, applying prefix for non-message severity
     IF (iErrorLevel .NE. f_iMessage) THEN
         DO indx=1,iNMessage
-            cSeveralMessages(indx) = TRIM(cTimestamp)//'*   '//TRIM(cMessageArray(indx))
+            cSeveralMessages(indx) = '*   '//TRIM(cMessageArray(indx))
         END DO
     ELSE
         DO indx=1,iNMessage
-            cSeveralMessages(indx) = TRIM(cTimestamp)//TRIM(cMessageArray(indx))
+            cSeveralMessages(indx) = TRIM(cMessageArray(indx))
         END DO
     END IF
 
@@ -784,16 +727,14 @@ CONTAINS
             this%lWarningsGenerated = .TRUE.
             IF (lWillPrintToFile) &
                 CALL WriteFormattedMessage(iUnitN,cFmt,cAdvance,'INFO ',cSeveralMessages,iNMessage,cProgName,.FALSE.)
-            IF (lWillPrintToScreen .OR. this%lForceInfoWarnToScreen) &
-                CALL WriteFormattedMessage(OUTPUT_UNIT,cFmt,cAdvance,'INFO ',cSeveralMessages,iNMessage,cProgName,.FALSE.)
+            CALL WriteFormattedMessage(OUTPUT_UNIT,cFmt,cAdvance,'INFO ',cSeveralMessages,iNMessage,cProgName,.FALSE.)   !Always on screen
 
         CASE (f_iWarn)
             this%iWarnCount = this%iWarnCount + 1
             this%lWarningsGenerated = .TRUE.
             IF (lWillPrintToFile) &
                 CALL WriteFormattedMessage(iUnitN,cFmt,cAdvance,'WARN ',cSeveralMessages,iNMessage,cProgName,.FALSE.)
-            IF (lWillPrintToScreen .OR. this%lForceInfoWarnToScreen) &
-                CALL WriteFormattedMessage(OUTPUT_UNIT,cFmt,cAdvance,'WARN ',cSeveralMessages,iNMessage,cProgName,.FALSE.)
+            CALL WriteFormattedMessage(OUTPUT_UNIT,cFmt,cAdvance,'WARN ',cSeveralMessages,iNMessage,cProgName,.FALSE.)   !Always on screen
 
         CASE (f_iFatal)
             this%iFatalCount = this%iFatalCount + 1
@@ -1258,17 +1199,6 @@ CONTAINS
     END IF
 
   END SUBROUTINE EchoProgress
-
-
-  ! -------------------------------------------------------------
-  ! --- GET MESSAGE COUNTS (wrapper)
-  ! -------------------------------------------------------------
-  SUBROUTINE GetMessageCounts(iInfoCount,iWarnCount,iFatalCount)
-    INTEGER,INTENT(OUT) :: iInfoCount,iWarnCount,iFatalCount
-
-    CALL DefaultLogger%GetMessageCounts(iInfoCount,iWarnCount,iFatalCount)
-
-  END SUBROUTINE GetMessageCounts
 
 
 END MODULE MessageLogger

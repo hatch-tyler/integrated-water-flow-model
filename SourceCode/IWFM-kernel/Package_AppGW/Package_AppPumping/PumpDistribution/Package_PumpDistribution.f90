@@ -62,7 +62,6 @@ MODULE Package_PumpDistribution
       PROCEDURE,PASS :: New
       PROCEDURE,PASS :: Kill
       PROCEDURE,PASS :: IsDefined
-      PROCEDURE,PASS :: GetMethod
       PROCEDURE,PASS :: BeginTimeStep
       PROCEDURE,PASS :: GetHeads
       PROCEDURE,PASS :: GetLastHeads
@@ -156,18 +155,6 @@ CONTAINS
     lDefined = ALLOCATED(PumpDist%Me)
 
   END FUNCTION IsDefined
-
-
-  ! -------------------------------------------------------------
-  ! --- METHOD (PUMPDIST OPTION)
-  ! -------------------------------------------------------------
-  PURE FUNCTION GetMethod(PumpDist) RESULT(iMethod)
-    CLASS(PumpDistributionType),INTENT(IN) :: PumpDist
-    INTEGER                                :: iMethod
-
-    iMethod = PumpDist%iMethod
-
-  END FUNCTION GetMethod
 
 
   ! -------------------------------------------------------------
