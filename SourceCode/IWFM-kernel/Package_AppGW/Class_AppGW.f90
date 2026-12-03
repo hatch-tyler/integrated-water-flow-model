@@ -4880,7 +4880,7 @@ CONTAINS
     !Process subsidence related data    
     IF (lSubsidence_Defined) THEN
         CALL AppSubsidence%ProcessSubsidenceParameters(GWState%Head)
-        CALL AppSubsidence%GetInterbedThickAll(.FALSE.,rInterbedThick) 
+        CALL AppSubsidence%GetTotalInterbedThickAll(rInterbedThick) 
     ELSE
         rInterbedThick = 0.0
     END IF
@@ -5293,6 +5293,10 @@ CONTAINS
     !Convert time unit for tile drain parameters
     IF (AppGW%lTileDrain_Defined)  &
         CALL AppGW%AppTileDrain%ConvertTimeUnit(NewUnit)
+    
+    !Convert time unit for interbed vertical conductivity
+    IF (AppGW%lSubsidence_Defined)  &
+        CALL AppGW%AppSubsidence%ConvertTimeUnit(NewUnit)
   
   END SUBROUTINE ConvertTimeUnit
 

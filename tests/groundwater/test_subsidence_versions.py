@@ -16,12 +16,12 @@ initial heads).
 - v5.0 (Class_AppSubsidence_v50.f90) simulates delayed drainage of NEQ
   interbeds, each discretized in sub-layers of about SUBDZ, with vertical
   conductivity KV. The flow between aquifer and interbed and the compaction
-  are scaled by NEQ, and every coefficient of the interbed's tridiagonal
-  system is proportional to KV or to the storage coefficients. Halving KV and
-  both storage coefficients scales the whole system by 1/2, which leaves the
-  interbed heads unchanged bit for bit (scaling by a power of two is exact),
-  and NEQ = 2 doubles the halved flow and compaction back, exactly. So v5.0
-  with (S/2, KV/2, NEQ 2) must reproduce v5.0 with (S, KV, NEQ 1) exactly.
+  are scaled by NEQ. DC is the thickness of one interbed, so it thins by that
+  interbed's compaction, 1/NEQ of the layer's (upstream thins it by all of
+  it), and the aquifer's skeletal thickness excludes all NEQ interbeds
+  (upstream: one). KV is per time step unless the fork's optional TUNITKV
+  line after the factors gives its time unit; it is then converted to the
+  time step like the aquifer conductivities.
 - v5.0 with NEQ 1 tends to v4.0 as KV grows: the interbed drains with time
   constant S_s (b/2)^2 / KV (b = 10 ft, S_s = 5e-5 1/ft: 1.25e-3 days at
   KV = 1 ft/day), so its lag behind the aquifer, and the difference from
@@ -112,13 +112,29 @@ def test_v51_reproduces_v50(scenarios, v50):
     assert subs.shape == (N_STEPS + 1, 2, 441) and not np.any(subs[0]) and np.abs(subs).max() > 1e-3
 
 
-def test_v50_equivalent_interbeds_scale_exactly(scenarios, v50):
-    """NEQ 2 interbeds with half the storage coefficients and half the vertical
-    conductivity = NEQ 1 with the full values, bit for bit."""
-    m = _run(scenarios, "gw_subs_v50_neq2", _v50("0.5", neq="2.0", scale=0.5))
-    factor_rows = [l.split() for l in h._read(m.sim / gw.SUBS) if len(l.split()) == 7 and l.split()[0] == "3.2808"]  # FX FSCE FSCI FDC FDCMIN FHC FKV
-    assert [(float(r[1]), float(r[2]), float(r[6])) for r in factor_rows] == [(5e-7, 5e-6, 1.0)]
+def test_v50_interbed_thins_by_its_own_compaction(scenarios):
+    """NEQ 2: the final thickness of the representative interbed is 10 ft
+    minus half the layer's cumulative subsidence (the compaction of one of the
+    two interbeds)."""
+    m = _run(scenarios, "gw_subs_v51_neq2", _v50("1.0", neq="2.0", version="5.1", all_subs=ALL_SUBS))
+    _, subs = gw.read_ts_output(_results(m) / "SubsAll.out")
+    assert np.abs(subs).max() > 1e-3
+    rows = [l.split() for l in h._read(_results(m) / "FinalSubsidence.out") if l[:1] not in "Cc*" and "/" not in l]
+    final = np.array([[float(v) for v in r[1:3]] for r in rows if len(r) == 5])
+    assert final.shape == (441, 2)
+    assert np.abs((10.0 - final) - subs[-1].T / 2.0).max() <= 2.5001e-5 + 5e-7
+
+
+def test_v50_kv_time_unit(scenarios, v50):
+    """TUNITKV: KV 1 per 1DAY in a daily model is KV 1 without a time unit,
+    bit for bit; KV 700 per 1WEEK is KV 100 per day (to round-off)."""
+    m = _run(scenarios, "gw_subs_v50_kv1_day", lambda m: gw.convert_subsidence(
+        m, "5.0", interbed_dz="1.0", kv="1.0", neq="1.0", tunit_kv="1DAY"))
     assert not h.output_differences(_results(v50), _results(m))
+    m100 = _run(scenarios, "gw_subs_v50_kv100", _v50("100.0"))
+    week = _run(scenarios, "gw_subs_v50_kv700_week", lambda m: gw.convert_subsidence(
+        m, "5.0", interbed_dz="1.0", kv="700.0", neq="1.0", tunit_kv="1WEEK"))
+    assert _subsidence_difference(m100, week) < 1e-9 < _subsidence_difference(v50, m100)  # round-off of 700 / 7
 
 
 def _subsidence_difference(a, b):

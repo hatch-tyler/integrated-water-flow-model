@@ -37,7 +37,9 @@ MODULE Class_AppSubsidence_v50
                                       IntToText                     , &
                                       FEXP, &
                                    f_cInlineCommentChar
-  USE TimeSeriesUtilities     , ONLY: TimeStepType                  
+  USE TimeSeriesUtilities     , ONLY: TimeStepType                  , &
+                                      IsTimeIntervalValid           , &
+                                      TimeIntervalConversion
   USE Package_Discretization  , ONLY: AppGridType                   , &
                                       StratigraphyType              , &
                                       GetValuesFromParametricGrid   
@@ -79,6 +81,7 @@ MODULE Class_AppSubsidence_v50
       PRIVATE
       LOGICAL             :: lInitHeadsFromGW = .TRUE.      !Are initial interbed heads defined explicitly or gw heads are used instead?
       INTEGER             :: iNSubLayerMax    = 0           !Maximum number of layers for the interbeds
+      CHARACTER(LEN=6)    :: cKvTimeUnit      = ''          !Time unit of Kvsub (blank: per simulation time step, not converted)
       REAL(8),ALLOCATABLE :: Kvsub(:,:)                     !Vertical conductivity of interbeds at each (node,layer)
       REAL(8),ALLOCATABLE :: rNEQ(:,:)                      !Number of equivalent delay interbeds at each (node,layer)
       INTEGER,ALLOCATABLE :: iDataIndex_S(:,:)              !Beginning index within arrays for the start of interbed data at each (node,layer)
@@ -98,6 +101,8 @@ MODULE Class_AppSubsidence_v50
       PROCEDURE,PASS :: ComputeRHS                      => AppSubsidence_v50_ComputeRHS
       PROCEDURE,PASS :: UpdateSubsidence                => AppSubsidence_v50_UpdateSubsidence  
       PROCEDURE,PASS :: AdvanceState                    => AppSubsidence_v50_AdvanceState
+      PROCEDURE,PASS :: GetTotalInterbedThickAll        => AppSubsidence_v50_GetTotalInterbedThickAll
+      PROCEDURE,PASS :: ConvertTimeUnit                 => AppSubsidence_v50_ConvertTimeUnit
   END TYPE AppSubsidence_v50_Type
   
   
@@ -341,6 +346,7 @@ CONTAINS
                                   rPreCompactHead                , &
                                   AppSubsidence%Kvsub            , &
                                   AppSubsidence%rNEQ             , &
+                                  AppSubsidence%cKvTimeUnit      , &
                                   iStat                          )
     IF (iStat .EQ. -1) RETURN
 
@@ -661,18 +667,20 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- READ SUBSIDENCE PARAMETERS
   ! -------------------------------------------------------------
-  SUBROUTINE ReadSubsidenceParameters(Logger,NLayers,iGWNodeIDs,AppGrid,InFile,ElasticSC,InelasticSC,InterbedThick,InterbedThickMin,PreCompactHead,Kvsub,rNEQ,iStat)
+  SUBROUTINE ReadSubsidenceParameters(Logger,NLayers,iGWNodeIDs,AppGrid,InFile,ElasticSC,InelasticSC,InterbedThick,InterbedThickMin,PreCompactHead,Kvsub,rNEQ,cKvTimeUnit,iStat)
     TYPE(MessageLoggerType),TARGET,INTENT(INOUT) :: Logger
     INTEGER,INTENT(IN)           :: NLayers
     INTEGER,INTENT(IN)           :: iGWNodeIDs(:)
     TYPE(AppGridType),INTENT(IN) :: AppGrid
     TYPE(GenericFileType)        :: InFile
     REAL(8),INTENT(OUT)          :: ElasticSC(:,:),InelasticSC(:,:),InterbedThick(:,:),InterbedThickMin(:,:),PreCompactHead(:,:),Kvsub(:,:),rNEQ(:,:)
+    CHARACTER(LEN=*),INTENT(OUT) :: cKvTimeUnit
     INTEGER,INTENT(OUT)          :: iStat
     
     !Local variables
     CHARACTER(LEN=ModNameLen+24) :: ThisProcedure = ModName // 'ReadSubsidenceParameters'
-    INTEGER                      :: NGroup,NNodes,indxNode,indxLayer,ID,iNode
+    INTEGER                      :: NGroup,NNodes,indxNode,indxLayer,ID,iNode,iLineNumber
+    CHARACTER                    :: ALine*500
     REAL(8)                      :: rFactors(7),rParamFactors(8),rDummyArray(8),rDummy3DArray(AppGrid%NNodes,NLayers,7),rArea
     LOGICAL                      :: lProcessed(AppGrid%NNodes)
     
@@ -698,6 +706,20 @@ CONTAINS
     !rFactors(5): for InterbedThickMin
     !rFActors(6): for PreCompactHead
     !rFActors(7): for Vertical Conductivity
+    
+    !Optional time unit of vertical conductivity (TUNITKV); without it the vertical
+    !conductivity is per simulation time step and is not converted
+    cKvTimeUnit = ''
+    iLineNumber = InFile%GetLineNumber()
+    CALL InFile%ReadData(ALine,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    ALine = StripTextUntilCharacter(ALine,f_cInlineCommentChar)
+    CALL CleanSpecialCharacters(ALine)
+    ALine = ADJUSTL(ALine)
+    IF (IsTimeIntervalValid(ALine(1:INDEX(ALine,' ')-1))) THEN
+        cKvTimeUnit = ALine(1:INDEX(ALine,' ')-1)
+    ELSE
+        CALL InFile%GotoLine(iLineNumber,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    END IF
     
     !Non-parametric data input
     IF (NGroup .EQ. 0) THEN
@@ -1323,10 +1345,11 @@ CONTAINS
                   Subsidence = Subsidence + 2d0 * DS  !MULTIPLIED BY 2 TO ACCOUNT FOR BOTH HALVES OF INTERBED
               END IF  
           END DO
+          !Compaction of the representative interbed thins it; the layer compacts NEQ times as much
+          AppSubsidence%InterbedThick(indxNode,indxLayer) = AppSubsidence%InterbedThick_P(indxNode,indxLayer) - Subsidence
           Subsidence = Subsidence * AppSubsidence%rNEQ(indxNode,indxLayer)
           
           AppSubsidence%Subsidence(indxNode,indxLayer)    = Subsidence
-          AppSubsidence%InterbedThick(indxNode,indxLayer) = AppSubsidence%InterbedThick_P(indxNode,indxLayer) - Subsidence
           AppSubsidence%CumSubsidence(indxNode,indxLayer) = AppSubsidence%CumSubsidence_P(indxNode,indxLayer) + Subsidence
         END DO
     END DO
@@ -1349,6 +1372,35 @@ CONTAINS
     AppSubsidence%HSUBOLD                 = AppSubsidence%HSUB
         
   END SUBROUTINE AppSubsidence_v50_AdvanceState
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET TOTAL THICKNESS OF ALL INTERBEDS (NEQ REPRESENTATIVE INTERBEDS) AT ALL NODES
+  ! -------------------------------------------------------------
+  PURE SUBROUTINE AppSubsidence_v50_GetTotalInterbedThickAll(AppSubsidence,rInterbedThick)
+    CLASS(AppSubsidence_v50_Type),INTENT(IN) :: AppSubsidence
+    REAL(8),INTENT(OUT)                      :: rInterbedThick(:,:)
+    
+    rInterbedThick = AppSubsidence%InterbedThick * AppSubsidence%rNEQ
+    
+  END SUBROUTINE AppSubsidence_v50_GetTotalInterbedThickAll
+  
+  
+  ! -------------------------------------------------------------
+  ! --- CONVERT TIME UNIT OF INTERBED VERTICAL CONDUCTIVITY
+  ! -------------------------------------------------------------
+  SUBROUTINE AppSubsidence_v50_ConvertTimeUnit(AppSubsidence,NewUnit)
+    CLASS(AppSubsidence_v50_Type) :: AppSubsidence
+    CHARACTER(LEN=*),INTENT(IN)   :: NewUnit
+    
+    !Return if the time unit is not given or there is nothing to convert to
+    IF (AppSubsidence%cKvTimeUnit .EQ. '') RETURN
+    IF (NewUnit .EQ. '') RETURN
+    
+    AppSubsidence%Kvsub       = AppSubsidence%Kvsub * TimeIntervalConversion(NewUnit,AppSubsidence%cKvTimeUnit)
+    AppSubsidence%cKvTimeUnit = NewUnit
+    
+  END SUBROUTINE AppSubsidence_v50_ConvertTimeUnit
   
   
   ! -------------------------------------------------------------

@@ -126,6 +126,14 @@ def test_well_outside_model(inputs):
     inputs.library_fatal(m, "Well 73 is outside the model domain!")
 
 
+def test_interbeds_thicker_than_aquifer(inputs):
+    """Subsidence v5.0 with 20 interbeds of 10 ft: 200 ft of interbeds in the
+    100 ft second layer is refused (one 10 ft interbed would pass)."""
+    m = inputs.model("interbeds_thicker")
+    gw.convert_subsidence(m, "5.0", interbed_dz="1.0", kv="1.0", neq="20.0")
+    inputs.library_fatal(m, "and layer 2 is less than interbed thickness!")
+
+
 def test_hydrograph_outside_model(inputs):
     """A groundwater hydrograph at x-y coordinates far outside the model area
     (hydrograph 1, type 0) is refused."""

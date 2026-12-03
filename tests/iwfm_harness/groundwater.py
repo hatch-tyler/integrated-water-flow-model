@@ -31,8 +31,9 @@ except where noted):
   TPSOUTFL FNSUBFL FACTLTOU UNITLTOU``, hydrographs, ``NGROUP``, factors ``FX
   FSCE FSCI FDC FDCMIN FHC`` and per parametric node ``SCE SCI DC DCMIN HC``
   per layer; v4.1 adds the all-node subsidence output file before INISUBFL;
-  v5.0 adds SUBDZ after UNITLTOU, the factor FKV and the parameters KV NEQ,
-  and optional initial interbed heads at the end; v5.1 is v5.0 with the
+  v5.0 adds SUBDZ after UNITLTOU, the factor FKV, an optional line TUNITKV
+  after the factors (the fork's: without it KV is per time step), the
+  parameters KV NEQ, and optional initial interbed heads at the end; v5.1 is v5.0 with the
   all-node output file before INISUBFL.
 - small watersheds (Class_AppSmallWatershed_v40/v41.f90): v4.1 reads ICOLKC
   (crop/habitat coefficient column) after ICOLET in the root zone rows, and
@@ -533,13 +534,15 @@ def subsidence_parameters(model):
 
 
 def convert_subsidence(model, version, all_subs_file="", interbed_dz=None, kv=None, neq=None,
-                       factor_kv="1.0", scale_storage=1.0):
+                       factor_kv="1.0", scale_storage=1.0, tunit_kv=None):
     """Rewrite the v4.0 subsidence main file as ``version`` ('4.1', '5.0' or '5.1').
 
     4.1: v4.0 plus the all-node subsidence output file (``all_subs_file``, may be blank).
     5.0/5.1: delay interbeds with discretization length ``interbed_dz``, vertical
     conductivity ``kv`` (per layer, text) with factor ``factor_kv`` and ``neq``
-    equivalent interbeds (per layer); 5.1 adds the all-node output file.
+    equivalent interbeds (per layer), and the time unit of ``kv`` ``tunit_kv``
+    (TUNITKV, a line after the factors; none: per time step); 5.1 adds the
+    all-node output file.
     ``scale_storage`` multiplies the storage coefficient factors FSCE and FSCI
     (a power of two keeps the products exact).
     """
@@ -563,6 +566,8 @@ def convert_subsidence(model, version, all_subs_file="", interbed_dz=None, kv=No
     neq = [neq] * nl if isinstance(neq, str) else list(neq)
     lines[s.unitltou] += f"    {interbed_dz}".ljust(47) + "/ SUBDZ\n"
     lines[s.factors] = "   " + "   ".join(fx + [factor_kv]) + "\n"
+    if tunit_kv:
+        lines[s.factors] += f"    {tunit_kv}".ljust(47) + "/ TUNITKV\n"
     lines[s.param[0]] = "    " + "   ".join(xy + layers[0] + [kv[0], neq[0]]) + "\n"
     for k, i in enumerate(s.param[1:], start=1):
         lines[i] = "    " + " " * 30 + "   ".join(layers[k] + [kv[k], neq[k]]) + "\n"

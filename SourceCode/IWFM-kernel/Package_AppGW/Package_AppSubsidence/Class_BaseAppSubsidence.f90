@@ -95,6 +95,8 @@ MODULE Class_BaseAppSubsidence
       PROCEDURE,PASS                                                :: Kill                         
       PROCEDURE(Abstract_KillImplementation),PASS,DEFERRED          :: KillImplementation
       PROCEDURE,PASS                                                :: GetInterbedThickAll 
+      PROCEDURE,PASS                                                :: GetTotalInterbedThickAll
+      PROCEDURE,PASS                                                :: ConvertTimeUnit
       PROCEDURE,PASS                                                :: GetSubsidence_All
       PROCEDURE,PASS                                                :: GetSubsidenceAtLayer         
       PROCEDURE,PASS                                                :: GetSubregionalCumSubsidence  
@@ -424,6 +426,28 @@ CONTAINS
     END IF
     
   END SUBROUTINE GetInterbedThickAll
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET TOTAL THICKNESS OF ALL INTERBEDS AT ALL NODES
+  ! -------------------------------------------------------------
+  PURE SUBROUTINE GetTotalInterbedThickAll(AppSubsidence,rInterbedThick)
+    CLASS(BaseAppSubsidenceType),INTENT(IN) :: AppSubsidence
+    REAL(8),INTENT(OUT)                     :: rInterbedThick(:,:)
+    
+    rInterbedThick = AppSubsidence%InterbedThick
+    
+  END SUBROUTINE GetTotalInterbedThickAll
+  
+  
+  ! -------------------------------------------------------------
+  ! --- CONVERT TIME UNIT OF SUBSIDENCE PARAMETERS (NONE BY DEFAULT)
+  ! -------------------------------------------------------------
+  SUBROUTINE ConvertTimeUnit(AppSubsidence,NewUnit)
+    CLASS(BaseAppSubsidenceType) :: AppSubsidence
+    CHARACTER(LEN=*),INTENT(IN)  :: NewUnit
+    
+  END SUBROUTINE ConvertTimeUnit
   
 
   ! -------------------------------------------------------------
