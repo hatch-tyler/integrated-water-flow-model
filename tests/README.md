@@ -82,7 +82,15 @@ Layout:
   keep.
 - `input_errors/test_rootzone_version_inputs.py` breaks root zone v4.0, v4.1 and
   v5.0 inputs (written by the converters) as `test_rootzone_inputs.py` does for
-  v4.12.
+  v4.12; `test_rootzone_v413_inputs.py` breaks the v4.13 initial abstraction
+  and root depth scaling factor data sets (`convert_to_v413(ia=...,
+  root_scale=...)`) and puts them in a v4.12 root zone, which has none.
+- `rootzone/test_rootzone_v413.py` also checks the v4.13 initial abstraction of
+  every land use (0.2 given is the default, a negative value is the default, 0
+  is kept), root depth scaling factors of every land use (listed per element or
+  in one row with element ID 0) against halved root depths, and blank lines
+  before these data sets; `test_crop_coefficients_year4000.py` runs v4.12 and
+  v4.13 with a year-4000 crop/habitat coefficient file for two water years.
 - `input_errors/` breaks one line of a SampleModel input at a time and requires
   the run (library, PreProcessor or Simulation) to stop with a fatal message
   naming the problem: never a crash, a hang or a silent run.

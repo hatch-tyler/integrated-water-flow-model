@@ -313,33 +313,54 @@ CONTAINS
     
   ! -------------------------------------------------------------
   ! --- FIGURE OUT THE LAYER NUMBER FOR THIS LP
+  ! --- *Note: The layer (1 to NLayers) is the deepest one whose top (at the element
+  ! ---        centroid) is at or above the LP; below the bottom layer's top it is the
+  ! ---        bottom layer. The velocity at the LP is interpolated between two layers
+  ! ---        (VelocityLayerPair), which is not the LP's layer in the bottom layer.
   ! -------------------------------------------------------------
-  SUBROUTINE Get_LP_Layer(LagTrans, Stratigraphy, ID, indElem, zcord, iLayer, iStat) 
+  SUBROUTINE Get_LP_Layer(LagTrans, Stratigraphy, ID, indElem, zcord, iLayer, iStat)
     CLASS(LagrangianTransportType),INTENT(IN)   :: LagTrans
-    TYPE(StratigraphyType),INTENT(IN)           :: Stratigraphy    
+    TYPE(StratigraphyType),INTENT(IN)           :: Stratigraphy
     INTEGER, INTENT (IN)                        :: ID,indElem
     REAL (KIND=8), INTENT(IN)                   :: zcord
     INTEGER,INTENT(OUT)                         :: iLayer,iStat
-    
+
     !-Local Variables
     CHARACTER(LEN=ModNameLen+12) :: ThisProcedure = ModName // 'Get_LP_Layer'
 
     !-Initialize
     iStat = 0
-    
-    iLayer = 1
-    DO WHILE (LagTrans%AvgDomainTopElv(iLayer,indElem)>=zcord  .AND. iLayer <Stratigraphy%NLayers) 
+
+    !-0 when the LP is above the top of layer 1
+    iLayer = 0
+    DO WHILE (iLayer .LT. Stratigraphy%NLayers)
+        IF (LagTrans%AvgDomainTopElv(iLayer+1,indElem) .LT. zcord) EXIT
         iLayer = iLayer+1
     ENDDO
-    iLayer = iLayer-1
-      
+
     IF (iLayer == 0) THEN
         CALL SetLastMessage('LP released:  '//TRIM(IntToText(ID))//' is outside the transport domain!',f_iFatal,ThisProcedure)
         iStat = -1
     ENDIF
     
   END SUBROUTINE Get_LP_Layer
-  
+
+
+  ! -------------------------------------------------------------
+  ! --- LAYERS AN LP'S VELOCITY IS INTERPOLATED BETWEEN
+  ! --- *Note: Between the velocities of the LP's layer (at the layer top) and of the
+  ! ---        layer below (at the layer bottom); in the bottom layer, between those of
+  ! ---        the two bottom layers. With one layer both are layer 1.
+  ! -------------------------------------------------------------
+  PURE SUBROUTINE VelocityLayerPair(iLayer, NLayers, iLayerUpper, iLayerLower)
+    INTEGER,INTENT(IN)  :: iLayer, NLayers
+    INTEGER,INTENT(OUT) :: iLayerUpper, iLayerLower
+
+    iLayerUpper = MAX(1, MIN(iLayer, NLayers-1))
+    iLayerLower = MIN(iLayerUpper+1, NLayers)
+
+  END SUBROUTINE VelocityLayerPair
+
   
   ! -------------------------------------------------------------
   ! --- FIGURE OUT THE ELEMENT NUMBER THAT THE PARTICLE IS LOCATED. 
@@ -649,34 +670,25 @@ CONTAINS
            RETURN    
        ENDIF 
    ELSE
-      LengthConvFact=LagTrans%DataProvider%HeadConvFact 
+      !Model length unit in feet, from the unit of the saved heads and FACTHD (TransportDataReader)
+      LengthConvFact=LagTrans%DataProvider%rLengthUnitInFeet
    ENDIF
-   
-   
+
+
     !--Printout the maximum horizontal velocity
-    IF(LagTrans%DataProvider%lFlowSimulated) THEN 
+    IF(LagTrans%DataProvider%lFlowSimulated) THEN
        WRITE(Text, ' (A)') ''
-       CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE) 
+       CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE)
        WRITE(Text, ' (A, F12.3, 1X, A,A,A) ') '*  Maximum horizontal velocity is                              : ', &
                                                MAX(Umax,Vmax) , TRIM(ADJUSTR(AppGW%UnitHead(1:2))), '/', TRIM(ADJUSTL(TimeStep%UNIT(2:4)))
-       CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE) 
+       CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE)
 
     ELSE
-       IF(LagTrans%DataProvider%HeadConvFact==1.0) THEN
-               WRITE(Text, ' (A)') ''
-               CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE) 
-               WRITE(Text, ' (A, F12.3, 1X, A,A,A) ') '*  Maximum horizontal velocity is                              : ', &
-                                               MAX(Umax,Vmax) , 'ft', '/', TRIM(ADJUSTL(TimeStep%UNIT(2:4)))
-               CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE) 
-
-       ELSE
-               WRITE(Text, ' (A)') ''
-               CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE) 
-               WRITE(Text, ' (A, F12.3, 1X, A,A,A) ') '*  Maximum horizontal velocity is                              : ', &
-                                               MAX(Umax,Vmax) , 'm', '/', TRIM(ADJUSTL(TimeStep%UNIT(2:4)))
-               CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE) 
-
-       ENDIF
+       WRITE(Text, ' (A)') ''
+       CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE)
+       WRITE(Text, ' (A, F12.3, 1X, A,A,A) ') '*  Maximum horizontal velocity is                              : ', &
+                                       MAX(Umax,Vmax) , TRIM(LagTrans%DataProvider%cLengthUnit), '/', TRIM(ADJUSTL(TimeStep%UNIT(2:4)))
+       CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE)
     ENDIF
    
    !--Set up the max allowed velocity (currently set it to 100 ft/day) 
@@ -698,13 +710,8 @@ CONTAINS
        WRITE(Text, ' (A, F12.3, 1X, A,A,A) ') '*  Horizontal velocity is capped at                            :', &
                                                LagTrans%DataProvider%HorVelocityMax , TRIM(ADJUSTR(AppGW%UnitHead(1:2))), '/', TRIM(ADJUSTL(TimeStep%UNIT(2:4)))
      ELSE
-       IF(LagTrans%DataProvider%HeadConvFact==1) THEN
-               WRITE(Text, ' (A, F12.3, 1X, A,A,A) ') '*  Horizontal velocity is capped at                            :', &
-                                               LagTrans%DataProvider%HorVelocityMax , 'ft', '/', TRIM(ADJUSTL(TimeStep%UNIT(2:4)))
-       ELSE
-               WRITE(Text, ' (A, F12.3, 1X, A,A,A) ') '*  Horizontal velocity is capped at                            :', &
-                                               LagTrans%DataProvider%HorVelocityMax , 'm', '/', TRIM(ADJUSTL(TimeStep%UNIT(2:4)))
-       ENDIF
+       WRITE(Text, ' (A, F12.3, 1X, A,A,A) ') '*  Horizontal velocity is capped at                            :', &
+                                       LagTrans%DataProvider%HorVelocityMax , TRIM(LagTrans%DataProvider%cLengthUnit), '/', TRIM(ADJUSTL(TimeStep%UNIT(2:4)))
      ENDIF
      CALL LogMessage(TRIM(Text),f_iMessage,'',f_iFILE) 
    ENDIF
@@ -1030,7 +1037,7 @@ CONTAINS
    REAL(KIND=f_IKIND), INTENT (OUT)             :: interpolated3d_u, interpolated3d_v, interpolated3d_w
 
    !-Local Variables
-   INTEGER                    :: NVertex, Vertex(4)
+   INTEGER                    :: NVertex, Vertex(4), jlyr1, jlyr2
    REAL(KIND=f_IKIND), POINTER:: Vx(:,:), Vy(:,:), Vz(:,:), VxNext(:,:), VyNext(:,:), VzNext(:,:)
    REAL (KIND=f_IKIND)        :: interp2d_Lyr1_u, interp2d_Lyr1_v,  interp2d_Lyr1_w,  interp2d_Lyr2_u, interp2d_Lyr2_v,  interp2d_Lyr2_w , LyrTopElev, LyrBotElev
    REAL (KIND=f_IKIND)        :: interp2d_Lyr1_u_nextT,interp2d_Lyr1_v_nextT,interp2d_Lyr1_w_nextT, interp2d_Lyr2_u_nextT, interp2d_Lyr2_v_nextT,  interp2d_Lyr2_w_nextT
@@ -1038,6 +1045,9 @@ CONTAINS
   
    
    iStat=0
+  
+   !-Layers to interpolate between (jlyr is the LP's layer)
+   CALL VelocityLayerPair(jlyr, Stratigraphy%NLayers, jlyr1, jlyr2)
   
    Vx=>Velocity%Vx
    Vy=>Velocity%Vy
@@ -1065,16 +1075,16 @@ CONTAINS
    NVertex = AppGrid%NVertex(indxElem)
    Vertex  = AppGrid%Vertex(:,indxElem)
    CALL AppGrid%FEInterpolate_AtCell(indxElem,xlp, ylp,Coeff(1:NVertex))
-   interp2d_Lyr1_u= SUM(Coeff(1:NVertex)*Vx(Vertex(1:NVertex),jlyr))   
-   interp2d_Lyr1_v= SUM(Coeff(1:NVertex)*Vy(Vertex(1:NVertex),jlyr))  
-   interp2d_Lyr1_w= SUM(Coeff(1:NVertex)*Vz(Vertex(1:NVertex),jlyr))  
+   interp2d_Lyr1_u= SUM(Coeff(1:NVertex)*Vx(Vertex(1:NVertex),jlyr1))   
+   interp2d_Lyr1_v= SUM(Coeff(1:NVertex)*Vy(Vertex(1:NVertex),jlyr1))  
+   interp2d_Lyr1_w= SUM(Coeff(1:NVertex)*Vz(Vertex(1:NVertex),jlyr1))  
    
    !--For Runge Kutta time integration 
    IF ( TimeInterpolate .AND. .NOT. LagTrans%DataProvider%lFlowSimulated ) THEN
        CALL AppGrid%FEInterpolate_AtCell(indxElem,xlp, ylp,Coeff(1:NVertex))
-       interp2d_Lyr1_u_nextT= SUM(Coeff(1:NVertex)*VxNext(Vertex(1:NVertex),jlyr))   
-       interp2d_Lyr1_v_nextT= SUM(Coeff(1:NVertex)*VyNext(Vertex(1:NVertex),jlyr))  
-       interp2d_Lyr1_w_nextT= SUM(Coeff(1:NVertex)*VzNext(Vertex(1:NVertex),jlyr))  
+       interp2d_Lyr1_u_nextT= SUM(Coeff(1:NVertex)*VxNext(Vertex(1:NVertex),jlyr1))   
+       interp2d_Lyr1_v_nextT= SUM(Coeff(1:NVertex)*VyNext(Vertex(1:NVertex),jlyr1))  
+       interp2d_Lyr1_w_nextT= SUM(Coeff(1:NVertex)*VzNext(Vertex(1:NVertex),jlyr1))  
 
        !--Linear interpolation of velocity in time for saved velocity run
        interp2d_Lyr1_u=(1.0-fVelTimeIntrp)*interp2d_Lyr1_u+ fVelTimeIntrp*interp2d_Lyr1_u_nextT
@@ -1086,17 +1096,17 @@ CONTAINS
    !--2D Bilinear/Linear interpolation of velocity of the bottom layer
    !--Finite element 2D interpolation using FEM shape functions-bottom layer
    CALL AppGrid%FEInterpolate_AtCell(indxElem,xlp, ylp,Coeff(1:NVertex))
-   interp2d_Lyr2_u= SUM(Coeff(1:NVertex)*Vx(Vertex(1:NVertex),jlyr+1))  
-   interp2d_Lyr2_v= SUM(Coeff(1:NVertex)*Vy(Vertex(1:NVertex),jlyr+1))  
-   interp2d_Lyr2_w= SUM(Coeff(1:NVertex)*Vz(Vertex(1:NVertex),jlyr+1))  
+   interp2d_Lyr2_u= SUM(Coeff(1:NVertex)*Vx(Vertex(1:NVertex),jlyr2))  
+   interp2d_Lyr2_v= SUM(Coeff(1:NVertex)*Vy(Vertex(1:NVertex),jlyr2))  
+   interp2d_Lyr2_w= SUM(Coeff(1:NVertex)*Vz(Vertex(1:NVertex),jlyr2))  
    
    
    !--For Runge Kutta time integration of velocity 
    IF ( TimeInterpolate .AND..NOT. LagTrans%DataProvider%lFlowSimulated) THEN
        CALL AppGrid%FEInterpolate_AtCell(indxElem,xlp, ylp,Coeff(1:NVertex))
-       interp2d_Lyr2_u_nextT= SUM(Coeff(1:NVertex)*VxNext(Vertex(1:NVertex),jlyr+1))   
-       interp2d_Lyr2_v_nextT= SUM(Coeff(1:NVertex)*VyNext(Vertex(1:NVertex),jlyr+1))  
-       interp2d_Lyr2_w_nextT= SUM(Coeff(1:NVertex)*VzNext(Vertex(1:NVertex),jlyr+1))  
+       interp2d_Lyr2_u_nextT= SUM(Coeff(1:NVertex)*VxNext(Vertex(1:NVertex),jlyr2))   
+       interp2d_Lyr2_v_nextT= SUM(Coeff(1:NVertex)*VyNext(Vertex(1:NVertex),jlyr2))  
+       interp2d_Lyr2_w_nextT= SUM(Coeff(1:NVertex)*VzNext(Vertex(1:NVertex),jlyr2))  
 
        !--Linear interpolation of velocity in time for saved velocity run
        interp2d_Lyr2_u=(1.0-fVelTimeIntrp)*interp2d_Lyr2_u+ fVelTimeIntrp*interp2d_Lyr2_u_nextT
@@ -1105,7 +1115,7 @@ CONTAINS
    ENDIF
 
    !--1D Linear interpolation in the vertical direction using already 2d interpolated velocity
-   CALL Get_ElemTopBotElev(AppGrid, Stratigraphy, jlyr, indxElem, LyrTopElev, LyrBotElev)
+   CALL Get_ElemTopBotElev(AppGrid, Stratigraphy, jlyr1, indxElem, LyrTopElev, LyrBotElev)
    CALL InterpolateVelocity_1D (  zlp, LyrTopElev, LyrBotElev,  interp2d_Lyr1_u,  interp2d_Lyr2_u, interpolated3d_u)
    CALL InterpolateVelocity_1D (  zlp, LyrTopElev, LyrBotElev,  interp2d_Lyr1_v,  interp2d_Lyr2_v,  interpolated3d_v)
    CALL InterpolateVelocity_1D (  zlp, LyrTopElev, LyrBotElev,  interp2d_Lyr1_w, interp2d_Lyr2_w,  interpolated3d_w)

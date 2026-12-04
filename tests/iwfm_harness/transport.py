@@ -123,8 +123,10 @@ def set_sources(path, rows):
 
 def write_layer_values(path, option, values, factor=1.0, node_ids=None):
     """Rewrite the parameter table of Porosity.dat, Dispersivity.dat or
-    InitialConc.dat. option 1: ``values`` per layer; option 2: (nodes x layers),
-    one line 'ID value' per node and layer (IDs 1..n or ``node_ids``).
+    InitialConc.dat. option 1: ``values`` per layer, one line 'layer value' per
+    layer; option 2: (nodes x layers), one line per node and layer as the
+    SampleModel's template lays them out: 'ID value' for layer 1, the value alone
+    for layers 2..NL (IDs 1..n or ``node_ids``).
     The option and factor are the first two data lines; any data lines after the
     table (dispersivity ratios, ...) are kept."""
     lines = _read(path)
@@ -143,7 +145,8 @@ def write_layer_values(path, option, values, factor=1.0, node_ids=None):
     else:
         values = np.asarray(values, dtype=float)
         ids = node_ids if node_ids is not None else range(1, values.shape[0] + 1)
-        new = [f"    {nid}    {float(values[n, l])!r}\n" for n, nid in enumerate(ids) for l in range(values.shape[1])]
+        new = [f"    {nid}    {float(values[n, 0])!r}\n" if l == 0 else f"             {float(values[n, l])!r}\n"
+               for n, nid in enumerate(ids) for l in range(values.shape[1])]
     start = table[0] if table else data[1] + 1
     end = table[-1] + 1 if table else data[1] + 1
     lines[start:end] = new
@@ -163,17 +166,19 @@ def set_main_file_names(m, case, solute=None, tracking=None, common="TransportCo
 
 
 def setup_solute(m, case=2, coupling=1, end="10/31/1990_24:00", sources=(), domain=None,
-                 cell=DXE, numpar=1000, factconc=1.0, ntskip=1, bdt="09/30/1990_24:00"):
+                 cell=DXE, numpar=1000, factconc=1.0, ntskip=1, bdt="09/30/1990_24:00", cell_y=None):
     """Simulate the solute transport of Transport/Case<case> (no particle tracking)
     from ``bdt`` to ``end``: ``domain`` = (lower left, upper right) (x, y, z),
-    ``cell`` the concentration grid size, ``sources`` (x, y, z, conc, flow, start,
-    end) rows. Returns the LagrangianSoluteTransport.dat path."""
+    ``cell`` the concentration grid size (DX, and DY unless ``cell_y`` is given),
+    ``sources`` (x, y, z, conc, flow, start, end) rows. Returns the
+    LagrangianSoluteTransport.dat path."""
     use_transport(m, case)
     set_main_file_names(m, case, solute="SoluteTransportMain.dat")
     set_coupling(m, case, coupling)
     path = case_dir(m, case) / "LagrangianSoluteTransport.dat"
+    cell_y = cell if cell_y is None else cell_y
     for tag, value in (("NTSKIP", ntskip), ("BDT", bdt), ("EDT", end), ("DX", repr(float(cell))),
-                       ("DY", repr(float(cell))), ("NUMPAR", numpar), ("FACTCONC", repr(float(factconc)))):
+                       ("DY", repr(float(cell_y))), ("NUMPAR", numpar), ("FACTCONC", repr(float(factconc)))):
         set_tagged_value(path, tag, value)
     if domain is not None:
         set_domain(path, *domain)
@@ -220,6 +225,23 @@ def copy_saved_flow(source, m):
     src = Path(getattr(source, "dir", source)) / "Results"
     for name in ("TecPlotGWVelocities.out", "GWHeadAll.out"):
         shutil.copy(src / name, m.dir / "Results" / name)
+
+
+def convert_saved_heads(m, factor, unit):
+    """Rewrite Results/GWHeadAll.out of ``m`` with every head multiplied by
+    ``factor`` (printed to 10 decimals) and the unit in its header, (UNIT=...),
+    set to ``unit``."""
+    path = m.dir / "Results" / "GWHeadAll.out"
+    out = []
+    for line in _read(path):
+        if _is_comment(line) or not line.strip():
+            out.append(re.sub(r"\(UNIT=[^)]*\)", f"(UNIT={unit})", line))
+            continue
+        d = DATE.match(line)
+        head, rest = (line[:d.end()], line[d.end():]) if d else ("", line)
+        vals = " ".join(f"{float(t) * factor:.10f}" for t in rest.split())
+        out.append((head if head else " " * 16) + "  " + vals + "\n")
+    _write(path, out)
 
 
 # ----------------------------------------------------------------------

@@ -204,6 +204,7 @@ MODULE RootZone_v50
       PROCEDURE,PASS   :: GetLandUseAreasForTimePeriod_FileOpen         => RootZone_v50_GetLandUseAreasForTimePeriod_FileOpen
       PROCEDURE,NOPASS :: GetLandUseAreasForTimePeriod_All_FileNotOpen  => RootZone_v50_GetLandUseAreasForTimePeriod_All_FileNotOpen
       PROCEDURE,PASS   :: GetLandUseAreasForTimePeriod_All_FileOpen     => RootZone_v50_GetLandUseAreasForTimePeriod_All_FileOpen
+      PROCEDURE,PASS   :: KeepsLandUseFilesOpenForInquiry               => RootZone_v50_KeepsLandUseFilesOpenForInquiry
       PROCEDURE,PASS   :: GetElementAgAreas                     => RootZone_v50_GetElementAgAreas
       PROCEDURE,PASS   :: GetElementUrbanAreas                  => RootZone_v50_GetElementUrbanAreas
       PROCEDURE,PASS   :: GetElementNativeVegAreas              => RootZone_v50_GetElementNativeVegAreas
@@ -3025,7 +3026,19 @@ CONTAINS
 
   END SUBROUTINE RootZone_v50_GetLandUseAreasForTimePeriod_FileNotOpen
 
-  
+
+  ! -------------------------------------------------------------
+  ! --- THE LAND USE AREA FILES ARE OPEN ALSO WHEN THE ROOT ZONE IS LOADED FOR INQUIRY
+  ! -------------------------------------------------------------
+  FUNCTION RootZone_v50_KeepsLandUseFilesOpenForInquiry(RootZone) RESULT(lOpen)
+    CLASS(RootZone_v50_Type),INTENT(IN) :: RootZone
+    LOGICAL                             :: lOpen
+
+    lOpen = .TRUE.
+
+  END FUNCTION RootZone_v50_KeepsLandUseFilesOpenForInquiry
+
+
   ! -------------------------------------------------------------
   ! --- GET AREAS OF A LAND USE AT ALL ELEMENTS FOR A TIME PERIOD WHEN FILE IS NOT OPEN
   ! --- Note: This method is not meant to be called during a Simulation

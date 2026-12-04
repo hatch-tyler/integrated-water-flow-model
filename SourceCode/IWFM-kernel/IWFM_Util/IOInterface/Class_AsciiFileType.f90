@@ -130,6 +130,7 @@ MODULE Class_AsciiFileType
       REAL(8)             :: JulianDate1               = -HUGE(0d0)   !Julian time of the time series data that is smaller than the simulation time (used only for time-tracing simulations)
       REAL(8)             :: JulianDate2               = -HUGE(0d0)   !Julian time of the time series data that is greater than the simulation time (used only for time-tracing simulations)
       LOGICAL             :: FileRewound               = .FALSE.      !Flag used when time series data file includes recycling data (e.g. monthly ET used for all years) to avoid stepping into infinite loop
+      INTEGER             :: iTSDataLine               = 0            !Line where the time series data begin (found at the first read; 0 until then)
       LOGICAL,ALLOCATABLE :: RateTypeData(:)                          !Flag to specify if the data being read is a rate type data; this information is used to convert the time-series data based on the time step of the simulation)
   CONTAINS
       PROCEDURE,PASS :: Kill => Kill_AsciiTSDInFile
@@ -2030,13 +2031,34 @@ CONTAINS
     INTEGER,INTENT(OUT)      :: iStat
 
     IF (ThisFile%NFQ .EQ. ThisFile%NumberOfReads) THEN
-        CALL ThisFile%Rewind()
-        CALL ThisFile%SkipDataBlocks(ThisFile%NumberOfBlocksToSkip,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
-        CALL SkipComment(ThisFile,iStat=iStat)                                   ;  IF (iStat .EQ. -1) RETURN
+        CALL GoToBeginningOfTSData(ThisFile,iStat)  ;  IF (iStat .EQ. -1) RETURN
         ThisFile%NumberOfReads = 0
     END IF
 
   END SUBROUTINE CheckRewindStatus
+
+
+  ! -------------------------------------------------------------
+  ! --- POSITION THE FILE AT THE BEGINNING OF THE TIME SERIES DATA
+  ! --- After the first read the line is known; before it, skip the blocks of data that precede the time
+  ! --- series data (this needs a comment line after each of them)
+  ! -------------------------------------------------------------
+  SUBROUTINE GoToBeginningOfTSData(ThisFile,iStat)
+    TYPE(AsciiTSDInFileType) :: ThisFile
+    INTEGER,INTENT(OUT)      :: iStat
+
+    !Initialize
+    iStat = 0
+
+    IF (ThisFile%iTSDataLine .GT. 0) THEN
+        CALL ThisFile%GoToLine(ThisFile%iTSDataLine)
+    ELSE
+        CALL ThisFile%Rewind()
+        CALL ThisFile%SkipDataBlocks(ThisFile%NumberOfBlocksToSkip,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
+        CALL SkipComment(ThisFile,iStat=iStat)                                   ;  IF (iStat .EQ. -1) RETURN
+    END IF
+
+  END SUBROUTINE GoToBeginningOfTSData
 
 
   ! -------------------------------------------------------------
@@ -2082,6 +2104,8 @@ CONTAINS
         !Read a character line from the time series data for checking, then backspace file
         CALL ThisFile%ReadSingleData_AsciiInFile(ALine,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
         CALL ThisFile%Backspace()
+        !This is the first read: the time series data begin at this line
+        IF (ThisFile%iTSDataLine .EQ. 0) ThisFile%iTSDataLine = ThisFile%AtLine
         !Is the data non time-stamped?
         IF (.NOT.IsTimeStampValid(ALine)) THEN
           ThisFile%TimeStampedData = -1
@@ -2166,9 +2190,14 @@ CONTAINS
     !Initialize
     iStat = 0
 
-    CALL ThisFile%Rewind()
-    CALL ThisFile%SkipDataBlocks(ThisFile%NumberOfBlocksToSkip,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
-    CALL SkipComment(ThisFile,iStat=iStat)                                  ;  IF (iStat .EQ. -1) RETURN
+    SELECT TYPE (ThisFile)
+        TYPE IS (AsciiTSDInFileType)
+            CALL GoToBeginningOfTSData(ThisFile,iStat)  ;  IF (iStat .EQ. -1) RETURN
+        CLASS DEFAULT
+            CALL ThisFile%Rewind()
+            CALL ThisFile%SkipDataBlocks(ThisFile%NumberOfBlocksToSkip,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
+            CALL SkipComment(ThisFile,iStat=iStat)                                  ;  IF (iStat .EQ. -1) RETURN
+    END SELECT
 
     ThisFile%JulianDate1 = Dummy%JulianDate1
     ThisFile%JulianDate2 = Dummy%JulianDate2

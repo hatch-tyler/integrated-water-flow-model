@@ -115,6 +115,7 @@ MODULE Class_BaseAppSubsidence
       PROCEDURE(Abstract_PrintFinalSubs),PASS,DEFERRED              :: PrintFinalSubs              
       PROCEDURE,PASS                                                :: OverwriteParameters          
       PROCEDURE,PASS                                                :: ReadRestartData
+      PROCEDURE,PASS                                                :: ReprintInitialValues
       PROCEDURE(Abstract_ReadRestartData),PASS,DEFERRED             :: ReadRestartData_Implementation
       PROCEDURE(Abstract_ProcessSubsidenceParameters),PASS,DEFERRED :: ProcessSubsidenceParameters  
       PROCEDURE(Abstract_UpdateSubsidence),PASS,DEFERRED            :: UpdateSubsidence             
@@ -498,6 +499,48 @@ CONTAINS
     CALL AppSubsidence%ReadRestartData_Implementation(InFile,iStat)
     
   END SUBROUTINE ReadRestartData
+  
+  
+  ! -------------------------------------------------------------
+  ! --- PRINT THE INITIAL VALUES AGAIN AFTER A RESTART
+  ! --- (they were printed when the component was created, before the restart data were read;
+  ! ---  the first row is the subsidence at the restart time, as an uninterrupted run prints it)
+  ! -------------------------------------------------------------
+  SUBROUTINE ReprintInitialValues(AppSubsidence,AppGrid,Stratigraphy,StrmConnectivity,TimeStep,iStat)
+    CLASS(BaseAppSubsidenceType)      :: AppSubsidence
+    TYPE(AppGridType),INTENT(IN)      :: AppGrid
+    TYPE(StratigraphyType),INTENT(IN) :: Stratigraphy
+    COMPLEX,INTENT(IN)                :: StrmConnectivity(:)
+    TYPE(TimeStepType),INTENT(IN)     :: TimeStep
+    INTEGER,INTENT(OUT)               :: iStat
+    
+    !Local variables
+    INTEGER                  :: indxLayer,NLayers
+    REAL(8)                  :: Factors(Stratigraphy%NLayers)
+    CHARACTER(LEN=50)        :: cVarNames(Stratigraphy%NLayers)
+    CHARACTER(:),ALLOCATABLE :: cFileName
+    
+    iStat   = 0
+    NLayers = Stratigraphy%NLayers
+    
+    !Subsidence hydrographs
+    IF (AppSubsidence%lSubsHydOutput_Defined) THEN
+        CALL AppSubsidence%SubsHydOutput%RestartOutFile(AppGrid%AppNode%ID,AppGrid%AppElement%ID,f_iHyd_Subsidence,AppSubsidence%cUnitLen,'TOTAL_CHANGE_THICK',TimeStep,iStat)
+        IF (iStat .EQ. -1) RETURN
+        CALL AppSubsidence%SubsHydOutput%PrintResults(Stratigraphy,f_iHyd_Subsidence,AppSubsidence%CumSubsidence,AppSubsidence%FactorLen,TimeStep,.FALSE.)
+    END IF
+    
+    !Tecplot print-out
+    IF (AppSubsidence%lTecplotFile_Defined) THEN
+        CALL AppSubsidence%TecplotFile%OutFile%GetName(cFileName)
+        CALL AppSubsidence%TecplotFile%Kill()
+        CALL AppSubsidence%TecplotFile%New(AppSubsidence%Logger,.FALSE.,cFileName,'subsidence print-out for Tecplot',iStat)  ;  IF (iStat .EQ. -1) RETURN
+        cVarNames = [CHARACTER(LEN=LEN(cVarNames)) :: ('SUBSIDENCE'//TRIM(IntToText(indxLayer)) , indxLayer=1,NLayers)]
+        Factors   = AppSubsidence%FactorLen
+        CALL AppSubsidence%TecplotFile%PrintInitialValues(AppGrid,StrmConnectivity,AppSubsidence%CumSubsidence,Factors,'(2(F16.3,2X),*(G16.3E2,2X))',cVarNames,TimeStep)
+    END IF
+    
+  END SUBROUTINE ReprintInitialValues
 
   
   

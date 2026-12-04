@@ -36,6 +36,10 @@ concentrations:
   library's).
 """
 
+import os
+import re
+import subprocess
+
 import numpy as np
 import pytest
 
@@ -111,7 +115,8 @@ def parcels_in_cells(m, heads, porosity=None, c0=None, cell=tr.DXE, kg=KG_PER_PA
     concentrations, with the nodal porosity and initial concentration (nodes x
     layers; default: the SampleModel's 0.3 and 0), the aquifer elevations and
     the heads (times x layers x nodes) interpolated to the cells' grid points;
-    ``cell`` is the cell size and ``kg`` the mass of a parcel."""
+    ``cell`` is the cell size (or (DX, DY)) and ``kg`` the mass of a parcel."""
+    area = np.prod(cell) if np.ndim(cell) else cell ** 2
     grid, dates, conc = _results(m)
     cells = np.arange(len(grid["x"]))
     lay = grid["layer"] - 1
@@ -127,7 +132,7 @@ def parcels_in_cells(m, heads, porosity=None, c0=None, cell=tr.DXE, kg=KG_PER_PA
     for k in range(len(dates)):
         sat = np.abs(_at_cells(grid, heads[k][0]) - bot1)
         thick = np.where(lay == 0, np.minimum(thick, sat), thick)
-        mass = (conc[k] - c0) / FACTCONC * cell ** 2 * thick * por
+        mass = (conc[k] - c0) / FACTCONC * area * thick * por
         counts.append(mass / kg)
     return dates, np.array(counts)
 
@@ -432,15 +437,155 @@ def test_saved_flow_recycled(scenarios, coupled):
     np.testing.assert_array_equal(np.rint(n).sum(axis=1), per_step.sum() * np.arange(1, n2 + 1))
 
 
-@pytest.mark.xfail(strict=True, reason="Get_LP_Layer returns the layer whose velocities a parcel's velocity is "
-                   "interpolated from (1 to NLayers - 1), which is also used as the parcel's layer: parcels in the "
-                   "bottom layer are counted in the layer above")
 def test_parcels_counted_in_their_layer(scenarios):
     """Parcels released in layer 2 (z = -50 ft; layer 2 spans about -10 to
-    -110 ft) are counted in the layer 2 cells."""
+    -110 ft) are counted in the layer 2 cells. (They were counted in layer 1:
+    the layer of a parcel was the upper one of the two layers its velocity is
+    interpolated between.)"""
     sources = [s[:2] + (-50.0,) + s[3:] for s in SOURCES]
-    m = _solute(scenarios, "solute_layer2", sources=sources)
+    domain = (DOMAIN[0][:2] + (-110.0,), DOMAIN[1])     # down to the bottom of layer 2
+    m = _solute(scenarios, "solute_layer2", sources=sources, domain=domain)
     rec = m.run_api(stepped_with_heads)
     grid, _, _ = _results(m)
     _, n = parcels_in_cells(m, rec["heads"])
     assert np.rint(n[-1][grid["layer"] == 2]).sum() == PER_STEP.sum() * N_STEPS
+
+
+# ----------------------------------------------------------------------
+# grid cells, units, dispersivity ratios, beginning date, file names
+# ----------------------------------------------------------------------
+def test_grid_cells_dx_ne_dy(scenarios):
+    """A concentration grid with DY = DX / 2 has NCELL columns DX wide and
+    2 NCELL rows DY high, each cell's grid point at its centre, and the parcels
+    in the cells add up to those released. (The numbers of columns and rows were
+    computed with DX and DY swapped: 2 NCELL columns and NCELL rows, so the
+    cells did not cover the domain and parcels in its lower half were counted
+    outside the grid.)"""
+    dy = tr.DXE / 2.0
+    m = _solute(scenarios, "solute_dx_dy", cell_y=dy)
+    rec = m.run_api(stepped_with_heads)
+    grid, dates, _ = _results(m)
+    (x0, _, _), (_, y1, _) = DOMAIN
+    nx, ny = NCELL, 2 * NCELL
+    assert len(grid["x"]) == nx * ny * 2
+    np.testing.assert_array_equal(grid["layer"], np.repeat([1, 2], nx * ny))
+    np.testing.assert_array_equal(grid["col"], np.tile(np.repeat(np.arange(1, nx + 1), ny), 2))
+    np.testing.assert_array_equal(grid["row"], np.tile(np.arange(1, ny + 1), 2 * nx))
+    np.testing.assert_allclose(grid["x"], x0 + (grid["col"] - 0.5) * tr.DXE, atol=0.006)
+    np.testing.assert_allclose(grid["y"], y1 - (grid["row"] - 0.5) * dy, atol=0.006)
+    assert len(dates) == N_STEPS
+    _, n = parcels_in_cells(m, rec["heads"], cell=(tr.DXE, dy))
+    np.testing.assert_allclose(n, np.rint(n), atol=0.01)
+    np.testing.assert_array_equal(np.rint(n).sum(axis=1), PER_STEP.sum() * np.arange(1, N_STEPS + 1))
+    assert (np.rint(n) >= 0).all()
+
+
+def test_saved_heads_in_other_units(scenarios, coupled):
+    """FACTHD converts the saved heads to the model's length unit, as FACTVEL
+    does the velocities: heads saved in meters (header '(UNIT=m)') with FACTHD =
+    1 / 0.3048 give the concentrations of the heads saved in feet with FACTHD =
+    1, and the model's length unit (from the heads' unit and FACTHD) stays feet
+    for the velocity cap. (FACTHD was not applied to the heads, and the velocity
+    cap took it as the model's length in feet, and as meters unless it was 1.)"""
+    ref, _ = coupled
+    runs = []
+    for name, factor, unit in (("solute_heads_ft", 1.0, "ft."), ("solute_heads_m", 0.3048, "m")):
+        m = _solute(scenarios, name, coupling=2)
+        tr.copy_saved_flow(ref, m)
+        if factor != 1.0:
+            tr.convert_saved_heads(m, factor, unit)
+        h.set_tagged_value(tr.case_dir(m, 2) / "TransportCommonData.dat", "FACTHD", repr(1.0 / factor))
+        m.run_api(simulate_all)
+        runs.append(m)
+    ft, me = runs
+    _, dates_ft, c_ft = _results(ft)
+    _, dates_m, c_m = _results(me)
+    assert dates_m == dates_ft and len(dates_m) == N_STEPS
+    np.testing.assert_allclose(c_m, c_ft, rtol=1e-9, atol=0.0011)
+    logs = [(m.dir / "runner.log").read_text(encoding="latin-1") for m in runs]
+    vmax = [re.findall(r"Maximum horizontal velocity is\s*:.*", log) for log in logs]
+    assert len(vmax[0]) == N_STEPS and vmax[1] == vmax[0]
+    assert all(line.rstrip().endswith("ft/DAY") for line in vmax[0])
+
+
+def test_zero_transverse_dispersivity(scenarios):
+    """Transverse to longitudinal dispersivity ratios of 0 (dispersion along the
+    flow only) are accepted: the run goes on and the parcels add up. (A ratio of
+    0 closed the solute transport main file, which the next read then failed
+    on.)"""
+    def edit(m):
+        d = tr.case_dir(m, 2) / "Dispersivity.dat"
+        h.set_tagged_value(d, "HTRLNGDSPR", "0.0")
+        h.set_tagged_value(d, "VTRLNGDSPR", "0.0")
+
+    m = _solute(scenarios, "solute_no_transverse", edit=edit)
+    rec = m.run_api(stepped_with_heads)
+    dates, n = parcels_in_cells(m, rec["heads"])
+    assert len(dates) == N_STEPS
+    np.testing.assert_allclose(n, np.rint(n), atol=0.01)
+    np.testing.assert_array_equal(np.rint(n).sum(axis=1), PER_STEP.sum() * np.arange(1, N_STEPS + 1))
+
+
+def test_transport_starts_at_its_beginning_date(scenarios):
+    """Solute transport with a beginning date (BDT) ten days after the
+    simulation's starts then: nothing is simulated or printed before it, and the
+    sources (which start before BDT) release their parcels from its first time
+    step to their end, the mass of a parcel computed over those time steps.
+    (BDT only set the number of time steps: transport started with the
+    simulation, and the source time steps counted from the simulation's
+    beginning.)"""
+    bdt, offset = "10/10/1990_24:00", 10
+    n_steps = N_STEPS - offset
+    kg, per_step = tr.parcel_release(SOURCES, NUMPAR, n_steps)
+    m = _solute(scenarios, "solute_bdt", bdt=bdt)
+    rec = m.run_api(stepped_with_heads)
+    _, dates, _ = _results(m)
+    assert dates[0] == "10/11/1990_24:00" and len(dates) == n_steps
+    log = (m.dir / "runner.log").read_text(encoding="latin-1")
+    blocks = tr.step_blocks(log)
+    assert len(blocks) == N_STEPS
+    assert all("SOLUTE TRANSPORT" not in text for _, text in blocks[:offset])
+    assert f"{kg:12.3f} kg" in log
+    assert tr.log_counts(log, "Number of parcels released") == [per_step.sum()] * n_steps
+    _, n = parcels_in_cells(m, rec["heads"][offset:], kg=kg)
+    np.testing.assert_allclose(n, np.rint(n), atol=0.01)
+    np.testing.assert_array_equal(np.rint(n).sum(axis=1), per_step.sum() * np.arange(1, n_steps + 1))
+
+
+def test_run_from_another_directory(scenarios, tmp_path):
+    """The transport input files are named relative to the folder of the
+    simulation main file, as the other input files are: the Simulation program
+    run from another folder (given the main file's path relative to that folder) reads Case3 and
+    writes the concentrations and particle paths of the library run from the
+    Simulation folder. (The solute transport main file, the Lagrangian solute
+    transport file and the particle tracking file were opened by the names as
+    given, relative to the current folder.)"""
+    exe = h.executable("Simulation")
+    pp = h.executable("PreProcessor")
+    if exe is None or pp is None:
+        pytest.skip("no Simulation/PreProcessor executable next to the library")
+    end = "10/05/1990_24:00"
+    runs = []
+    for name in ("solute_dir_lib", "solute_dir_exe"):
+        m = _solute(scenarios, name, case=3, end=end)
+        m.set_end(end)
+        tr.write_layer_values(tr.case_dir(m, 3) / "Dispersivity.dat", 1, [0.0, 0.0])
+        tr.setup_tracking(m, 3, end=end, soln=3, relskip=10,
+                          sources=[(*tr.node_xy(i + 0.5, j + 0.5), 100.0, "09/30/1990_24:00", end)
+                                   for i in (5, 9, 13) for j in (5, 9, 13)])
+        tr.set_main_file_names(m, 3, solute="SoluteTransportMain.dat", tracking="ParticleTrackingForward.dat")
+        runs.append(m)
+    lib, ex = runs
+    lib.run_api(simulate_all)
+    assert ex.run_program("PreProcessor", "Preprocessor", ex.PP_FILE).returncode == 0
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    # relative to the run folder: a name from the root (starting with '/') is refused
+    proc = subprocess.run([str(exe), os.path.relpath(ex.main, elsewhere)], cwd=elsewhere, capture_output=True, text=True,
+                          encoding="latin-1", timeout=600, stdin=subprocess.DEVNULL)
+    messages = elsewhere / "SimulationMessages.out"
+    assert proc.returncode == 0, (messages.read_text(encoding="latin-1")[-2000:] if messages.exists()
+                                  else proc.stdout[-2000:])
+    for name in ("SoluteTranspResults.out", "ForwardParticleTrackingPathLine.out"):
+        assert (lib.dir / "Results" / name).read_bytes() == (ex.dir / "Results" / name).read_bytes(), name
+    assert len(tr.particles(ex.dir / "Results" / "ForwardParticleTrackingPathLine.out")) == 5

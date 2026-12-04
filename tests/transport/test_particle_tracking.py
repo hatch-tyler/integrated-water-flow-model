@@ -298,15 +298,51 @@ def test_particles_leaving_the_domain_are_removed(scenarios, coupled_runs):
     assert max(tr.log_counts(log, "Number of particles removed")) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="Get_LP_Layer returns the layer whose velocities a particle's velocity is "
-                   "interpolated from (1 to NLayers - 1), which is also printed as the particle's layer")
 def test_particle_layer(scenarios):
     """A particle released in layer 1 is printed in layer 1 and one released in
-    layer 2 (z = -50 ft; layer 2 spans about -10 to -110 ft) in layer 2."""
+    layer 2 (z = -50 ft; layer 2 spans about -10 to -110 ft) in layer 2. (The
+    layer printed, and used, was the upper one of the two layers the velocity is
+    interpolated between: 1 for both.) Particle 2 still moves with the velocity
+    interpolated between the layer 1 and 2 velocities, extended below the bottom
+    of layer 1."""
     x, y = SOURCES[0][:2]
-    m = _tracking(scenarios, "pt_layers", sources=[(x, y, 100.0, BDT, END), (x, y, -50.0, BDT, END)],
-                  relskip=1000, end="10/02/1990_24:00")
+    sources = [(x, y, 100.0, BDT, END), (x, y, -50.0, BDT, END)]
+    m = _tracking(scenarios, "pt_layers", sources=sources, relskip=1000, end="10/02/1990_24:00")
     m.run_api(simulate_all)
     out = _output(m)
-    assert [out[d][1][3] for d in _dates(out)] == [1, 1]
-    assert [out[d][2][3] for d in _dates(out)] == [2, 2]
+    dates = _dates(out)
+    assert [out[d][1][3] for d in dates] == [1, 1]
+    assert [out[d][2][3] for d in dates] == [2, 2]
+    field = Field(m)
+    paths = expected_paths(field, 2, 1, lambda k: (field.zones[k - 1], None), sources=sources,
+                           releases={1: [0, 1]})
+    compare(paths, out, dates, rel=1e-3)
+
+
+def test_tracking_starts_at_its_beginning_date(scenarios):
+    """Particle tracking with a beginning date (BDT) three days after the
+    simulation's starts then: nothing is tracked or printed before it, particles
+    are released at its first time step and every RELSKIP time steps after it,
+    sources start and end at their dates counted from BDT, and the particles
+    move with the velocities of the simulation time steps they are in. (BDT only
+    set the number of time steps: tracking started with the simulation.)"""
+    bdt = "10/03/1990_24:00"
+    offset, n = 3, N_STEPS - 3
+    sources = [SOURCES[0][:3] + (BDT, END),                        # starts before BDT: from BDT
+               SOURCES[1][:3] + ("10/06/1990_24:00", END),         # first release at tracking step 4
+               SOURCES[3][:3] + (bdt, "10/07/1990_24:00")]         # last release at tracking step 4
+    m = _tracking(scenarios, "pt_bdt", sources=sources, bdt=bdt, main_end=END)
+    m.run_api(simulate_all)
+    out = _output(m)
+    dates = _dates(out)
+    assert dates[0] == "10/04/1990_24:00" and len(dates) == n
+    releases = {1: [0, 2], 4: [0, 1, 2]}                            # RELSKIP 4: steps 1, 4 (and 8 > n)
+    field = Field(m)
+    paths = expected_paths(field, n, 1, lambda k: (field.zones[k - 1 + offset], None), sources=sources,
+                           releases=releases)
+    compare(paths, out, dates, rel=1e-3)
+    log = (m.dir / "runner.log").read_text(encoding="latin-1")
+    blocks = tr.step_blocks(log)
+    assert len(blocks) == N_STEPS
+    assert all("PARTICLE TRACKING" not in text for _, text in blocks[:offset])
+    assert tr.log_counts(log, "Number of particles released") == [2, 3]

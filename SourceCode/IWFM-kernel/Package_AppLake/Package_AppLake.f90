@@ -884,7 +884,12 @@ CONTAINS
     INTEGER,INTENT(IN)              :: iLakeNo                      
     INTEGER,ALLOCATABLE,INTENT(OUT) :: Nodes(:)
     
-    IF (AppLake%lDefined) CALL AppLake%Me%GetNodes(iLakeNo,Nodes)
+    !Without lakes, an empty list (callers pass it on as an array)
+    IF (AppLake%lDefined) THEN
+        CALL AppLake%Me%GetNodes(iLakeNo,Nodes)
+    ELSE
+        ALLOCATE (Nodes(0))
+    END IF
     
   END SUBROUTINE GetNodes
   

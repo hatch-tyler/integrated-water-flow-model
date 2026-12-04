@@ -6,7 +6,11 @@ any number of rice, refuge, native and riparian categories.
 ``convert_to_v413`` writes the v4.12 inputs in v4.13 form with every
 coefficient 1.0 (the old ETc columns become the ETo columns), the default
 initial abstraction, and the five fixed v4.12 ponded crops, so the converted
-model describes the same system and must reproduce the v4.12 results.
+model describes the same system and must reproduce the v4.12 results. By
+default it writes the urban and native/riparian tables without the initial
+abstraction (IA) columns and the ag files with FIA 0 (the v4.13 format of
+IWFM 2025.0 and its 2026 equivalent); options give IA values and root depth
+scaling factors for every land use (the IWFM 2026.0 v4.13 inputs).
 ``convert_to_v4x`` does the same for the earlier versions v4.11, v4.1, v4.01
 and v4.0 (see the notes above it).
 
@@ -70,7 +74,23 @@ def _write_data(path, lines, version=None):
     _write(path, [l + "\n" for l in head + ["C  written by tests/iwfm_harness/rootzone.py"] + lines])
 
 
-def _nonponded_v413(path, ne, kc_column=1, ia=None, root_scale=None, element_ids=None):
+def _scale_rows(element_ids, n, factor, all_elements):
+    """Root depth scaling factor rows (v4.13): one row with element ID 0, or one per element."""
+    if all_elements:
+        return ["    0  " + "  ".join([repr(factor)] * n)]
+    return [f"    {e}  " + "  ".join([repr(factor)] * n) for e in element_ids]
+
+
+def _ia_flag(ia, n, blank):
+    """The FIA data set of a v4.13 ag file: FIA 0, or FIA 1 and ``ia`` for all elements."""
+    gap = [""] if blank else []
+    if ia is None:
+        return gap + ["    0  / FIA"]
+    return gap + ["    1  / FIA"] + gap + ["    0  " + "  ".join([repr(ia)] * n)]
+
+
+def _nonponded_v413(path, ne, kc_column=1, ia=None, root_scale=None, element_ids=None, all_elements=False,
+                    blank=False):
     d = _Data(path, ne)
     out = []
     ncrop = int(d.value())
@@ -83,19 +103,16 @@ def _nonponded_v413(path, ne, kc_column=1, ia=None, root_scale=None, element_ids
     out += [d.scalar(), d.scalar(), d.scalar(), d.scalar()]       # CLWUBUDFL, CRZBUDFL, RZFRACFL, FACT
     out += [d.scalar() for _ in range(ncrop)]                     # root depths
     out += d.table()                                              # curve numbers
-    if ia is None:
-        out.append("    0  / FIA")                                # default initial abstraction (0.2)
-    else:
-        out += ["    1  / FIA", "    0  " + "  ".join([repr(ia)] * ncrop)]
+    out += _ia_flag(ia, ncrop, blank)                             # initial abstraction (FIA 0: 0.2)
     out += d.table()                                              # ETc -> ETo columns
     out += _all_elements(ncrop, kc_column)                        # crop coefficient columns
     out += d.rest()
     if root_scale is not None:                                    # root depth scaling factors
-        out += [f"    {e}  " + "  ".join([repr(root_scale)] * ncrop) for e in element_ids]
+        out += ([""] if blank else []) + _scale_rows(element_ids, ncrop, root_scale, all_elements)
     return out
 
 
-def _ponded_v413(path, ne):
+def _ponded_v413(path, ne, ia=None, root_scale=None, element_ids=None, all_elements=False, blank=False):
     d = _Data(path, ne)
     out = ["    3  / NRICE", "    2  / NREFUGE"] + [f"    {c}" for c in PONDED_CODES]
     out.append(d.scalar())                                        # LUFLP
@@ -105,7 +122,7 @@ def _ponded_v413(path, ne):
     out += [d.scalar(), d.scalar(), d.scalar()]                   # CLWUBUDFL, CRZBUDFL, FACT
     out += [d.scalar() for _ in PONDED_CODES]                     # root depths
     out += d.table()                                              # curve numbers
-    out.append("    0  / FIA")
+    out += _ia_flag(ia, len(PONDED_CODES), blank)
     out += d.table()                                              # ETc -> ETo columns
     out += _all_elements(len(PONDED_CODES))                       # crop coefficients
     out += d.table()                                              # water supply requirement
@@ -120,25 +137,37 @@ def _ponded_v413(path, ne):
         cols[RICE_NONFLOOD_DECOMP] = f[1]
         out.append("    " + "  ".join([f[0]] + cols))
     out += d.rest()
+    if root_scale is not None:
+        out += ([""] if blank else []) + _scale_rows(element_ids, len(PONDED_CODES), root_scale, all_elements)
     return out
 
 
-def _urban_v413(path, ne):
+def _urban_v413(path, ne, ia=None, root_scale=None, element_ids=None, all_elements=False, blank=False):
     d = _Data(path, ne)
     out = [d.scalar() for _ in range(6)]                          # LUFLU, FACT, ROOTURB, POPULFL, WTRUSEFL, URBSPECFL
-    # IE PERV CNURB ICPOPUL ICWTRUSE FRACDM ICETURB | ICCFFURB | ICRTFURB ICRUFURB ICURBSPEC
-    out += _insert_columns(d.table(), 7, [1])
+    # IE PERV CNURB | IA | ICPOPUL ICWTRUSE FRACDM ICETURB | ICCFFURB | ICRTFURB ICRUFURB ICURBSPEC
+    rows = _insert_columns(d.table(), 7, [1])
+    if ia is not None:
+        rows = _insert_columns(rows, 3, [repr(ia)])
+    out += ([""] if blank else []) + rows
     out += d.rest()
+    if root_scale is not None:
+        out += ([""] if blank else []) + _scale_rows(element_ids, 1, root_scale, all_elements)
     return out
 
 
-def _native_v413(path, ne):
+def _native_v413(path, ne, ia=None, root_scale=None, element_ids=None, all_elements=False, blank=False):
     d = _Data(path, ne)
     out = ["    1  / NNTV", "    1  / NRPN", "    NV", "    RV"]
     out += [d.scalar() for _ in range(4)]                         # LUFLNVRV, FACT, ROOTNV, ROOTRV
-    # IE CNNV CNRV ICETNV ICETRV | ICCFFNV ICCFFRV | ISTRMRV
-    out += _insert_columns(d.table(), 5, [1, 1])
+    # IE CNNV CNRV | IANV IARV | ICETNV ICETRV | ICCFFNV ICCFFRV | ISTRMRV
+    rows = _insert_columns(d.table(), 5, [1, 1])
+    if ia is not None:
+        rows = _insert_columns(rows, 3, [repr(ia), repr(ia)])
+    out += ([""] if blank else []) + rows
     out += d.rest()
+    if root_scale is not None:
+        out += ([""] if blank else []) + _scale_rows(element_ids, 2, root_scale, all_elements)
     return out
 
 
@@ -182,38 +211,63 @@ def split_riparian_v413(model):
     _write(area, lines)
 
 
+LAND_USES = ("nonponded", "ponded", "urban", "native")
+
+
 def convert_to_v413(model, crop_coeffs=(1.0,), nonponded_kc_column=1, nonponded_ia=None,
-                    nonponded_root_scale=None):
+                    nonponded_root_scale=None, ia=None, root_scale=None, root_scale_all_elements=False,
+                    blank_lines=False):
     """Rewrite ``model``'s root zone in v4.13 form (see the module docstring).
 
     crop_coeffs: the (constant) columns of the crop/habitat coefficient file; ponded,
     urban and native lands use column 1. Non-ponded crops use column
     ``nonponded_kc_column``, initial abstraction ``nonponded_ia`` (default 0.2) and
     root depths scaled by ``nonponded_root_scale`` at every element (default none).
+    ``ia`` and ``root_scale`` are {land use: value} for the land uses of LAND_USES
+    (the non-ponded ones override the ``nonponded_`` arguments): the initial
+    abstraction of every element (urban and native lands then get the IA columns) and
+    root depth scaling factors, listed for every element or, with
+    ``root_scale_all_elements``, in one row with element ID 0. ``blank_lines`` puts a
+    blank line before each of these data sets and before the urban and native tables.
     """
     element_ids = model.elements()[0]
     n_elements = len(element_ids)
+    ia = dict(ia or {})
+    root_scale = dict(root_scale or {})
+    ia.setdefault("nonponded", nonponded_ia)
+    root_scale.setdefault("nonponded", nonponded_root_scale)
+    assert set(ia) | set(root_scale) <= set(LAND_USES), (ia, root_scale)
     rz = model.sim / "RootZone"
     main = _read(rz / "RootZone_MAIN.dat")
     assert main[0].startswith("#4.12"), main[0]
     main[0] = "#4.13\n"
     _write(rz / "RootZone_MAIN.dat", main)
-    nonponded = lambda path, ne: _nonponded_v413(path, ne, nonponded_kc_column, nonponded_ia,  # noqa: E731
-                                                 nonponded_root_scale, element_ids)
+    opts = {k: dict(ia=ia.get(k), root_scale=root_scale.get(k), element_ids=element_ids,
+                    all_elements=root_scale_all_elements, blank=blank_lines) for k in LAND_USES}
+    nonponded = lambda path, ne: _nonponded_v413(path, ne, nonponded_kc_column, **opts["nonponded"])  # noqa: E731
     for rel, conv in (("NonPondedAg/NonPondedAg_MAIN.dat", nonponded),
-                      ("PondedAg/PondedAg_MAIN.dat", _ponded_v413),
-                      ("Urban/Urban_MAIN.dat", _urban_v413),
-                      ("NativeVeg/NativeVeg_MAIN.dat", _native_v413)):
+                      ("PondedAg/PondedAg_MAIN.dat", lambda path, ne: _ponded_v413(path, ne, **opts["ponded"])),
+                      ("Urban/Urban_MAIN.dat", lambda path, ne: _urban_v413(path, ne, **opts["urban"])),
+                      ("NativeVeg/NativeVeg_MAIN.dat", lambda path, ne: _native_v413(path, ne, **opts["native"]))):
         _write_data(rz / rel, conv(rz / rel, n_elements))
     # one crop/habitat coefficient column, 1.0 at all times
+    set_crop_coefficients(model, [("12/31/2500_24:00", crop_coeffs)])
+
+
+def set_crop_coefficients(model, records):
+    """Write the crop/habitat coefficient file (Simulation/CropCoeff.dat) with the
+    time-stamped ``records`` [(time stamp, [value per column])] and list it in the
+    simulation main file (entry 12; read with the ET data for root zone v4.13)."""
+    ncol = len(records[0][1])
     _write_data(model.sim / "CropCoeff.dat",
-                [f"    {len(crop_coeffs)}   / NCFF", "    1   / NSPCFF", "    0   / NFQCFF", "        / DSSFL",
-                 "    12/31/2500_24:00   " + "   ".join(repr(float(c)) for c in crop_coeffs)])
+                [f"    {ncol}   / NCFF", "    1   / NSPCFF", "    0   / NFQCFF", "        / DSSFL"]
+                + [f"    {t}   " + "   ".join(repr(float(c)) for c in vals) for t, vals in records])
     lines = _read(model.main)
     hits = [i for i, l in enumerate(lines) if not _is_comment(l) and "/12:" in l.replace(" ", "")]
     assert len(hits) == 1, hits
     i = hits[0]
-    lines[i] = "     CropCoeff.dat" + lines[i][len("     CropCoeff.dat"):]
+    if not lines[i].lstrip().startswith("CropCoeff.dat"):
+        lines[i] = "     CropCoeff.dat" + lines[i][len("     CropCoeff.dat"):]
     _write(model.main, lines)
 
 
@@ -232,6 +286,23 @@ def scale_et_columns(model, columns, factor):
             f[c] = repr(float(f[c]) * factor)
         lines[i] = "  " + "   ".join(f) + "\n"
     _write(path, lines)
+
+
+ROOT_DEPTH_TAGS = {"urban": ("Urban/Urban_MAIN.dat", ("ROOTURB",)),
+                   "native": ("NativeVeg/NativeVeg_MAIN.dat", ("ROOTNV", "ROOTRV")),
+                   "ponded": ("PondedAg/PondedAg_MAIN.dat",
+                              ("ROOTRI_FL", "ROOTRI_NFL", "ROOTRI_NDC", "ROOTRF_SL", "ROOTRF_PR"))}
+
+
+def scale_root_depths(model, land_use, factor):
+    """Multiply the root depths of a land use ('nonponded', 'ponded', 'urban' or
+    'native'; v4.12 or v4.13 file) by ``factor``."""
+    if land_use == "nonponded":
+        return scale_nonponded_root_depths(model, factor)
+    rel, tags = ROOT_DEPTH_TAGS[land_use]
+    path = model.sim / "RootZone" / rel
+    for t in tags:
+        set_tagged_value(path, t, repr(float(get_tagged_value(path, t)) * factor))
 
 
 def scale_nonponded_root_depths(model, factor):

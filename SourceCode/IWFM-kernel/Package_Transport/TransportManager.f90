@@ -120,7 +120,7 @@ CONTAINS
     !--Local variables
     CHARACTER(LEN=ModNameLen+17):: ThisProcedure = ModName // 'TransportMainFile'
     TYPE(GenericFileType)       :: TransManagerFile
-    CHARACTER                   ::  ALine*200
+    CHARACTER                   ::  ALine*1000
     CHARACTER(:),ALLOCATABLE    :: cAbsPathFileName
     CHARACTER                   :: STProjectFileNames(nTransSIM_InputFiles)*1000
 
@@ -184,13 +184,15 @@ CONTAINS
     
     !--Create Solute Transport Type
     IF (Transport%lSolTransDefined) THEN
-            CALL Transport%CreateSoluteTransport ( IsForInquiry, STProjectFileNames(1), cWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
+            CALL EstablishAbsolutePathFileName(TRIM(STProjectFileNames(1)),cWorkingDirectory,cAbsPathFileName)
+            CALL Transport%CreateSoluteTransport ( IsForInquiry, cAbsPathFileName, cWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
             IF (iStat .EQ. -1) RETURN
     END IF
      
     !--Create Particle Tracking Type
     IF (Transport%lParTrackDefined) THEN
-        CALL CreateLagrangian(Transport%LagrangianParticleTracking, Transport%DataProvider, "ParticleTracking", IsForInquiry, STProjectFileNames(2), Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
+        CALL EstablishAbsolutePathFileName(TRIM(STProjectFileNames(2)),cWorkingDirectory,cAbsPathFileName)
+        CALL CreateLagrangian(Transport%LagrangianParticleTracking, Transport%DataProvider, "ParticleTracking", IsForInquiry, cAbsPathFileName, Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
         IF (iStat .EQ. -1) RETURN
     END IF
         
@@ -277,6 +279,7 @@ CONTAINS
     CHARACTER(LEN=ModNameLen+21) :: ThisProcedure = ModName // 'CreateSoluteTransport'
     INTEGER              :: NNodes, NLayers
     CHARACTER            :: cSolTransFile*1000
+    CHARACTER(:),ALLOCATABLE :: cAbsPathFileName
     TYPE(GenericFileType):: SolTransBaseFile
     
     NNodes    = AppGrid%GetNNodes()
@@ -289,8 +292,9 @@ CONTAINS
               Transport%DataProvider%Nodes%LongDispersivity  = 0.0d0
               Transport%DataProvider%Nodes%InitialConcentration  = 0.0d0
                    
-    !--Open Solute Transport Base file
-    CALL SolTransBaseFile%New(FileName=TRIM(cInFileName),InputFile=.TRUE.,IsTSFile=.FALSE.,Descriptor='Solute transport base file',iStat=iStat)  
+    !--Open Solute Transport Base file (named relative to the simulation's working directory)
+    CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(cInFileName)),cWorkingDirectory,cAbsPathFileName)
+    CALL SolTransBaseFile%New(FileName=cAbsPathFileName,InputFile=.TRUE.,IsTSFile=.FALSE.,Descriptor='Solute transport base file',iStat=iStat)  
     IF (iStat .EQ. -1) RETURN
                                       
     !--Read aquifer dispersivity data
@@ -311,7 +315,8 @@ CONTAINS
     
     SELECT CASE (Transport%iMethodSolTrans)
        CASE (1)  ! Instantiate Lagrangian Parcel Method
-           CALL CreateLagrangian(Transport%LagrangianSoluteTransport, Transport%DataProvider, "SoluteTransport", IsForInquiry, cSolTransFile, Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
+           CALL EstablishAbsolutePathFileName(TRIM(cSolTransFile),cWorkingDirectory,cAbsPathFileName)
+           CALL CreateLagrangian(Transport%LagrangianSoluteTransport, Transport%DataProvider, "SoluteTransport", IsForInquiry, cAbsPathFileName, Transport%cSIMWorkingDirectory, AppGrid, Stratigraphy, TimeStep,   iStat)
            IF (iStat .EQ. -1) RETURN 
        CASE DEFAULT  ! The finite element method (2) is not available
            CALL SetLastMessage('Solute transport solution method (SLNTYPE) '//TRIM(IntToText(Transport%iMethodSolTrans))//' is not recognized; the only method available is 1 (Lagrangian parcels)!',f_iFatal,ThisProcedure)
@@ -333,10 +338,15 @@ CONTAINS
     TYPE(TimeStepType),INTENT(IN)        :: TimeStep
     INTEGER,INTENT(OUT)                  :: iStat
 
+    iStat = 0
+    
+    !Velocities of this time step are not loaded yet (with flow, the first method simulated loads them)
+    Transport%DataProvider%lVelocityLoaded = .FALSE.
+    
     IF (Transport%lSolTransDefined) THEN
         SELECT CASE (Transport%iMethodSolTrans)
-            CASE (1)  ! Simulate Lagrangian Parcel Method
-                IF (Transport%LagrangianSoluteTransport%DataProvider%TimeStep%CurrentTimeStep .LE. Transport%LagrangianSoluteTransport%TimeStep%EndTime ) THEN	
+            CASE (1)  ! Simulate Lagrangian Parcel Method (from its beginning date to its end date)
+                IF (Transport%LagrangianSoluteTransport%IsTransportTimeStep(Transport%DataProvider%TimeStep%CurrentTimeStep)) THEN	
                      CALL Transport%LagrangianSoluteTransport%SimulateOneTimeStep(AppGW, AppGrid, Stratigraphy, TimeStep,  iStat)
                 ENDIF
                 IF (iStat .EQ. -1) RETURN
@@ -349,8 +359,8 @@ CONTAINS
     END IF
         
     IF (Transport%lParTrackDefined) THEN
-        ! Simulate Particle tracking
-        IF (Transport%LagrangianParticleTracking%DataProvider%TimeStep%CurrentTimeStep .LE. Transport%LagrangianParticleTracking%TimeStep%EndTime) THEN	
+        ! Simulate Particle tracking (from its beginning date to its end date)
+        IF (Transport%LagrangianParticleTracking%IsTransportTimeStep(Transport%DataProvider%TimeStep%CurrentTimeStep)) THEN	
             CALL Transport%LagrangianParticleTracking%SimulateOneTimeStep(AppGW,  AppGrid, Stratigraphy, TimeStep,  iStat)
         ENDIF     
         IF (iStat .EQ. -1) RETURN
@@ -371,10 +381,15 @@ CONTAINS
     !LOGICAL, INTENT(IN)                         :: lEndOfSimulation
     INTEGER,INTENT(OUT)                         :: iStat
 
+    iStat = 0
+    
     IF (Transport%lSolTransDefined) THEN
         SELECT CASE (Transport%iMethodSolTrans)
-            CASE (1)  ! Print Results for Lagrangian Parcel Method
-                CALL Transport%LagrangianSoluteTransport%PrintResults(AppGW, AppGrid, Stratigraphy, TimeStep, iStat)
+            CASE (1)  ! Print Results for Lagrangian Parcel Method (from its beginning date to its end date)
+                IF (Transport%LagrangianSoluteTransport%IsTransportTimeStep(Transport%DataProvider%TimeStep%CurrentTimeStep)) THEN
+                    CALL Transport%LagrangianSoluteTransport%PrintResults(AppGW, AppGrid, Stratigraphy, TimeStep, iStat)
+                    IF (iStat .EQ. -1) RETURN
+                END IF
             CASE (2)  ! Print Results for FEM method
                 
             CASE DEFAULT
@@ -384,9 +399,11 @@ CONTAINS
      END IF
         
     IF (Transport%lParTrackDefined) THEN
-        ! Print Results for Particle tracking
-        CALL Transport%LagrangianParticleTracking%PrintResults(AppGW, AppGrid, Stratigraphy, TimeStep, iStat)
-        IF (iStat .EQ. -1) RETURN
+        ! Print Results for Particle tracking (from its beginning date to its end date)
+        IF (Transport%LagrangianParticleTracking%IsTransportTimeStep(Transport%DataProvider%TimeStep%CurrentTimeStep)) THEN
+            CALL Transport%LagrangianParticleTracking%PrintResults(AppGW, AppGrid, Stratigraphy, TimeStep, iStat)
+            IF (iStat .EQ. -1) RETURN
+        END IF
     END IF
             
    END SUBROUTINE PrintResults

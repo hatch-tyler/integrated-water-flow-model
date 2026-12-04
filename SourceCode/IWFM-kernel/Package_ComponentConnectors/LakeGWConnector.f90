@@ -150,7 +150,7 @@ CONTAINS
     
     !Allocate memory for the lake (SIZE of an unallocated array is undefined)
     iDim = 0
-    IF (ALLOCATED(Connector%Lakes)) iDim = SIZE(Connector%Lakes)
+    iDim = NLakesInConnector(Connector)
     IF (iLakeNo .GT. iDim) THEN
         ALLOCATE (Temp_LakeData(iLakeNo))
         IF (iDim .GT. 0) Temp_LakeData(1:iDim) = Connector%Lakes
@@ -240,6 +240,21 @@ CONTAINS
   END FUNCTION IsDefined
   
   
+  ! -------------------------------------------------------------
+  ! --- NUMBER OF LAKES IN THE CONNECTOR (0 WITHOUT LAKES)
+  ! --- *Note: Lakes is not allocated in a model without lakes, and the
+  ! ---        SIZE of an unallocated array is undefined (gfortran gives 1)
+  ! -------------------------------------------------------------
+  PURE FUNCTION NLakesInConnector(Connector) RESULT(nLakes)
+    CLASS(LakeGWConnectorType),INTENT(IN) :: Connector
+    INTEGER                               :: nLakes
+    
+    nLakes = 0
+    IF (ALLOCATED(Connector%Lakes)) nLakes = SIZE(Connector%Lakes)
+    
+  END FUNCTION NLakesInConnector
+  
+  
   
   
 ! ******************************************************************
@@ -281,7 +296,7 @@ CONTAINS
         iNode                     = iGWNodeList(indxNode)
         rMaxConductance(indxNode) = 0.0
         !Loop through lakes
-        DO indxLake=1,SIZE(Connector%Lakes)
+        DO indxLake=1,NLakesInConnector(Connector)
             DO indxElem=1,Connector%Lakes(indxLake)%NElems
                 DO indxElemNode=1,Connector%Lakes(indxLake)%ElemConnectors(indxElem)%NGWNode
                     IF (iNode .EQ. Connector%Lakes(indxLake)%ElemConnectors(indxElem)%iGWNode(indxElemNode)) THEN
@@ -318,14 +333,14 @@ CONTAINS
     
     !Total number of nodes
     iNTotalNodes = 0
-    DO indxLake=1,SIZE(Connector%Lakes)
+    DO indxLake=1,NLakesInConnector(Connector)
         iNTotalNodes = iNTotalNodes + SUM(Connector%Lakes(indxLake)%ElemConnectors%NGWNode)
     END DO
     
     !Compile nodes
     ALLOCATE (iTempList(iNTotalNodes))
     iCount = 0
-    DO indxLake=1,SIZE(Connector%Lakes)
+    DO indxLake=1,NLakesInConnector(Connector)
         DO indxElem=1,Connector%Lakes(indxLake)%NElems
             iNGWNodes                            = Connector%Lakes(indxLake)%ElemConnectors(indxElem)%NGWNode
             iTempList(iCount+1:iCount+iNGWNodes) = Connector%Lakes(indxLake)%ElemConnectors(indxElem)%iGWNode
@@ -356,7 +371,7 @@ CONTAINS
     !Initialize
     Flows = 0.0
     
-    DO indxLake=1,SIZE(Connector%Lakes)
+    DO indxLake=1,NLakesInConnector(Connector)
       ASSOCIATE (pElemConnectors => Connector%Lakes(indxLake)%ElemConnectors)
         DO indxElem=1,Connector%Lakes(indxLake)%NElems
           iElem          = pElemConnectors(indxElem)%iElemID
@@ -374,7 +389,7 @@ CONTAINS
   ! -------------------------------------------------------------
   FUNCTION GetFlowAtLakes(Connector) RESULT(Flows)
     CLASS(LakeGWConnectorType),INTENT(IN) :: Connector
-    REAL(8)                               :: Flows(SIZE(Connector%Lakes))
+    REAL(8)                               :: Flows(NLakesInConnector(Connector))
     
     !Local variables
     INTEGER :: indxLake,indxElem
@@ -407,7 +422,7 @@ CONTAINS
     !Initialize
     Flow = 0.0
     
-    DO indxLake=1,SIZE(Connector%Lakes)
+    DO indxLake=1,NLakesInConnector(Connector)
       ASSOCIATE (pElemConnectors => Connector%Lakes(indxLake)%ElemConnectors)
         DO indxElem=1,Connector%Lakes(indxLake)%NElems
           IF (pElemConnectors(indxElem)%iElemID .NE. iElem) CYCLE
@@ -466,7 +481,7 @@ CONTAINS
     
     !Compile element flows
     iCount = 1
-    DO indxLake=1,SIZE(Connector%Lakes)
+    DO indxLake=1,NLakesInConnector(Connector)
         DO indxElem=1,Connector%Lakes(indxLake)%NElems
             Flows(iCount) = SUM(Connector%Lakes(indxLake)%ElemConnectors(indxElem)%Flow)
             iCount        = iCount +1
@@ -606,7 +621,7 @@ CONTAINS
     !Local variables
     INTEGER :: indxLake,indxElem,nLakes
     
-    nLakes = SIZE(Connector%Lakes)
+    nLakes = NLakesInConnector(Connector)
     CALL Outfile%WriteData(nLakes)
     IF (nLakes .EQ. 0) RETURN
     
@@ -792,7 +807,7 @@ CONTAINS
     !Convert rating table flow time unit
     Factor                        = TimeIntervalConversion(NewUnit,Connector%TimeUnitConductance)
     Connector%TimeUnitConductance = NewUnit
-    DO indxLake=1,SIZE(Connector%Lakes)
+    DO indxLake=1,NLakesInConnector(Connector)
       DO indxElem=1,Connector%Lakes(indxLake)%NElems
         Connector%Lakes(indxLake)%ElemConnectors(indxElem)%Conductance = Connector%Lakes(indxLake)%ElemConnectors(indxElem)%Conductance * Factor
       END DO
@@ -819,7 +834,7 @@ CONTAINS
     iStat = 0
     
     !Inform user
-    IF (SIZE(Connector%Lakes) .GT. 0) THEN
+    IF (NLakesInConnector(Connector) .GT. 0) THEN
         CALL Connector%Logger%EchoProgress('Registering lake-groundwater connector with matrix...')
     END IF
     
@@ -827,7 +842,7 @@ CONTAINS
     NNodes = AppGrid%NNodes
     
     !Add connectivity
-    DO indxLake=1,SIZE(Connector%Lakes)
+    DO indxLake=1,NLakesInConnector(Connector)
         LakeID(1) = indxLake
         ASSOCIATE (pLake => Connector%Lakes(indxLake))
             DO indxElem=1,pLake%NElems

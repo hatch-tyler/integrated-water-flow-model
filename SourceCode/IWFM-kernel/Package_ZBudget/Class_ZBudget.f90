@@ -554,20 +554,15 @@ CONTAINS
                         IF (iCol .LE. ZBudget%Header%iNData+1) THEN
                             cDiversifiedColumnHeaders(iCount) = cColumnHeaders_Work(iCol)
                             iColumnListDivsfd_Local(iCount)   = iCol
+                        !Columns after the data and the pairs of flows to and from adjacent zones, as
+                        !GetPackedZoneData packs them (Time column included): discrepancy, then storage
                         ELSEIF (TRIM(cColumnHeaders_Work(iCol)) .EQ. 'Discrepancy (=)') THEN
                             cDiversifiedColumnHeaders(iCount) = cColumnHeaders_Work(iCol)
-                            IF (lAdjZoneFlowsDefined) THEN
-                                iColumnListDivsfd_Local(iCount) = ZBudget%Header%iNData + 1 + pZone%NAdjacentZones*2 + 1
-                            ELSE
-                                iColumnListDivsfd_Local(iCount) = ZBudget%Header%iNData + 1 + 2
-                            END IF
+                            iColumnListDivsfd_Local(iCount)   = ZBudget%Header%iNData + 1 + pZone%NAdjacentZones*2 + 1
                         ELSEIF (TRIM(cColumnHeaders_Work(iCol)) .EQ. 'Absolute Storage') THEN
                             cDiversifiedColumnHeaders(iCount) = cColumnHeaders_Work(iCol)
-                            IF (lAdjZoneFlowsDefined) THEN
-                                iColumnListDivsfd_Local(iCount) = ZBudget%Header%iNData + 1 + pZone%NAdjacentZones*2 + 2
-                            ELSE
-                                iColumnListDivsfd_Local(iCount) = ZBudget%Header%iNData + 1 + 2
-                            END IF
+                            iColumnListDivsfd_Local(iCount)   = ZBudget%Header%iNData + 1 + pZone%NAdjacentZones*2 + 1
+                            IF (ZBudget%Header%lComputeError) iColumnListDivsfd_Local(iCount) = iColumnListDivsfd_Local(iCount) + 1
                         END IF
                     END IF
                 END DO

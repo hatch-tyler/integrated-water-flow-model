@@ -10,7 +10,11 @@ crash for SLNTYPE 2, which is not implemented), a missing saved head file name
 non-positive FACTCONC, RELSKIP or OUTSKIP, an unknown TRACKTYPE (the run went
 on reading a closed file), source elevations outside the domain (the check
 tested x), and too few parcels for any to be released (every concentration
-NaN). The time stamp messages named the wrong time.
+NaN). The time stamp messages named the wrong time. A source outside the
+model's mesh crashed the run (its number was written into a one-character
+message); a negative dispersivity ratio, a saved head file whose unit is not
+feet or meters, and a beginning date (BDT) before the simulation's were not
+caught.
 """
 import numpy as np
 import pytest
@@ -40,8 +44,33 @@ def saved_flow(m):
         'TEXT X=35, Y=70, CS=FRAME, T="09/30/1990_24:00", ZN=1\n'
         'ZONE T="10/01/1990_24:00",DATAPACKING=BLOCK\n0.0 0.0\n'
         'TEXT X=35, Y=70, CS=FRAME, T="10/01/1990_24:00", ZN=2\n', encoding="latin-1")
-    (res / "GWHeadAll.out").write_text("*  GROUNDWATER HEAD AT ALL NODES\n", encoding="latin-1")
+    (res / "GWHeadAll.out").write_text("*  GROUNDWATER HEAD AT ALL NODES\n*  (UNIT=ft.)\n", encoding="latin-1")
     return d
+
+
+def _head_unit(m, unit):
+    """The saved flow stand-in with its heads' unit (header) set to ``unit``."""
+    d = saved_flow(m)
+    (m.dir / "Results" / "GWHeadAll.out").write_text(f"*  GROUNDWATER HEAD AT ALL NODES\n*  (UNIT={unit})\n",
+                                                     encoding="latin-1")
+    return d
+
+
+def _source_outside_mesh(m):
+    """Solute transport with its second source in a notch of the mesh, inside the
+    transport domain: node 11 (on the southern boundary, column 10) moved 800 m
+    north, so the point 400 ft north of its old position is outside the model."""
+    solute(m)
+    path = m.pp / "NodeXY.dat"
+    lines = h._read(path)
+    i = next(k for k in h._data_lines(lines) if lines[k].split()[:1] == ["11"])
+    toks = lines[i].split()
+    lines[i] = f"    11    {toks[1]}    {float(toks[2]) + 800.0}\n"
+    h._write(path, lines)
+    lower = (tr.X0 + 0.5 * tr.DXE, tr.Y0 + 0.01 * tr.DXE, 0.0)
+    tr.set_domain(_solute_file(m), lower, DOMAIN[1])
+    x, y = tr.node_xy(10, 0)
+    tr.set_sources(_solute_file(m), [SOURCE, (x, y + 400.0) + SOURCE[2:]])
 
 
 def tracking(m, case=3, coupling=1):
@@ -109,7 +138,19 @@ CASES = {
     "no_head_file": (lambda m: _blank(saved_flow(m) / "TransportCommonData.dat", "HEADFL"),
                      "No saved head file name is specified"),
     "head_factor": (lambda m: h.set_tagged_value(saved_flow(m) / "TransportCommonData.dat", "FACTHD", -1),
-                    "Head conversion factor is less than zero"),
+                    "Head conversion factor (FACTHD) must be greater than zero"),
+    "head_factor_zero": (lambda m: h.set_tagged_value(saved_flow(m) / "TransportCommonData.dat", "FACTHD", 0.0),
+                         "Head conversion factor (FACTHD) must be greater than zero"),
+    "head_unit": (lambda m: _head_unit(m, "furlong"),
+                  "The unit of the saved heads (furlong) is not recognized"),
+    "no_head_unit": (lambda m: (saved_flow(m), (m.dir / "Results" / "GWHeadAll.out").write_text(
+                         "*  GROUNDWATER HEAD AT ALL NODES\n", encoding="latin-1")),
+                     "The unit of the saved heads () is not recognized"),
+    # dispersivity ratios (0 is accepted: test_solute_transport.py)
+    "horizontal_ratio": (lambda m: h.set_tagged_value(solute(m) / "Dispersivity.dat", "HTRLNGDSPR", -0.1),
+                         "Horizontal transverse to longitudinal dispersivity ratio (HTRLNGDSPR) cannot be negative"),
+    "vertical_ratio": (lambda m: h.set_tagged_value(solute(m) / "Dispersivity.dat", "VTRLNGDSPR", -1e-3),
+                       "Vertical transverse to longitudinal dispersivity ratio (VTRLNGDSPR) cannot be negative"),
     # Lagrangian solute transport file
     "output_skip": (lambda m: (solute(m), h.set_tagged_value(_solute_file(m), "NTSKIP", 0)),
                     "Output time skip is not defined"),
@@ -119,6 +160,9 @@ CASES = {
                 "Ending time (EDT) should be in MM/DD/YYYY_hh:mm format"),
     "edt_before_bdt": (lambda m: (solute(m), h.set_tagged_value(_solute_file(m), "EDT", BDT)),
                        "Solute transport end time is not defined"),
+    "bdt_before_simulation": (lambda m: (solute(m), h.set_tagged_value(_solute_file(m), "BDT", "09/29/1990_24:00")),
+                              "Solute transport beginning time (BDT) cannot be earlier than the simulation beginning time"),
+    "source_outside_mesh": (_source_outside_mesh, "Location of the source 2 is outside the IWFM domain"),
     "dx": (lambda m: (solute(m), h.set_tagged_value(_solute_file(m), "DX", 0.0)), "DX is not defined"),
     "dy": (lambda m: (solute(m), h.set_tagged_value(_solute_file(m), "DY", -5.0)), "DY is not defined"),
     "lower_left_outside": (lambda m: (solute(m), tr.set_domain(_solute_file(m), (tr.X0 - 100.0, tr.Y0, 0.0), DOMAIN[1])),
@@ -156,7 +200,9 @@ CASES = {
     "pt_bad_edt": (lambda m: (tracking(m), h.set_tagged_value(_pt_file(m), "EDT", "end")),
                    "Ending time (EDT) should be in MM/DD/YYYY_hh:mm format"),
     "pt_edt_before_bdt": (lambda m: (tracking(m), h.set_tagged_value(_pt_file(m), "EDT", "09/01/1990_24:00")),
-                          "Particle tracking ending time (EDT) must be later than the simulation beginning time"),
+                          "Particle tracking ending time (EDT) must be later than its beginning time (BDT)"),
+    "pt_bdt_before_simulation": (lambda m: (tracking(m), h.set_tagged_value(_pt_file(m), "BDT", "09/01/1990_24:00")),
+                                 "Particle tracking beginning time (BDT) cannot be earlier than the simulation beginning time"),
     "pt_no_particles": (lambda m: (tracking(m), h.set_tagged_value(_pt_file(m), "NUMPAR", 0)),
                         "Error Reading Number of Particles"),
     "pt_track_type": (lambda m: (tracking(m), h.set_tagged_value(_pt_file(m), "TRACKTYPE", "SIDEWAYS")),

@@ -169,6 +169,39 @@ def test_restart_file_without_moisture_depths(scenarios, full, first_half):
     assert not bad, "; ".join(bad[:6])
 
 
+FOOTER_TAG = b"IWFM RESTART END"
+
+
+def test_restart_file_ends_with_version_and_model_dimensions(first_half):
+    """The fork's restart file ends with a footer: a tag, the format version (1)
+    and the model's dimensions (nodes, layers, elements, stream nodes, lakes,
+    small watersheds, root zone + 2 * unsaturated zone)."""
+    first, _ = first_half
+    data = (first.dir / "IW_Restart_1031.bin").read_bytes()
+    footer = data[-(16 + 8 * 4):]
+    assert footer[:16] == FOOTER_TAG
+    values = np.frombuffer(footer[16:], dtype="<i4")
+    assert values[0] == 1
+    assert values[1] > 0 and values[2] > 0 and values[3] > 0      # nodes, layers, elements
+    assert values[7] in (1, 3)                                     # root zone (+ unsaturated zone)
+
+
+def test_restart_file_for_another_model_is_refused(scenarios, first_half):
+    """A restart file whose footer names other model dimensions stops the run
+    with a message instead of reading the data into the wrong arrays."""
+    first, _ = first_half
+    data = bytearray((first.dir / "IW_Restart_1031.bin").read_bytes())
+    start = len(data) - 8 * 4
+    nodes = int.from_bytes(data[start + 4:start + 8], "little")
+    data[start + 4:start + 8] = (nodes + 1).to_bytes(4, "little")
+    m = scenarios.model("opt_restart1_other_model")
+    (m.sim / "IW_Restart.bin").write_bytes(bytes(data))
+    m.set_end(END)
+    m.set_main("RESTART", 1)
+    with pytest.raises(RuntimeError, match="written for a different model"):
+        m.run()
+
+
 @pytest.mark.parametrize("name", HDF_OUTPUTS)
 def test_budgets_match_after_restart_from_bdt(full, restarts, name):
     """RESTART 2: budgets to 1e-12 of the largest value in the file (the soil
@@ -178,19 +211,11 @@ def test_budgets_match_after_restart_from_bdt(full, restarts, name):
     assert not bad, f"{name}: " + "; ".join(bad[:6])
 
 
-SUBSIDENCE_REASON = (
-    "after a restart the subsidence hydrograph's first row (the restart time step) "
-    "prints zero subsidence: it is printed when the subsidence component is created "
-    "(Class_AppSubsidence_v40.f90:303), before the restart data are read, and "
-    "AppGW%ReprintInitialValues (Class_AppGW.f90:4051-4076) reprints only the head "
-    "hydrographs; the rows after it are right")
-
-
 def test_time_series_outputs_match_uninterrupted_run(full, restarted):
     """Every time-stamped row of every text output (hydrographs, heads at all
     nodes, velocities, pumping, boundary and face flows) equals the uninterrupted
     run's row with the same time stamp, including the restart time step's initial
-    heads; the subsidence hydrograph's first row is checked separately."""
+    heads and subsidence."""
     m, _ = restarted
     bad = []
     for name in out.text_outputs(m.dir / "Results"):
@@ -199,18 +224,16 @@ def test_time_series_outputs_match_uninterrupted_run(full, restarted):
             continue
         a = out.dated_rows(full.dir / "Results" / name)
         for date, row in b.items():
-            if name == "Subsidence.out" and date == MID:
-                continue
             if a.get(date) != row:
                 bad.append(f"{name} {date}")
     assert not bad, "; ".join(bad[:6])
 
 
-@pytest.mark.xfail(strict=True, reason=SUBSIDENCE_REASON)
 def test_subsidence_hydrograph_initial_row_after_restart(full, restarted):
     """The restarted run's first subsidence hydrograph row (at the restart time
     step) shows the subsidence accumulated up to then, as the uninterrupted run
-    prints for that time step."""
+    prints for that time step: the subsidence outputs are printed again after the
+    restart data are read (AppSubsidence ReprintInitialValues)."""
     m, _ = restarted
     a = out.dated_rows(full.dir / "Results" / "Subsidence.out")[MID]
     b = out.dated_rows(m.dir / "Results" / "Subsidence.out")[MID]

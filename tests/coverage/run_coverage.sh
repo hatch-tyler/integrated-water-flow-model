@@ -71,7 +71,10 @@ if [ -n "${COV_BENCHMARK_TESTS:-}" ]; then
         if [ -n "$src" ]; then ln -s "$src" "$BENCH_BIN/$exe"; fi
     done
     echo "benchmark tests: $COV_BENCHMARK_TESTS (executables: $BENCH_BIN)"
+    # The instrumented Debug build is several times slower: give the PreProcessor
+    # and Simulation runs of the benchmarks 10 times pyiwfm's time limits
     (cd "$COV_BENCHMARK_TESTS" && IWFM_BENCHMARK_BIN="$BENCH_BIN" \
+        IWFM_BENCHMARK_TIMEOUT_SCALE="${IWFM_BENCHMARK_TIMEOUT_SCALE:-10}" \
         PYTHONPATH="$COV_BENCHMARK_TESTS/src${PYTHONPATH:+:$PYTHONPATH}" \
         python -m pytest tests/integration/test_benchmarks.py -q -rxX -p no:cacheprovider | tail -15)
 fi

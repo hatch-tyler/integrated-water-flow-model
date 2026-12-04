@@ -601,24 +601,46 @@ CONTAINS
     
 
   ! -------------------------------------------------------------
-  ! --- GET Z-BUDGET COLUMN TITLES (EXCLUDES TIME COLUMN)
+  ! --- GET Z-BUDGET COLUMN TITLES FOR A ZONE (EXCLUDES TIME COLUMN)
+  ! --- *Note: The flows to and from the adjacent zones are listed per adjacent
+  ! ---        zone, as GetZBudget_TSData returns them (with more than one
+  ! ---        unsaturated zone layer, the lumped titles would not match the data)
   ! -------------------------------------------------------------
-  SUBROUTINE GetZBudget_ColumnTitles(AppUnsatZone,cUnitAR,cUnitVL,cColTitles,iStat)
+  SUBROUTINE GetZBudget_ColumnTitles(AppUnsatZone,iZoneID,iZExtent,iElems,iLayers,iZoneIDs,cUnitAR,cUnitVL,cColTitles,iStat)
     CLASS(AppUnsatZoneType),INTENT(IN)       :: AppUnsatZone
+    INTEGER,INTENT(IN)                       :: iZoneID,iZExtent,iElems(:),iLayers(:),iZoneIDs(:)
     CHARACTER(LEN=*),INTENT(IN)              :: cUnitAR,cUnitVL
     CHARACTER(LEN=*),ALLOCATABLE,INTENT(OUT) :: cColTitles(:)
     INTEGER,INTENT(OUT)                      :: iStat
-    
+
     !Local variables
     CHARACTER(LEN=f_iColumnHeaderLen),ALLOCATABLE :: cColTitles_Local(:)
-    
+    INTEGER,ALLOCATABLE                           :: iColumnList(:),iDummyIntArray(:)
+    INTEGER                                       :: iZonesWithNames(0),indx
+    CHARACTER(LEN=1)                              :: cZoneNames(0)
+    TYPE(ZoneListType)                            :: ZoneList
+
     !ZBudget file is defined
     IF (ALLOCATED(AppUnsatZone%ZBudgetRawFile)) THEN
-        CALL AppUnsatZone%ZBudgetRawFile%GetFullColumnHeaders(cUnitAR,cUnitVL,cColTitles_Local,iStat)
-        IF (iStat .NE. 0) RETURN
-        ALLOCATE(cColTitles(SIZE(cColTitles_Local)-1))
-        cColTitles = ''
-        cColTitles = cColTitles_Local(2:)
+        ASSOCIATE (pZBudget => AppUnsatZone%ZBudgetRawFile)
+            !Compile zone information
+            CALL ZoneList%New(AppUnsatZone%Logger,pZBudget%Header%iNData,pZBudget%Header%lFaceFlows_Defined,pZBudget%SystemData,iZExtent,iElems,iLayers,iZoneIDs,iZonesWithNames,cZoneNames,iStat)
+            IF (iStat .NE. 0) RETURN
+
+            !Undiversified column titles (first column is Time)
+            CALL pZBudget%GetFullColumnHeaders(cUnitAR,cUnitVL,cColTitles_Local,iStat)
+            IF (iStat .NE. 0) GOTO 10
+            ALLOCATE (iColumnList(SIZE(cColTitles_Local)))
+            iColumnList = [(indx,indx=1,SIZE(cColTitles_Local))]
+
+            !Diversified column titles for the zone
+            CALL pZBudget%GetFullColumnHeaders(cUnitAR,cUnitVL,cColTitles_Local,iStat,ZoneList,iZoneID,iColumnList,iDummyIntArray)
+            IF (iStat .NE. 0) GOTO 10
+            ALLOCATE(cColTitles(SIZE(cColTitles_Local)-1))
+            cColTitles = ''
+            cColTitles = cColTitles_Local(2:)
+        END ASSOCIATE
+10      CALL ZoneList%Kill()
         RETURN
     END IF
     
@@ -1321,6 +1343,9 @@ CONTAINS
   ! -------------------------------------------------------------
   SUBROUTINE AdvanceState(AppUnsatZone)
     CLASS(AppUnsatZoneType) :: AppUnsatZone
+    
+    !Nothing to advance (and no arrays) without an unsaturated zone
+    IF (.NOT. AppUnsatZone%lDefined) RETURN
     
     AppUnsatZone%UnsatElems%SoilM_P     = AppUnsatZone%UnsatElems%SoilM
     AppUnsatZone%RegionalStorage_P      = AppUnsatZone%RegionalStorage  

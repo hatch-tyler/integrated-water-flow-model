@@ -23,7 +23,8 @@
 MODULE Opening_screen
   USE MessageLogger     , ONLY: DefaultLogger          , &
                                 f_iSCREEN              , &
-                                f_iMessage
+                                f_iMessage             , &
+                                f_iFatal
   USE Class_Version     , ONLY: VersionType            
   USE GeneralUtilities  , ONLY: ArrangeText            , &
                                 LowerCase              , &
@@ -126,7 +127,7 @@ CONTAINS
     CHARACTER(LEN=*),OPTIONAL,INTENT(OUT) :: MFile_Optional
 
     !Local variables
-    INTEGER   :: NArguments
+    INTEGER   :: NArguments,iLen
     CHARACTER :: cSecondArgument*500
 
     NArguments = COMMAND_ARGUMENT_COUNT()
@@ -135,9 +136,15 @@ CONTAINS
       CASE (0)
         CALL DefaultLogger%LogMessage(' ',f_iMessage,'',Destination=f_iSCREEN)
         CALL DefaultLogger%LogMessage(cPrompt,f_iMessage,'',Destination=f_iSCREEN,Advance='NO')
-        READ (*,*) MFILE
+        !Whole line: list-directed input would end the name at a '/', a blank or a
+        !comma (so '../x.in' or 'Simulation/x.in' failed); surrounding quotes are optional
+        READ (*,'(A)') MFILE
         CALL CleanSpecialCharacters(MFILE)
         MFILE = ADJUSTL(MFILE)
+        iLen  = LEN_TRIM(MFILE)
+        IF (iLen .GE. 2) THEN
+            IF ((MFILE(1:1).EQ.'"' .AND. MFILE(iLen:iLen).EQ.'"')  .OR.  (MFILE(1:1).EQ."'" .AND. MFILE(iLen:iLen).EQ."'")) MFILE = MFILE(2:iLen-1)
+        END IF
         IF (PRESENT(MFile_Optional)) MFile_Optional = ''
 
       !1 extra argument is specified
@@ -157,6 +164,23 @@ CONTAINS
         CALL GET_COMMAND_ARGUMENT(2,cSecondArgument)
         IF (PRESENT(MFile_Optional)) MFile_Optional = ADJUSTL(cSecondArgument)
     END SELECT
+    
+    !No absolute paths from the root: IWFM reads a '/' at the start of a name as the
+    !start of a comment in its input files, so the main file names follow the same rule
+    CALL CheckNotFromRoot(MFILE)
+    IF (PRESENT(MFile_Optional)) CALL CheckNotFromRoot(MFile_Optional)
+
+  CONTAINS
+  
+    SUBROUTINE CheckNotFromRoot(cName)
+      CHARACTER(LEN=*),INTENT(IN) :: cName
+      CHARACTER(LEN=600)          :: cMessages(3)
+      IF (cName(1:MIN(1,LEN(cName))) .NE. '/') RETURN
+      cMessages(1) = 'File name '//TRIM(cName)//' starts with ''/''.'
+      cMessages(2) = 'Absolute paths from the root are not supported: give the path relative to'
+      cMessages(3) = 'the working directory (IWFM reads a leading ''/'' as a comment).'
+      CALL DefaultLogger%LogMessage(cMessages,f_iFatal,'GET_MAIN_FILE')
+    END SUBROUTINE CheckNotFromRoot
 
   END SUBROUTINE GET_MAIN_FILE
   

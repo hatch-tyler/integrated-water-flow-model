@@ -576,6 +576,12 @@ MODULE Package_Model
 
   !Tag of the root zone moisture depths that follow the restart data (see PrintRestartData)
   CHARACTER(LEN=16),PARAMETER         :: cRestartMoistDepthsTag = 'RZ MOIST DEPTHS '
+  
+  !Footer at the end of the restart file: tag, format version and the model dimensions the
+  !data were written for (see PrintRestartData); 16 characters and 8 default integers
+  CHARACTER(LEN=16),PARAMETER         :: cRestartFooterTag      = 'IWFM RESTART END'
+  INTEGER,PARAMETER                   :: iRestartFormatVersion  = 1             , &
+                                         iRestartFooterNInt     = 8
 
 CONTAINS
 
@@ -3268,7 +3274,33 @@ CONTAINS
     cZBudgetFiles    = cFiles(1:iCount)
     
   END SUBROUTINE GetZBudget_List
-  
+
+
+  ! -------------------------------------------------------------
+  ! --- CHECK THAT A ZBUDGET IS PART OF THE MODEL OUTPUT (E.G. ROOT ZONE v4.0 WRITES NO ZBUDGET)
+  ! -------------------------------------------------------------
+  SUBROUTINE CheckZBudgetIsDefined(Model,iZBudgetType,cProcedure,iStat)
+    CLASS(ModelType),TARGET     :: Model
+    INTEGER,INTENT(IN)          :: iZBudgetType
+    CHARACTER(LEN=*),INTENT(IN) :: cProcedure
+    INTEGER,INTENT(OUT)         :: iStat
+
+    !Local variables
+    INTEGER,ALLOCATABLE                              :: iZBudgetTypeList(:)
+    CHARACTER(LEN=f_iFilePathLen),ALLOCATABLE        :: cZBudgetFiles(:)
+    CHARACTER(LEN=f_iDataDescriptionLen),ALLOCATABLE :: cZBudgetList(:)
+
+    !Initialize
+    iStat = 0
+
+    CALL Model%GetZBudget_List(cZBudgetList,iZBudgetTypeList,cZBudgetFiles)
+    IF (.NOT. ANY(iZBudgetTypeList .EQ. iZBudgetType)) THEN
+        CALL Model%Logger%SetLastMessage('Specified zone budget type is not found as part of the model output!',f_iFatal,cProcedure)
+        iStat = -1
+    END IF
+
+  END SUBROUTINE CheckZBudgetIsDefined
+
   
   ! -------------------------------------------------------------
   ! --- GET THE NUMBER OF COLUMNS (EXCLUDING TIME COLUMN) FOR A ZBUDGET FOR A GIVEN ZONE
@@ -3279,6 +3311,7 @@ CONTAINS
     INTEGER,INTENT(OUT)         :: iNCols,iStat
 
     !Local variables
+    CHARACTER(LEN=ModNameLen+19)   :: ThisProcedure = ModName // 'GetZBudget_NColumns'
     CHARACTER(LEN=200),ALLOCATABLE :: cColTitles(:)
 
     IF (Model%lModel_ForInquiry_Defined) THEN
@@ -3287,6 +3320,10 @@ CONTAINS
     ENDIF
 
     !Otherwise...
+    iNCols = 0
+    !The Z-Budget must be part of the model output
+    CALL CheckZBudgetIsDefined(Model,iZBudgetType,ThisProcedure,iStat)  ;  IF (iStat .NE. 0) RETURN
+
     !Call the appropriate component to retrieve number of columns
     SELECT CASE (iZBudgetType)
         !GW Z-Budget
@@ -3318,14 +3355,20 @@ CONTAINS
     CHARACTER(LEN=*),INTENT(IN)              :: cUnitAR,cUnitVL
     CHARACTER(LEN=*),ALLOCATABLE,INTENT(OUT) :: cColTitles(:)
     INTEGER,INTENT(OUT)                      :: iStat
-    
+
+    !Local variables
+    CHARACTER(LEN=ModNameLen+23) :: ThisProcedure = ModName // 'GetZBudget_ColumnTitles'
+
     !If inquiry model is defined
     IF (Model%lModel_ForInquiry_Defined) THEN
         CALL Model%Model_ForInquiry%GetZBudget_ColumnTitles(iZBudgetType,iZoneID,iZExtent,iElems,iLayers,iZoneIDs,cUnitAR,cUnitVL,cColTitles,iStat)
         RETURN
     END IF
-    
+
     !Otherwise...
+    !The Z-Budget must be part of the model output
+    CALL CheckZBudgetIsDefined(Model,iZBudgetType,ThisProcedure,iStat)  ;  IF (iStat .NE. 0) RETURN
+
     !Call the appropriate component to retrieve column titles
     SELECT CASE (iZBudgetType)
         !GW Z-Budget
@@ -3338,7 +3381,7 @@ CONTAINS
             
         !Unsaturated Zone Z-Budget
         CASE (f_iZBudgetType_UnsatZone)    
-            CALL Model%AppUnsatZone%GetZBudget_ColumnTitles(cUnitAR,cUnitVL,cColTitles,iStat)
+            CALL Model%AppUnsatZone%GetZBudget_ColumnTitles(iZoneID,iZExtent,iElems,iLayers,iZoneIDs,cUnitAR,cUnitVL,cColTitles,iStat)
     END SELECT
     
   END SUBROUTINE GetZBudget_ColumnTitles
@@ -3388,8 +3431,11 @@ CONTAINS
         CALL Model%Model_ForInquiry%GetZBudget_MonthlyAverageFlows(iZBudgetType,iZoneID,iLUType,iZExtent,iElems,iLayers,iZoneIDs,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlows,rSDFlows,cFlowNames,iStat)
         RETURN
     END IF
-    
+
     !Otherwise...
+    !The Z-Budget must be part of the model output
+    CALL CheckZBudgetIsDefined(Model,iZBudgetType,ThisProcedure,iStat)  ;  IF (iStat .NE. 0) RETURN
+
     !Get the inflow/outflow columns depending on the ZBudget 
     SELECT CASE (iZBudgetType)
         !Process groundwater ZBudget
@@ -3494,8 +3540,11 @@ CONTAINS
         CALL Model%Model_ForInquiry%GetZBudget_AnnualFlows(iZBudgetType,iZoneID,iLUType,iNYears,iZExtent,iElems,iLayers,iZoneIDs,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlows,cFlowNames,iStat)
         RETURN
     END IF
-    
+
     !Otherwise...
+    !The Z-Budget must be part of the model output
+    CALL CheckZBudgetIsDefined(Model,iZBudgetType,ThisProcedure,iStat)  ;  IF (iStat .NE. 0) RETURN
+
     !Get the inflow/outflow columns depending on the ZBudget 
     SELECT CASE (iZBudgetType)
         !Process groundwater ZBudget
@@ -3544,7 +3593,10 @@ CONTAINS
     REAL(8),INTENT(IN)                 :: rFactAR,rFactVL
     REAL(8),INTENT(OUT)                :: rOutputDates(:),rOutputValues(:,:)    !rOutputValues is in (timestep,column) format
     INTEGER,INTENT(OUT)                :: iDataTypes(:),inActualOutput,iStat
-    
+
+    !Local variables
+    CHARACTER(LEN=ModNameLen+17) :: ThisProcedure = ModName // 'GetZBudget_TSData'
+
     !If inquiry model is defined
     IF (Model%lModel_ForInquiry_Defined) THEN
         CALL Model%Model_ForInquiry%GetZBudget_TSData(iZBudgetType    , &
@@ -3568,6 +3620,10 @@ CONTAINS
     END IF
 
     !Otherwise...
+    inActualOutput = 0
+    !The Z-Budget must be part of the model output
+    CALL CheckZBudgetIsDefined(Model,iZBudgetType,ThisProcedure,iStat)  ;  IF (iStat .NE. 0) RETURN
+
     !Retrieve data
     SELECT CASE(iZBudgetType)
         CASE (f_iZBudgetType_GW)
@@ -6338,17 +6394,31 @@ CONTAINS
     
     !Allocate memory for return array
     ALLOCATE (rLUAreas(Model%AppGrid%GetNElements(),iNPeriods))
-    
-    CALL Model%RootZone%GetLandUseAreasForTimePeriod(Model%cRootZoneMainInputFileName , &
-                                                     Model%cSIMWorkingDirectory       , &
-                                                     cBeginDate                       , &
-                                                     cEndDate                         , &
-                                                     Model%TimeStep                   , &
-                                                     Model%AppGrid                    , &
-                                                     iLUType                          , &
-                                                     iLU                              , &
-                                                     rLUAreas                         , &
-                                                     iStat                            )
+
+    !The land use area files are open during a simulation and, for some root zone versions, in a model
+    !loaded for inquiry: read the areas through the open files then (the files are left as the simulation
+    !had them), and open the files to read them otherwise
+    IF (.NOT. Model%lIsForInquiry  .OR.  Model%RootZone%KeepsLandUseFilesOpenForInquiry()) THEN
+        CALL Model%RootZone%GetLandUseAreasForTimePeriod(cBeginDate     , &
+                                                         cEndDate       , &
+                                                         Model%TimeStep , &
+                                                         Model%AppGrid  , &
+                                                         iLUType        , &
+                                                         iLU            , &
+                                                         rLUAreas       , &
+                                                         iStat          )
+    ELSE
+        CALL Model%RootZone%GetLandUseAreasForTimePeriod(Model%cRootZoneMainInputFileName , &
+                                                         Model%cSIMWorkingDirectory       , &
+                                                         cBeginDate                       , &
+                                                         cEndDate                         , &
+                                                         Model%TimeStep                   , &
+                                                         Model%AppGrid                    , &
+                                                         iLUType                          , &
+                                                         iLU                              , &
+                                                         rLUAreas                         , &
+                                                         iStat                            )
+    END IF
     rLUAreas = rLUAreas * rFactArea
     
   END SUBROUTINE GetLandUseAreasForTimePeriod
@@ -6846,8 +6916,13 @@ CONTAINS
     CHARACTER(LEN=f_iTimeStampLength)      :: EndDateAndTime, BeginDateAndTime, RestartDateAndTime
     CHARACTER(:),ALLOCATABLE               :: cAbsPathFileName
     REAL(8)                                :: RestartTime
-    INTEGER(KIND=8)                        :: iPos,iFileSize
+    INTEGER(KIND=8)                        :: iPos,iFileSize,iFooterSize
     CHARACTER(LEN=LEN(cRestartMoistDepthsTag)) :: cTag
+    INTEGER                                :: iFooter(iRestartFooterNInt),iModel(iRestartFooterNInt),indx
+    CHARACTER(LEN=20),PARAMETER            :: cFooterItems(iRestartFooterNInt) = ['format version      ','groundwater nodes   ', &
+                                                                                  'layers              ','elements            ', &
+                                                                                  'stream nodes        ','lakes               ', &
+                                                                                  'small watersheds    ','root zone/unsat zone']
 
     !Initialize
     iStat = 0
@@ -6871,8 +6946,34 @@ CONTAINS
     CALL InputFile%New(FileName=cAbsPathFileName,InputFile=.TRUE.,IsTSFile=.FALSE.,Descriptor='Model restart file',FileType='BIN',iStat=iStat)
     IF (iStat .EQ. -1) RETURN
     
-    !Save Restart simulation date and time
-    CALL InputFile%ReadData(RestartTime,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    !Footer, if the file has one (files from official IWFM and earlier fork versions do not):
+    !the format version and model dimensions must be the ones this program writes for this model
+    INQUIRE (FILE=NativePathName(cAbsPathFileName),SIZE=iFileSize)
+    iFooterSize = LEN(cRestartFooterTag) + iRestartFooterNInt*STORAGE_SIZE(iFooter(1))/8
+    IF (iFileSize .GE. iFooterSize) THEN
+        CALL InputFile%ReadData(cTag,iStat,iPos=iFileSize-iFooterSize+1)  ;  IF (iStat .EQ. -1) RETURN
+        IF (cTag .EQ. cRestartFooterTag) THEN
+            DO indx=1,iRestartFooterNInt
+                CALL InputFile%ReadData(iFooter(indx),iStat)  ;  IF (iStat .EQ. -1) RETURN
+            END DO
+            iModel = RestartFooterValues(Model)
+            IF (iFooter(1) .GT. iRestartFormatVersion) THEN
+                CALL Model%Logger%SetLastMessage('The restart file IW_Restart.bin has format version '//TRIM(IntToText(iFooter(1)))//', which this program cannot read (it reads up to version '//TRIM(IntToText(iRestartFormatVersion))//')!',f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
+            DO indx=2,iRestartFooterNInt
+                IF (iFooter(indx) .NE. iModel(indx)) THEN
+                    CALL Model%Logger%SetLastMessage('The restart file IW_Restart.bin was written for a different model: '//TRIM(cFooterItems(indx))//' '//TRIM(IntToText(iFooter(indx)))//' in the file, '//TRIM(IntToText(iModel(indx)))//' in this model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
+            END DO
+        END IF
+    END IF
+    
+    !Save Restart simulation date and time (from the start of the file)
+    CALL InputFile%ReadData(RestartTime,iStat,iPos=1_8)  ;  IF (iStat .EQ. -1) RETURN
     CALL InputFile%ReadData(RestartTimeStep,iStat)  ;  IF (iStat .EQ. -1) RETURN  
     CALL InputFile%ReadData(RestartDateAndTime,iStat)  ;  IF (iStat .EQ. -1) RETURN
     
@@ -7294,6 +7395,7 @@ CONTAINS
     
     !Local variables
     TYPE(GenericFileType) :: OutputFile
+    INTEGER               :: iFooter(iRestartFooterNInt),indx
     
     !Initialize
     iStat = 0
@@ -7333,11 +7435,40 @@ CONTAINS
         CALL OutputFile%WriteData(cRestartMoistDepthsTag)
         CALL Model%RootZone%PrintRestartMoistDepths(OutputFile)
     END IF
+    
+    !Footer: format version and the model dimensions, checked when the file is read
+    !(at a fixed offset from the end, so programs that do not know it never reach it)
+    iFooter = RestartFooterValues(Model)
+    CALL OutputFile%WriteData(cRestartFooterTag)
+    DO indx=1,iRestartFooterNInt
+        CALL OutputFile%WriteData(iFooter(indx))
+    END DO
 
     !Close file
     CALL OutputFile%Kill()
 
   END SUBROUTINE PrintRestartData
+  
+  
+  ! -------------------------------------------------------------
+  ! --- VALUES IN THE RESTART FILE FOOTER: FORMAT VERSION AND MODEL DIMENSIONS
+  ! -------------------------------------------------------------
+  FUNCTION RestartFooterValues(Model) RESULT(iValues)
+    CLASS(ModelType),INTENT(IN) :: Model
+    INTEGER                     :: iValues(iRestartFooterNInt)
+    
+    iValues(1) = iRestartFormatVersion
+    iValues(2) = Model%AppGrid%NNodes
+    iValues(3) = Model%Stratigraphy%NLayers
+    iValues(4) = Model%AppGrid%NElements
+    iValues(5) = 0  ;  IF (Model%AppStream%IsDefined()) iValues(5) = Model%AppStream%GetNStrmNodes()
+    iValues(6) = 0  ;  IF (Model%AppLake%IsDefined())   iValues(6) = Model%AppLake%GetNLakes()
+    iValues(7) = 0  ;  IF (Model%AppSWShed%IsDefined()) iValues(7) = Model%AppSWShed%GetNSmallWatersheds()
+    iValues(8) = 0
+    IF (Model%lRootZone_Defined)     iValues(8) = iValues(8) + 1
+    IF (Model%lAppUnsatZone_Defined) iValues(8) = iValues(8) + 2
+    
+  END FUNCTION RestartFooterValues
   
   
   

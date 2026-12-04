@@ -547,7 +547,7 @@ CONTAINS
     CLASS(AppTileDrainType),INTENT(IN) :: AppTileDrain
     INTEGER,INTENT(OUT)                :: IDs(:)
     
-    IDs = AppTileDrain%TileDrains%ID
+    IF (AppTileDrain%NDrain .GT. 0) IDs = AppTileDrain%TileDrains%ID     !TileDrains is not allocated without tile drains
     
   END SUBROUTINE GetDrainIDs
 
@@ -580,11 +580,11 @@ CONTAINS
     SELECT CASE (iHydType)
         CASE (f_iTileDrain)
             ALLOCATE (iAllIDs(AppTileDrain%NDrain))
-            iAllIDs = AppTileDrain%TileDrains%ID
+            IF (AppTileDrain%NDrain .GT. 0) iAllIDs = AppTileDrain%TileDrains%ID
             
         CASE (f_iSubIrig)
             ALLOCATE (iAllIDs(AppTileDrain%NSubIrig))
-            iAllIDs = AppTileDrain%SubIrigs%ID
+            IF (AppTileDrain%NSubIrig .GT. 0) iAllIDs = AppTileDrain%SubIrigs%ID
     END SELECT
     
     CALL AppTileDrain%TileDrainHyd%GetHydrographIDs(iHydType,iAllIDs,IDs)
@@ -608,11 +608,11 @@ CONTAINS
     SELECT CASE (iHydType)
         CASE (f_iTileDrain)
             ALLOCATE (iNodes(AppTileDrain%NDrain))
-            iNodes = AppTileDrain%TileDrains%iGWNode
+            IF (AppTileDrain%NDrain .GT. 0) iNodes = AppTileDrain%TileDrains%iGWNode
             
         CASE (f_iSubIrig)
             ALLOCATE (iNodes(AppTileDrain%NSubIrig))
-            iNodes = AppTileDrain%SubIrigs%iGWNode
+            IF (AppTileDrain%NSubIrig .GT. 0) iNodes = AppTileDrain%SubIrigs%iGWNode
     END SELECT
     
     CALL AppTileDrain%TileDrainHyd%GetHydrographCoordinates(iHydType,iNodes,GridX,GridY,XHyd,YHyd)
@@ -662,11 +662,11 @@ CONTAINS
     SELECT CASE (iType)
       CASE (f_iTileDrain)
         ALLOCATE (rFlows(AppTileDrain%NDrain))
-        rFlows = AppTileDrain%TileDrains%rFlow
+        IF (AppTileDrain%NDrain .GT. 0) rFlows = AppTileDrain%TileDrains%rFlow        !TileDrains is not allocated without tile drains
         
       CASE (f_iSubIrig)
         ALLOCATE (rFlows(AppTileDrain%NSubIrig))
-        rFlows = AppTileDrain%SubIrigs%rFlow
+        IF (AppTileDrain%NSubIrig .GT. 0) rFlows = AppTileDrain%SubIrigs%rFlow        !SubIrigs is not allocated without subsurface irrigation
         
     END SELECT
         
@@ -692,14 +692,18 @@ CONTAINS
     CASE (f_iTileDrain)
         iDim = AppTileDrain%NDrain
         ALLOCATE (iGWNodes(iDim) , iGWNodeLayers(iDim))
-        iGWNodes      = AppTileDrain%TileDrains%iGWNode
-        iGWNodeLayers = AppTileDrain%TileDrains%iGWNodeLayer
+        IF (iDim .GT. 0) THEN     !TileDrains is not allocated without tile drains
+            iGWNodes      = AppTileDrain%TileDrains%iGWNode
+            iGWNodeLayers = AppTileDrain%TileDrains%iGWNodeLayer
+        END IF
         
     CASE (f_iSubIrig)
         iDim = AppTileDrain%NSubIrig
         ALLOCATE (iGWNodes(iDim) , iGWNodeLayers(iDim))
-        iGWNodes      = AppTileDrain%SubIrigs%iGWNode
-        iGWNodeLayers = AppTileDrain%SubIrigs%iGWNodeLayer
+        IF (iDim .GT. 0) THEN     !SubIrigs is not allocated without subsurface irrigation
+            iGWNodes      = AppTileDrain%SubIrigs%iGWNode
+            iGWNodeLayers = AppTileDrain%SubIrigs%iGWNodeLayer
+        END IF
         
     END SELECT
         

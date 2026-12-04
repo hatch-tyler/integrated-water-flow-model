@@ -133,6 +133,7 @@ MODULE Class_BaseHydrograph
   CONTAINS
       PROCEDURE,PASS :: New          
       PROCEDURE,PASS :: Kill         
+      PROCEDURE,PASS :: RestartOutFile
       PROCEDURE,PASS :: PrintResults 
       PROCEDURE,PASS :: ReadHydrograph_AtLocation
       PROCEDURE,PASS :: GetFileName
@@ -504,6 +505,32 @@ CONTAINS
     END IF
     
   END SUBROUTINE Kill
+  
+  
+  ! -------------------------------------------------------------
+  ! --- START THE OUTPUT FILE OVER: REPLACE IT WITH ONE THAT HOLDS ONLY THE HEADER
+  ! --- (a restarted run prints its first row again, with the restored values)
+  ! -------------------------------------------------------------
+  SUBROUTINE RestartOutFile(HydOutput,NodeIDs,ElementIDs,iHydFor,UNITLTOU,CPart,TimeStep,iStat)
+    CLASS(HydOutputType)          :: HydOutput
+    INTEGER,INTENT(IN)            :: NodeIDs(:),ElementIDs(:),iHydFor
+    CHARACTER(LEN=*),INTENT(IN)   :: UNITLTOU,CPart
+    TYPE(TimeStepType),INTENT(IN) :: TimeStep
+    INTEGER,INTENT(OUT)           :: iStat
+    
+    !Local variables
+    INTEGER                  :: ErrorCode
+    CHARACTER(:),ALLOCATABLE :: cFileName
+    
+    iStat = 0
+    IF (.NOT. ALLOCATED(HydOutput%OutFile)) RETURN
+    CALL HydOutput%OutFile%GetName(cFileName)
+    CALL HydOutput%OutFile%Kill()
+    DEALLOCATE (HydOutput%OutFile , STAT=ErrorCode)
+    ALLOCATE (HydOutput%OutFile)
+    CALL PrepHydOutFile(HydOutput%Logger,cFileName,NodeIDs,ElementIDs,iHydFor,UNITLTOU,CPart,HydOutput%Hyd_AtNode,HydOutput%Hyd_AtXY,HydOutput%OrderedHydList,TimeStep,HydOutput%OutFile,iStat)
+    
+  END SUBROUTINE RestartOutFile
   
   
   

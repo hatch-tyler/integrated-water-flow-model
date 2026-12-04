@@ -220,8 +220,12 @@ CONTAINS
     AppPumping%Logger => Logger
     iStat = 0
 
-    !Return if no filename is specified
-    IF (cFileName .EQ. '') RETURN
+    !Return if no filename is specified (with empty lists of wells and element pumps: the subregional
+    !budget terms and other getters are called without pumping too)
+    IF (cFileName .EQ. '') THEN
+        ALLOCATE (AppPumping%Wells(0) , AppPumping%ElemPumps(0))
+        RETURN
+    END IF
 
     !Inform user
     CALL Logger%EchoProgress('   Instantiating pumping data...')
@@ -595,12 +599,25 @@ CONTAINS
     INTEGER,INTENT(IN)                    :: iPumpType
     TYPE(FlowDestinationType),ALLOCATABLE :: Destination(:)
     
+    !Local variables
+    INTEGER :: ErrorCode
+    
+    !Wells and element pumping are not allocated when the pumping file names no file for them
+    DEALLOCATE (Destination , STAT=ErrorCode)
     SELECT CASE (iPumpType)
         CASE (f_iPump_Well)
-            CALL Supply_GetDestination(AppPumping%Wells , Destination)
+            IF (ALLOCATED(AppPumping%Wells)) THEN
+                CALL Supply_GetDestination(AppPumping%Wells , Destination)
+            ELSE
+                ALLOCATE (Destination(0))
+            END IF
             
         CASE (f_iPump_ElemPump)
-            CALL Supply_GetDestination(AppPumping%ElemPumps , Destination)
+            IF (ALLOCATED(AppPumping%ElemPumps)) THEN
+                CALL Supply_GetDestination(AppPumping%ElemPumps , Destination)
+            ELSE
+                ALLOCATE (Destination(0))
+            END IF
             
         END SELECT
         

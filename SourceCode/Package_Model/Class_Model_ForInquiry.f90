@@ -1206,7 +1206,7 @@ CONTAINS
     INTEGER                      :: iZonesWithNames(0),indx,iLoc
     INTEGER,ALLOCATABLE          :: iColumnList(:) 
     CHARACTER(LEN=1)             :: cZoneNames(0)
-    CHARACTER(LEN=1),ALLOCATABLE :: cColumnHeaders(:)
+    CHARACTER(LEN=f_iColumnHeaderLen),ALLOCATABLE :: cColumnHeaders(:)   !Length of GetFullColumnHeaders' argument (an allocatable of another length is not allowed)
     
     !Find the index of the ZBudget in the list
     iLoc = LocateInList(iZBudgetType,Model%iZBudgetTypeList)    

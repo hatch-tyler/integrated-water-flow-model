@@ -344,9 +344,10 @@ CONTAINS
     !Find the information location for the component
     indx = LocateInList(iCompID , Matrix%iComps)
     
-    !Return if the component is not simulated
+    !Return an empty range if the component is not simulated (rows 0 to 0 would be one row
+    !outside the arrays the callers take a section of)
     IF (indx .LT. 1) THEN
-        iStartRow = 0
+        iStartRow = 1
         iEndRow   = 0
         RETURN
     END IF

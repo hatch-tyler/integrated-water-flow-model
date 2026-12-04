@@ -141,8 +141,9 @@ CONTAINS
     REAL(8)                     :: JulianEnd, JulianEnd1, area_min, char_len
     TYPE(GenericFileType)       :: ParTrackFile
     CHARACTER                   :: cErrorMsg*500, Istring*5
+    CHARACTER(:),ALLOCATABLE    :: cAbsPathFileName
 
-    
+
     !--Initialize
     iStat     = 0
     NNodes    = AppGrid%GetNNodes()
@@ -157,8 +158,9 @@ CONTAINS
     !--Inform user
     CALL EchoProgress('Instantiating particle tracking component...')
     
-    !--Open Particle Tracking  parameter file
-    CALL ParTrackFile%New(FileName=TRIM(cFileName),InputFile=.TRUE.,IsTSFile=.FALSE.,Descriptor='Particle Tracking main parameter',iStat=iStat)  
+    !--Open Particle Tracking  parameter file (named relative to the simulation's working directory)
+    CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(cFileName)),cWorkingDirectory,cAbsPathFileName)
+    CALL ParTrackFile%New(FileName=cAbsPathFileName,InputFile=.TRUE.,IsTSFile=.FALSE.,Descriptor='Particle Tracking main parameter',iStat=iStat)  
     IF (iStat .EQ. -1) RETURN
          
     !--Read particle tracking time related data
@@ -179,10 +181,19 @@ CONTAINS
     This%dx=char_len
     This%dy=char_len
        
-     !--Calculate the number of time steps of particle tracking simulation
+    !--Particle tracking starts at its beginning date (BDT): simulation time steps before it
+    This%TimeStep%iStepOffset = NPeriods(TimeStep%DELTAT_InMinutes, TimeStep%CurrentDateAndTime, This%TimeStep%CurrentDateAndTime)
+    IF (This%TimeStep%iStepOffset .LT. 0) THEN
+        CALL SetLastMessage('Particle tracking beginning time (BDT) cannot be earlier than the simulation beginning time!',f_iFatal,ThisProcedure)
+        CALL ParTrackFile%Kill()
+        iStat = -1
+        RETURN
+    END IF
+
+     !--Calculate the number of time steps of particle tracking simulation (from BDT to EDT)
     This%TimeStep%EndTime = NPeriods(TimeStep%DELTAT_InMinutes, This%TimeStep%CurrentDateAndTime, This%TimeStep%EndDateAndTime)
     IF (This%TimeStep%EndTime .LE. 0) THEN
-        CALL SetLastMessage('Particle tracking ending time (EDT) must be later than the simulation beginning time!',f_iFatal,ThisProcedure)
+        CALL SetLastMessage('Particle tracking ending time (EDT) must be later than its beginning time (BDT)!',f_iFatal,ThisProcedure)
         CALL ParTrackFile%Kill()
         iStat = -1
         RETURN
@@ -285,7 +296,7 @@ CONTAINS
     ENDIF
     
     !--Read Source Data
-    CALL ReadSourceData( ParTrackFile, TimeStep, This%LwrLeft, This%UprRight , This%NumSources, This%Source ,iStat) 
+    CALL ReadSourceData( ParTrackFile, TimeStep, This%TimeStep%CurrentDateAndTime, This%LwrLeft, This%UprRight , This%NumSources, This%Source ,iStat) 
     IF (iStat .EQ. -1) RETURN
     
     !--Find the element of each source
@@ -335,10 +346,15 @@ CONTAINS
     REAL(KIND=f_IKIND):: CurrentTime
     CHARACTER         :: Text*500
     LOGICAL           :: ADJTIME
-    
+    TYPE(TimeStepType):: TransTimeStep
+
     iStat=0
-    
-    CurrentTime=TimeStep%CurrentTime  
+
+    CurrentTime=TimeStep%CurrentTime
+
+    !--Time step counted from the particle tracking's beginning date (BDT), as the releases are
+    TransTimeStep                 = TimeStep
+    TransTimeStep%CurrentTimeStep = This%GetTransportTimeStep(TimeStep%CurrentTimeStep)
     
     !--Release Parcels based on user input 
     t_spill_end=MAXVAL(This%Source(:)%Tend)  
@@ -411,8 +427,8 @@ CONTAINS
         IF (iStat .EQ. -1) RETURN
 
         !--Release particles; ReleaseLPs moves each new particle over the time step
-        IF   ( TimeStep%CurrentTimeStep ==1 .OR.  MOD(TimeStep%CurrentTimeStep, This%TimeStep%RelSkip)==0) THEN
-            CALL ReleaseLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity ,TimeStep, iTrns, iStat)
+        IF   ( TransTimeStep%CurrentTimeStep ==1 .OR.  MOD(TransTimeStep%CurrentTimeStep, This%TimeStep%RelSkip)==0) THEN
+            CALL ReleaseLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity ,TransTimeStep, iTrns, iStat)
             IF (iStat .EQ. -1) RETURN
         ENDIF
 
@@ -442,8 +458,9 @@ CONTAINS
     !-Initialize
     iStat = 0
     
+    !Output time steps are counted from the particle tracking's beginning date (BDT)
     IF (TimeStep%DELTAT .EQ. This%TimeStep%OutSkip .OR. &
-        MOD(TimeStep%CurrentTimeStep,  This%TimeStep%OutSkip) .EQ. 0 ) THEN
+        MOD(This%GetTransportTimeStep(TimeStep%CurrentTimeStep),  This%TimeStep%OutSkip) .EQ. 0 ) THEN
             
         !Create the simulation time
         IF (TimeStep%TrackTime) THEN
@@ -637,7 +654,8 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- READ PARTICLE RELASE SOURCE DATA
   ! -------------------------------------------------------------
-  SUBROUTINE ReadSourceData( InFile,TimeStep, LL_XYZCord,UR_XYZCord,Nsrcs, SRC, iStat)
+  SUBROUTINE ReadSourceData( InFile,TimeStep,cBeginDateAndTime, LL_XYZCord,UR_XYZCord,Nsrcs, SRC, iStat)
+    CHARACTER(LEN=*),INTENT(IN)     :: cBeginDateAndTime     !Particle tracking beginning date (BDT)
     TYPE(GenericFileType)           :: InFile  
     TYPE(TimeStepType),INTENT(IN)   :: TimeStep
     INTEGER,INTENT(IN)              :: Nsrcs
@@ -731,9 +749,10 @@ CONTAINS
             RETURN
         END IF
         
-       !--Calculate the number of time steps of particle tracking simulation
-       SRC(I)%Tstart =NPeriods( TimeStep%DELTAT_InMinutes,  TimeStep%CurrentDateAndTime, start_date)+1
-       SRC(I)%Tend = NPeriods( TimeStep%DELTAT_InMinutes,  TimeStep%CurrentDateAndTime, end_date)
+       !--First and last particle tracking time steps of the releases, counted from the particle tracking's
+       !  beginning date (BDT)
+       SRC(I)%Tstart =NPeriods( TimeStep%DELTAT_InMinutes,  cBeginDateAndTime, start_date)+1
+       SRC(I)%Tend = NPeriods( TimeStep%DELTAT_InMinutes,  cBeginDateAndTime, end_date)
        
        SRC(I)%T_Spill  =  SRC(I)%Tend- SRC(I)%Tstart
     END DO

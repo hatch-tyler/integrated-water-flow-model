@@ -46,6 +46,10 @@ MODULE Class_NativeRiparianLandUse_v41
   USE Package_Discretization  , ONLY: AppGridType                          
   USE Package_PrecipitationET , ONLY: ETType 
   USE Util_Package_RootZone   , ONLY: ReadRealData                         , &
+                                      CountColumnsOfNextRow                , &
+                                      ReadRootDepthScalingFactors          , &
+                                      CheckNoMoreData                      , &
+                                      f_rDefaultInitialAbstraction         , &
                                       ReadLandUseAreasForTimePeriod        , &
                                       ReadLandUseAreasForTimePeriod_All    
   USE Util_RootZone_v41       , ONLY: RootZoneSoil_v41_Type                , &
@@ -183,10 +187,12 @@ CONTAINS
     CHARACTER                                 :: cALine*1000
     INTEGER                                   :: iErrorCode,iStrmNodes(iNElements),iElem,ID,indxElem,iStrmNodeID,indxVeg,indx,iNCols,       &
                                                  indxStrm,iNNVRV,iNNative,iNRiparian,indxCN_NV_B,indxCN_RV_E,indxET_NV_B,indxET_RV_E,       &
-                                                 indxInitialAbstraction_NV_B,indxInitialAbstraction_RV_E,indxETCoeff_NV_B,indxETCoeff_RV_E
+                                                 indxInitialAbstraction_NV_B,indxInitialAbstraction_RV_E,indxETCoeff_NV_B,indxETCoeff_RV_E, &
+                                                 iNValues,iLine,iShift
     REAL(8)                                   :: rFact
-    REAL(8),ALLOCATABLE                       :: rDummyArray(:,:),rDummyArray_T(:,:),rDummyArrayCheck(:)
-    LOGICAL                                   :: lProcessed(iNElements),lInitialAbstractionProvided,lForInquiry_Local
+    REAL(8),ALLOCATABLE                       :: rDummyArray(:,:),rDummyArray_T(:,:),rScalingFactors(:,:)
+    LOGICAL                                   :: lProcessed(iNElements),lInitialAbstractionProvided,lForInquiry_Local,lV413,lScalingDefined
+    CHARACTER(:),ALLOCATABLE                  :: cDataFileName
     TYPE(GenericFileType)                     :: NVRVFile
     CHARACTER(LEN=f_iLenCropCode),ALLOCATABLE :: cVegCodes(:)
     CHARACTER(:),ALLOCATABLE                  :: cAbsPathFileName
@@ -270,71 +276,46 @@ CONTAINS
         NVRVLand%rRootDepth(indxVeg,:) = NVRVLand%rRootDepth(indxVeg,1) * rFact
     END DO
  
-    !Read CN, initial abstraction (if provided), ETc/ETo column pointers, habitat coeff pointer (if asked) and ET-contributing stream nodes
-    IF (PRESENT(iColHabitatCoeff_NVRV)) THEN
-        !BACKWARD COMPATIBILTY: Check if initial abstraction parameter is provided by checking the number of columns available
-        ALLOCATE (rDummyArrayCheck(4*iNNVRV+2))
-        CALL NVRVFile%ReadData(cALine,iStat)  ;  IF (iStat .NE. 0) RETURN
-        cALine = ADJUSTL(StripTextUntilCharacter(cALine,'/')) 
-        CALL CleanSpecialCharacters(cALine)
-        READ (cALine(1:LEN_TRIM(cALine)),*,IOSTAT=iErrorCode) rDummyArrayCheck
-        IF (iErrorCode .EQ. 0) THEN
-            lInitialAbstractionProvided = .TRUE.
-            iNCols                      = 1 + 4*iNNVRV + 1
-            indxCN_NV_B                 = 1 + 1
-            indxCN_RV_E                 = 1 + iNNVRV
-            indxInitialAbstraction_NV_B = 1 + iNNVRV + 1
-            indxInitialAbstraction_RV_E = 1 + 2*iNNVRV
-            indxET_NV_B                 = 1 + 2*iNNVRV + 1
-            indxET_RV_E                 = 1 + 3*iNNVRV
-            indxETCoeff_NV_B            = 1 + 3*iNNVRV + 1
-            indxETCoeff_RV_E            = 1 + 4*iNNVRV
-            indxStrm                    = 1 + 4*iNNVRV + 1
-    ELSE
-            lInitialAbstractionProvided = .FALSE.
-            iNCols                      = 1 + 3*iNNVRV + 1
-            indxCN_NV_B                 = 1 + 1
-            indxCN_RV_E                 = 1 + iNNVRV
-            indxET_NV_B                 = 1 + iNNVRV + 1
-            indxET_RV_E                 = 1 + 2*iNNVRV 
-            indxETCoeff_NV_B            = 1 + 2*iNNVRV + 1
-            indxETCoeff_RV_E            = 1 + 3*iNNVRV
-            indxStrm                    = 1 + 3*iNNVRV + 1
+    !Read CN, initial abstraction (if provided), ETc/ETo column pointers, habitat coeff pointer (if asked) and ET-contributing stream nodes:
+    !IE CNNV CNRV [IANV IARV] ICETNV ICETRV [ICCFFNV ICCFFRV] ISTRMRV, one of each for every vegetation
+    !(the habitat coefficients are root zone v4.13 inputs; IA is documented for v4.13, but official IWFM reads
+    !it in every v4.1x version, so it is optional in all of them: one more value per vegetation)
+    lV413  = PRESENT(iColHabitatCoeff_NVRV)
+    iNCols = 1 + 2*iNNVRV + 1
+    IF (lV413) iNCols = iNCols + iNNVRV
+    CALL CountColumnsOfNextRow(NVRVFile,'curve numbers and evapotranspiration column pointers for native and riparian vegetation',iNValues,iLine,iStat,NVRVLand%Logger)
+    IF (iStat .NE. 0) RETURN
+    lInitialAbstractionProvided = .FALSE.
+    IF (iNValues .EQ. iNCols+iNNVRV) THEN
+        lInitialAbstractionProvided = .TRUE.
+        iNCols                      = iNCols + iNNVRV
+    ELSEIF (iNValues .NE. iNCols) THEN
+        CALL NVRVFile%GetName(cDataFileName)
+        MessageArray(1) = 'Line '//TRIM(IntToText(iLine))//' of file '//TRIM(cDataFileName)
+        MessageArray(2) = 'has '//TRIM(IntToText(iNValues))//' values; a row of curve numbers and evapotranspiration column pointers for native and riparian vegetation'
+        MessageArray(3) = 'has '//TRIM(IntToText(iNCols))//', or '//TRIM(IntToText(iNCols+iNNVRV))//' with the initial abstraction parameters (IA)!'
+        CALL NVRVLand%Logger%SetLastMessage(MessageArray(1:3),f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
     END IF
-        CALL NVRVFile%BackspaceFile()
-        !Then, read the actual data
+    indxCN_NV_B = 1 + 1
+    indxCN_RV_E = 1 + iNNVRV
+    iShift      = 0
+    IF (lInitialAbstractionProvided) THEN
+        indxInitialAbstraction_NV_B = 1 + iNNVRV + 1
+        indxInitialAbstraction_RV_E = 1 + 2*iNNVRV
+        iShift                      = iNNVRV
+    END IF
+    indxET_NV_B = 1 + iNNVRV + 1 + iShift
+    indxET_RV_E = 1 + 2*iNNVRV + iShift
+    IF (lV413) THEN
+        indxETCoeff_NV_B = 1 + 2*iNNVRV + 1 + iShift
+        indxETCoeff_RV_E = 1 + 3*iNNVRV + iShift
+        iShift           = iShift + iNNVRV
         ALLOCATE (iColHabitatCoeff_NVRV(iNNVRV,iNElements))
-        CALL ReadRealData(NVRVFile,'Curve numbers and evapotranspiration column pointers for native and riparian vegetation','elements',iNElements,iNCols,iElemIDs,rDummyArray,iStat)  ;  IF (iStat .EQ. -1) RETURN
-    ELSE
-        !BACKWARD COMPATIBILTY: Check if initial abstraction parameter is provided by checking the number of columns available
-        ALLOCATE (rDummyArrayCheck(3*iNNVRV+2))
-        CALL NVRVFile%ReadData(cALine,iStat)  ;  IF (iStat .NE. 0) RETURN
-        cALine = ADJUSTL(StripTextUntilCharacter(cALine,'/')) 
-        CALL CleanSpecialCharacters(cALine)
-        READ (cALine(1:LEN_TRIM(cALine)),*,IOSTAT=iErrorCode) rDummyArrayCheck
-        IF (iErrorCode .EQ. 0) THEN
-            lInitialAbstractionProvided = .TRUE.
-            iNCols                      = 1 + 3*iNNVRV + 1
-            indxCN_NV_B                 = 1 + 1
-            indxCN_RV_E                 = 1 + iNNVRV
-            indxInitialAbstraction_NV_B = 1 + iNNVRV + 1
-            indxInitialAbstraction_RV_E = 1 + 2*iNNVRV
-            indxET_NV_B                 = 1 + 2*iNNVRV + 1
-            indxET_RV_E                 = 1 + 3*iNNVRV
-            indxStrm                    = 1 + 3*iNNVRV + 1
-        ELSE
-            lInitialAbstractionProvided = .FALSE.
-            iNCols                      = 1 + 2*iNNVRV + 1
-            indxCN_NV_B                 = 1 + 1
-            indxCN_RV_E                 = 1 + iNNVRV
-            indxET_NV_B                 = 1 + iNNVRV + 1
-            indxET_RV_E                 = 1 + 2*iNNVRV
-            indxStrm                    = 1 + 2*iNNVRV + 1
-        END IF
-        CALL NVRVFile%BackspaceFile()
-        !Then, read the actual data
-        CALL ReadRealData(NVRVFile,'Curve numbers and evapotranspiration column pointers for native and riparian vegetation','elements',iNElements,iNCols,iElemIDs,rDummyArray,iStat)  ;  IF (iStat .EQ. -1) RETURN
     END IF
+    indxStrm = 1 + 2*iNNVRV + 1 + iShift
+    CALL ReadRealData(NVRVFile,'Curve numbers and evapotranspiration column pointers for native and riparian vegetation','elements',iNElements,iNCols,iElemIDs,rDummyArray,iStat)  ;  IF (iStat .EQ. -1) RETURN
     ALLOCATE (rDummyArray_T(iNCols,iNElements))
     rDummyArray_T = TRANSPOSE(rDummyArray)
     lProcessed  = .FALSE.
@@ -358,8 +339,9 @@ CONTAINS
         NVRVLand%NVRV%SMax(:,iElem)     = (1000.0/rDummyArray_T(indxCN_NV_B:indxCN_RV_E,indxElem)-10.0) * rFactCN
         NVRVLand%NVRV%iColETc(:,iElem)  = INT(rDummyArray_T(indxET_NV_B:indxET_RV_E,indxElem))
         IF (lInitialAbstractionProvided) THEN
+            !A negative value takes the default
             WHERE (rDummyArray_T(indxInitialAbstraction_NV_B:indxInitialAbstraction_RV_E,indxElem) .LT. 0.0) &
-                rDummyArray_T(indxInitialAbstraction_NV_B:indxInitialAbstraction_RV_E,indxElem) = 0.2d0
+                rDummyArray_T(indxInitialAbstraction_NV_B:indxInitialAbstraction_RV_E,indxElem) = f_rDefaultInitialAbstraction
             NVRVLand%NVRV%rInitialAbstraction(:,iElem) = rDummyArray_T(indxInitialAbstraction_NV_B:indxInitialAbstraction_RV_E,indxElem)
         END IF
         IF (PRESENT(iColHabitatCoeff_NVRV)) iColHabitatCoeff_NVRV(:,iElem) = INT(rDummyArray_T(indxETCoeff_NV_B:indxETCoeff_RV_E,indxElem))
@@ -417,31 +399,12 @@ CONTAINS
         NVRVLand%NVRV%SoilM_AW_P_BeforeUpdate(:,iElem)      = 0.0
     END DO
     
-    !Optional root depth scaling factors for each (vegetation,element) combination
-    ! Check if this data is even available, if not keep the root depths as is
-    DEALLOCATE (rDummyArray , STAT=iErrorCode)
-    ALLOCATE (rDummyArray(iNElements,iNNVRV+1))
-    CALL NVRVFile%ReadData(rDummyArray,iErrorCode)
-    IF (iErrorCode .EQ. 0) THEN
-        !Process spatial scaling factors
-        lProcessed = .FALSE.
-        DO indxElem=1,iNElements
-            ID    = INT(rDummyArray(indxElem,1))
-            iElem = LocateInList(ID,iElemIDs)
-            IF (iElem .EQ. 0) THEN
-                CALL NVRVLand%Logger%SetLastMessage('Element ID '// TRIM(IntToText(ID)) // ' listed for root depth spatial scaling factors for native & riparian vegetation is not in the model!',f_iFatal,ThisProcedure)
-                iStat = -1
-                RETURN
-            END IF
-            IF (lProcessed(iElem)) THEN
-                CALL NVRVLand%Logger%SetLastMessage('Root depth spatial distribution factors for native & riparian vegetation at element '//TRIM(IntToText(ID))//' are defined more than once!',f_iFatal,ThisProcedure)
-                iStat = -1
-                RETURN
-            END IF
-            lProcessed(iElem)            = .TRUE.
-            NVRVLand%rRootDepth(:,iElem) = NVRVLand%rRootDepth(:,iElem) * rDummyArray(indxElem,2:)
-        END DO
-    END IF
+    !Root depth scaling factors for each (vegetation,element) combination: the optional last data set
+    !(documented for v4.13; official IWFM reads it in every v4.1x version)
+    ALLOCATE (rScalingFactors(iNNVRV,iNElements))
+    CALL ReadRootDepthScalingFactors(NVRVFile,'native & riparian vegetation',iElemIDs,rScalingFactors,lScalingDefined,iStat,NVRVLand%Logger)
+    IF (iStat .NE. 0) RETURN
+    IF (lScalingDefined) NVRVLand%rRootDepth = NVRVLand%rRootDepth * rScalingFactors
     
     !Close file
     CALL NVRVFile%Kill()

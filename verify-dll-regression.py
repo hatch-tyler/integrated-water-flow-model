@@ -18,14 +18,18 @@ That folder is the official release sample prepared for the fork:
   - Simulation\\TSDATA_IN.DSS is the DSS-7 conversion of the shipped DSS-6
     file (original kept as TSDATA_IN_dss6.DSS); the fork links only HEC-DSS 7.
   - Simulation\\Simulation_MAIN.IN is a copy of Simulation_Monthly_MAIN.IN.
-  - Results_baseline was produced by this DLL at release v2026.0.1848-rev1
-    (commit ec616ec) built with ifx 2026.1.1, the compiler DWR used for the
-    official 2026.0.1848 release (build-iwfm.ps1 -FortranCompiler
-    <ifx 2026.1.1> -OpenMPRuntime <intel-openmp 2026.1.1>), and matches the
-    release's Simulation_x64.exe results (text files byte for byte, HDF5 by
-    dataset). A DLL built with another ifx version differs at round-off
-    level and will FAIL byte-for-byte.
-  - Results_baseline_fc04f09 holds the previous baseline (commit fc04f09).
+  - Results_baseline was produced by this DLL at commit 7a4c622 built with
+    ifx 2026.1.1, the compiler DWR used for the official 2026.0.1848 release
+    (build-iwfm.ps1 -FortranCompiler <ifx 2026.1.1> -OpenMPRuntime
+    <intel-openmp 2026.1.1>); Simulation_x64.exe and Simulation_PLL_x64.exe
+    of the same build give the same files. A DLL built with another ifx
+    version differs at round-off level and will FAIL byte-for-byte.
+  - Results_baseline_56b83ef holds the previous baseline (release
+    v2026.0.1848-rev1, commit ec616ec, unchanged through 56b83ef). Since
+    7a4c622 the sample differs from it a lot: unsaturated conductivity uses
+    exact EXP instead of FEXP, which was 30-44% low for the sample's van
+    Genuchten soils (deep percolation doubles, heads up to 40 ft apart).
+  - Results_baseline_fc04f09 holds the baseline before that (commit fc04f09).
     Since 3eafb37 (supply adjustment fixes) the sample, which adjusts
     supplies (KOPTDV 11), differs from it at round-off level.
   - Results_baseline_official holds the earlier baseline, byte-identical to

@@ -54,6 +54,9 @@ MODULE Class_PondedAgLandUse_v41
                                       ReadRealData                     , &
                                       ReadPointerData                  , &
                                       InitColumnPointerData_ForElements, &
+                                      ReadAgInitialAbstraction         , &
+                                      ReadRootDepthScalingFactors      , &
+                                      CheckNoMoreData                  , &
                                       f_iNoIrigPeriod                  , &   
                                       f_iBudgetType_PondedCrop_LWU     , & 
                                       f_iBudgetType_PondedCrop_RZ 
@@ -207,12 +210,12 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- NEW PONDED AG LAND USE DATA
   ! -------------------------------------------------------------
-  SUBROUTINE New(PondLand,Logger,lIsForInquiry,lReadNCrops,cProjectNameForDSS,cFileName,cWorkingDirectory,lReadInitialAbstraction,rFactCN,AppGrid,iElemIDs,TimeStep,iNTimeSteps,cSoftwareVersion,iStat,pAgLWUseBudRawFile_New,pAgRootZoneBudRawFile_New,iColCropCoeff)
+  SUBROUTINE New(PondLand,Logger,lIsForInquiry,lReadNCrops,cProjectNameForDSS,cFileName,cWorkingDirectory,lV413Inputs,rFactCN,AppGrid,iElemIDs,TimeStep,iNTimeSteps,cSoftwareVersion,iStat,pAgLWUseBudRawFile_New,pAgRootZoneBudRawFile_New,iColCropCoeff)
     CLASS(PondedAgLandUse_v41_Type)                                 :: PondLand
     TYPE(MessageLoggerType),POINTER,INTENT(IN)                      :: Logger
     LOGICAL,INTENT(IN)                                              :: lIsForInquiry,lReadNCrops
     CHARACTER(LEN=*),INTENT(IN)                                     :: cProjectNameForDSS,cFileName,cWorkingDirectory
-    LOGICAL,INTENT(IN)                                              :: lReadInitialAbstraction
+    LOGICAL,INTENT(IN)                                              :: lV413Inputs
     REAL(8),INTENT(IN)                                              :: rFactCN
     TYPE(AppGridType),INTENT(IN)                                    :: AppGrid
     TYPE(TimeStepType),INTENT(IN)                                   :: TimeStep
@@ -231,11 +234,11 @@ CONTAINS
     CHARACTER(LEN=f_iMaxLocationNameLen)             :: cSubRegionNames(AppGrid%NSubregions+1)
     REAL(8)                                          :: rFACT,rFactor(1),rSubRegionArea(AppGrid%NSubregions+1)
     INTEGER                                          :: iErrorCode,indxCrop,indxElem,iNBudgetCrops,iNBudgetRegions,iNElements,indx1, &
-                                                        iNRegions,indxCropP,indxRegion,ID,iElem,iNCrops,indx,iReadInitialAbstraction
+                                                        iNRegions,indxCropP,indxRegion,ID,iElem,iNCrops,indx
     INTEGER,ALLOCATABLE                              :: iDummyIntArray(:,:)
-    REAL(8),ALLOCATABLE                              :: rDummyRealArray(:,:),rRegionAreas(:),rDummyArrayCheck(:)
+    REAL(8),ALLOCATABLE                              :: rDummyRealArray(:,:),rRegionAreas(:),rScalingFactors(:,:)
     TYPE(GenericFileType)                            :: RiceRefugeDataFile
-    LOGICAL                                          :: lCropFound,lTrackTime,lProcessed(AppGrid%NElements)
+    LOGICAL                                          :: lCropFound,lTrackTime,lProcessed(AppGrid%NElements),lScalingDefined
     CHARACTER(:),ALLOCATABLE                         :: cAbsPathFileName
     
     !Set Logger
@@ -488,37 +491,10 @@ CONTAINS
         PondLand%Crops%SMax(:,iElem) = (1000.0/rDummyRealArray(indxElem,2:)-10.0) * rFactCN
     END DO
        
-    !Initial abstraction (only read if required; also do a backward compatibility check)
-    IF (lReadInitialAbstraction) THEN
-        !BACKWARD COMPATIBILITY: Check if the dataset actually exists by reading a line and checking if it is the initial abstraction read flag)
-        CALL RiceRefugeDataFile%ReadData(cALine,iStat)  ; IF (iStat .NE. 0) RETURN
-        cALine = StripTextUntilCharacter(cALine,'/')  
-        CALL CleanSpecialCharacters(cALine) 
-        cALine = ADJUSTL(cALine)
-        ALLOCATE (rDummyArrayCheck(1+iNCrops))
-        READ (cALine(1:LEN_TRIM(cALine)),*,IOSTAT=iErrorCode) rDummyArrayCheck
-        !Initial abstraction dataset is not provided at all (first data should be a single integer flag and above read should fail when initial abstraction data set is provided)
-        IF (iErrorCode .EQ. 0) THEN
-            CALL RiceRefugeDataFile%BackspaceFile()
-        ELSE
-            !Initial abstraction dataset is provided
-            READ (cALine,*) iReadInitialAbstraction
-            IF (iReadInitialAbstraction .EQ. 1) THEN
-                CALL ReadRealData(RiceRefugeDataFile,'initial abstraction parameters for ponded crops','elements',iNElements,iNCrops+1,iElemIDs,rDummyRealArray,iStat)  ;  IF (iStat .EQ. -1) RETURN
-    lProcessed = .FALSE.
-                DO indxElem=1,iNElements
-                    iElem = INT(rDummyRealArray(indxElem,1))
-                    IF (lProcessed(iElem)) THEN
-                        ID = iElemIDs(iElem)
-                        CALL PondLand%Logger%SetLastMessage('Initial abstraction parameters for ponded crops at element '//TRIM(IntToText(ID))//' are defined more than once!',f_iFatal,ThisProcedure)
-                        iStat = -1
-                        RETURN
-                    END IF
-                    lProcessed(iElem)                           = .TRUE.
-                    PondLand%Crops%rInitialAbstraction(:,iElem) = rDummyRealArray(indxElem,2:)
-                END DO
-            END IF    
-        END IF
+    !Initial abstraction (root zone v4.13 only)
+    IF (lV413Inputs) THEN
+        CALL ReadAgInitialAbstraction(RiceRefugeDataFile,'ponded crops',iElemIDs,PondLand%Crops%rInitialAbstraction,iStat,PondLand%Logger)
+        IF (iStat .NE. 0) RETURN
     END IF
       
     !ETc/ETo
@@ -709,31 +685,12 @@ CONTAINS
     PondLand%Crops%SoilM_AW_P_BeforeUpdate     = PondLand%Crops%SoilM_AW
     PondLand%Crops%SoilM_AW_P                  = PondLand%Crops%SoilM_AW
     
-    !Optional root depth scaling factors for each (crop,element) combination
-    ! Check if this data is even available, if not keep the root depths as is
-    DEALLOCATE (rDummyRealArray , STAT=iErrorCode)
-    ALLOCATE (rDummyRealArray(iNElements,iNCrops+1))
-    CALL RiceRefugeDataFile%ReadData(rDummyRealArray,iErrorCode)
-    IF (iErrorCode .EQ. 0) THEN
-        !Process spatial scaling factors
-        lProcessed = .FALSE.
-        DO indxElem=1,iNElements
-            ID    = INT(rDummyRealArray(indxElem,1))
-            iElem = LocateInList(ID,iElemIDs)
-            IF (iElem .EQ. 0) THEN
-                CALL PondLand%Logger%SetLastMessage('Element ID '// TRIM(IntToText(ID)) // ' listed for root depth spatial scaling factors for ponded crops is not in the model!',f_iFatal,ThisProcedure)
-                iStat = -1
-                RETURN
-            END IF
-            IF (lProcessed(iElem)) THEN
-                CALL PondLand%Logger%SetLastMessage('Root depth spatial distribution factors for ponded crops at element '//TRIM(IntToText(ID))//' are defined more than once!',f_iFatal,ThisProcedure)
-                iStat = -1
-                RETURN
-            END IF
-            lProcessed(iElem)            = .TRUE.
-            PondLand%rRootDepth(:,iElem) = PondLand%rRootDepth(:,iElem) * rDummyRealArray(indxElem,2:)
-        END DO
-    END IF
+    !Root depth scaling factors for each (crop,element) combination: the optional last data set
+    !(documented for v4.13; official IWFM reads it in every v4.1x version)
+    ALLOCATE (rScalingFactors(iNCrops,iNElements))
+    CALL ReadRootDepthScalingFactors(RiceRefugeDataFile,'ponded crops',iElemIDs,rScalingFactors,lScalingDefined,iStat,PondLand%Logger)
+    IF (iStat .NE. 0) RETURN
+    IF (lScalingDefined) PondLand%rRootDepth = PondLand%rRootDepth * rScalingFactors
     
     !Close file
     CALL RiceRefugeDataFile%Kill()

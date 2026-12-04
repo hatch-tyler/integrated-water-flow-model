@@ -29,9 +29,8 @@ layout), with the land use areas of part of the period. The checks:
   up, by subregion, to the areas in the root zone budget.
 
 The rest set subregional land use areas through the library
-(IW_Model_ReadTSData_Overwrite), compute future demands, and make the calls
-during a simulation that the library refuses or mishandles; most of these
-document bugs (xfail).
+(IW_Model_ReadTSData_Overwrite), compute future demands, and make land use
+area and budget calls during a simulation.
 """
 import json
 
@@ -285,12 +284,16 @@ def test_requirement_is_the_budgets(runs, version):
 @pytest.mark.parametrize("version", V4X)
 def test_getters_reproduce_v412(runs, version):
     """The same system written in another v4.x version reports the same
-    requirements, shortages and depths to groundwater at every step, exactly."""
+    requirements, shortages and depths to groundwater at every step, to 1e-12 of
+    the largest value: the versions are separate code and can round a state
+    differently in the last bit (with gfortran, 1 of 1825 shortages by 1e-7 of
+    6e5 from step 344; ifx gives identical values)."""
     _, a = runs("4.12")
     _, b = runs(version)
     for key in ("ag_e", "ag_s", "ur_e", "ur_s", "short_diversion_ag", "short_diversion_ur",
                 "short_elempump_ag", "short_elempump_ur", "depth_s", "depth_z"):
-        assert np.array_equal(a[key], b[key]), key
+        err = np.abs(a[key] - b[key]).max(initial=0.0)
+        assert err <= 1e-12 * np.abs(a[key]).max(initial=0.0), f"{key}: differs by {err:g}"
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -615,14 +618,11 @@ def test_flows_from_the_files_are_the_root_zone_objects(flows, version):
     assert n == {"4.0": 15, "5.0": 37}.get(version, 33), n
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Package_Model.f90 GetZBudget_NColumns/_MonthlyAverageFlows/_AnnualFlows of the full model ask the root zone, "
-    "which returns no flows and no error when it writes no Z-Budget (v4.0); the model loaded from the inquiry data "
-    "file refuses ('Specified zone budget type is not found as part of the model output!'). GetZBudget_NColumns "
-    "also leaves iStat unset for the root zone Z-Budgets"))
 def test_v40_zone_budget_requests_are_refused(flows):
     """Root zone v4.0 writes no Z-Budget: asking for one is refused, by the model
-    loaded from the input files as by the one loaded from the inquiry data file."""
+    loaded from the input files as by the one loaded from the inquiry data file
+    (the full model used to ask the root zone, which returned no flows and no
+    error)."""
     r = flows("4.0")
     for prefix in ("file_", "obj_"):
         for t in ("z_rootzone_urban_1", "z_lwu_urban_2"):
@@ -742,20 +742,16 @@ def _file_areas(model, areas, column):
     return np.array([areas[e - 1] if lu.get(e) == column else 0.0 for e in range(1, len(areas) + 1)])
 
 
-V40_FILES_OPEN = pytest.mark.xfail(strict=True, reason=(
-    "Package_Model.f90:6279 GetLandUseAreasForTimePeriod always calls the root zone's _FileNotOpen "
-    "reader, which opens the land use area files again; root zone v4.0 and v4.01 keep them open even "
-    "in a model loaded for inquiry, so the call fails ('CropAreas.dat is already open')"))
-
-
-@pytest.mark.parametrize("version", ("4.12", "4.13", "4.11", pytest.param("4.01", marks=V40_FILES_OPEN),
-                                     pytest.param("4.0", marks=V40_FILES_OPEN)))
+@pytest.mark.parametrize("version", ("4.12", "4.13", "4.11", "4.01", "4.0"))
 def test_land_use_areas_for_a_period(runs, version):
     """Loaded for inquiry, the model reports each element's non-ponded crop,
     urban, native and riparian areas for a period as its files give them (the
     element's area for its one land use; lake elements, whose land use the
     simulation leaves out, keep theirs); the subregional sums less the lake
-    elements are the areas of the root zone budget."""
+    elements are the areas of the root zone budget. Root zone v4.0 and v4.01
+    keep the land use files open in a model loaded for inquiry: the areas are
+    read through the open files (they used to be opened a second time, which
+    failed)."""
     m, r = runs(version)
     errors = {k: str(v) for k, v in r.items() if k.startswith("luaerr_")}
     # the SampleModel has two non-ponded crops: a third is an error, not a read
@@ -794,10 +790,7 @@ def ponded_areas(model):
     return out
 
 
-@pytest.mark.parametrize("version", [
-    "4.12",
-    "4.11",
-    "4.13", pytest.param("4.0", marks=V40_FILES_OPEN)])
+@pytest.mark.parametrize("version", ["4.12", "4.11", "4.13", "4.0"])
 def test_ponded_crop_areas_for_a_period(runs, version):
     """The five ponded crops' areas for a period as the files give them: the
     SampleModel's only ponded crop (the third, rice with no decomposition
@@ -814,47 +807,73 @@ def test_ponded_crop_areas_for_a_period(runs, version):
 # ----------------------------------------------------------------------
 def sim_mode_calls(model):
     """A few steps, then the land use area and budget calls on the simulation
-    model."""
+    model, then the rest of the run (to ../end.txt); without ../calls, only the
+    run."""
+    import os
     out = {}
-    for _ in range(3):
+    with open("../end.txt") as f:
+        n_steps = int(f.read())
+    for step in range(1, n_steps + 1):
         model.advance_time()
         model.read_timeseries_data()
         model.simulate_for_one_timestep()
         model.print_results()
         model.advance_state()
-    lu = model.get_land_use_type_ids_2()
-    bt = model.get_budget_type_ids()
-    calls = {
-        "lua_urban": lambda: model.get_land_use_areas_for_time_period(
-            lu["urban"], 1, begin_date="10/01/1990_24:00", end_date="10/05/1990_24:00").to_numpy(),
-        "ncol_rootzone": lambda: model.get_budget_n_columns(bt["rootzone"], 1),
-        "ncol_lwu": lambda: model.get_budget_n_columns(bt["lwu"], 1),
-    }
-    for key, call in calls.items():
-        try:
-            out[key] = np.asarray(call())
-        except Exception as e:
-            out[f"{key}_err"] = np.array(str(e)[:300])
+        if step == 3 and os.path.exists("../calls"):
+            lu = model.get_land_use_type_ids_2()
+            bt = model.get_budget_type_ids()
+            calls = {
+                "lua_urban": lambda: model.get_land_use_areas_for_time_period(
+                    lu["urban"], 1, begin_date="10/01/1990_24:00", end_date="10/05/1990_24:00").to_numpy(),
+                "lua_nonponded": lambda: model.get_land_use_areas_for_time_period(
+                    lu["nonponded_ag"], 1, begin_date="10/01/1990_24:00", end_date="01/31/1991_24:00").to_numpy(),
+                "ncol_rootzone": lambda: model.get_budget_n_columns(bt["rootzone"], 1),
+                "ncol_lwu": lambda: model.get_budget_n_columns(bt["lwu"], 1),
+            }
+            for key, call in calls.items():
+                try:
+                    out[key] = np.asarray(call())
+                except Exception as e:
+                    out[f"{key}_err"] = np.array(str(e)[:300])
     return out
+
+
+SIM_MODE_STEPS = 45     # to 11/14/1990: past the land use files' second record (test_land_use_change.py)
+
+
+def _sim_mode_run(sample_source, tmp_path_factory, name, calls):
+    m = h.SampleModel(sample_source, tmp_path_factory.mktemp(name))
+    m.set_end("11/14/1990_24:00")
+    old = rootzone.element_land_use(m)
+    rootzone.set_land_use_change(m, "10/15/1990_24:00", {e: 0.5 * v + 0.5 * np.roll(v, 1) for e, v in old.items()})
+    (m.dir / "end.txt").write_text(str(SIM_MODE_STEPS))
+    if calls:
+        (m.dir / "calls").write_text("")
+    return m, m.run_api(sim_mode_calls)
 
 
 @pytest.fixture(scope="module")
 def sim_mode(sample_source, tmp_path_factory):
-    m = h.SampleModel(sample_source, tmp_path_factory.mktemp("rz_api_sim_mode"))
-    m.set_end("10/05/1990_24:00")
-    return m, m.run_api(sim_mode_calls)
+    return _sim_mode_run(sample_source, tmp_path_factory, "rz_api_sim_mode", True)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Package_Model.f90:6279 GetLandUseAreasForTimePeriod always calls the root zone's _FileNotOpen "
-    "reader, which opens the land use area files again; during a simulation they are open, so the "
-    "call fails ('... is already open'). The root zone's _FileOpen readers are never used"))
-def test_land_use_areas_during_a_simulation(sim_mode):
+def test_land_use_areas_during_a_simulation(sim_mode, sample_source, tmp_path_factory):
     """The land use areas of a period can be asked for during a simulation (the
-    pywfm docstring says the fork library allows it)."""
+    pywfm docstring says the fork library allows it): they are read through the
+    open land use files (opening them a second time failed), which are then left
+    as the simulation had them, so the run goes on as without the call (the land
+    use files have a second record within the run, which the run must still
+    read at its date)."""
     m, r = sim_mode
     assert "lua_urban_err" not in r, str(r["lua_urban_err"])
     assert r["lua_urban"].shape == (5, 400)
+    assert "lua_nonponded_err" not in r, str(r["lua_nonponded_err"])
+    a = r["lua_nonponded"]
+    assert a.shape == (123, 400)
+    assert not np.array_equal(a[0], a[-1]), "the period's areas do not include the second record"
+    ref, _ = _sim_mode_run(sample_source, tmp_path_factory, "rz_api_sim_mode_ref", False)
+    diffs = h.output_differences(ref.dir / "Results", m.dir / "Results")
+    assert not diffs, diffs[:20]
 
 
 def test_budget_columns_during_a_simulation(sim_mode):
@@ -947,18 +966,8 @@ def _budget_tables_close(a, b, names=("RootZone.hdf", "LWU.hdf"), rtol=1e-10):
                 _close(ta[c], tb[c], rtol=rtol, scale=_scale(ta), what=f"{name} {loc} {c}")
 
 
-OVERWRITE_LAKES = pytest.mark.xfail(strict=True, reason=(
-    "the subregional areas given are not the areas simulated: with the areas the files give, step 1 "
-    "is right but from step 2 subregion 1's ag area is 8.6109e9 sq ft instead of 8.3526e9 (6 more "
-    "element areas: its 6 lake elements) and all of subregion 2's areas are 1.0204 times too large "
-    "(its 4 lake elements). ElementLU_InterpolateExtrapolate (Class_BaseRootZone.f90:1659) makes lake "
-    "elements native vegetation and spreads the subregional areas over them, while the simulation "
-    "leaves lake elements out of the land use"))
-
-
 @pytest.mark.parametrize("version", ("4.12", "4.0"))
-@pytest.mark.parametrize("change", [pytest.param("none", marks=OVERWRITE_LAKES),
-                                    pytest.param("move", marks=OVERWRITE_LAKES)])
+@pytest.mark.parametrize("change", ["none", "move"])
 def test_overwriting_land_use_areas(runs, reference, sample_source, tmp_path_factory, version, change):
     """Subregional land use areas set through the library every step
     (IW_Model_ReadTSData_Overwrite) are the areas the root zone simulates: the
@@ -966,7 +975,9 @@ def test_overwriting_land_use_areas(runs, reference, sample_source, tmp_path_fac
     step. 'none' gives the areas the files give (the sums of the element areas,
     lake elements left out), so the run must be the run without them (to
     round-off: the areas are summed and split again); 'move' gives half of the
-    first non-ponded crop's area in subregion 1 to native vegetation."""
+    first non-ponded crop's area in subregion 1 to native vegetation. (Lake
+    elements, which the simulation leaves out of the land use, were made native
+    vegetation and given part of the subregional areas from step 2 on.)"""
     _, r = runs(version)
     ref = reference(version)
     areas = _v4_region_areas(ref, r["elem_areas"], r["elem_subregions"])

@@ -35,7 +35,9 @@ MODULE TransportDataReader
                                      CleanSpecialCharacters        , &
                                      EstablishAbsolutePathFileName , &
                                      ConvertID_To_Index            , &
-                                     f_cLineFeed                                 
+                                     UpperCase                     , &
+                                     NativePathName                , &
+                                     f_cLineFeed
   USE TimeSeriesUtilities    , ONLY: TimeStepType                  , &
                                      IncrementTimeStamp            , &
                                      NPeriods                      , &
@@ -122,8 +124,11 @@ MODULE TransportDataReader
       TYPE(GenericFileType),ALLOCATABLE    :: InitialConcentrationFile
       TYPE(GenericFileType),ALLOCATABLE    :: SavedVelocityFile
       TYPE(AsciiTSDInFileType),ALLOCATABLE :: SavedHeadsFile
-      REAL(KIND=f_IKIND)                   :: HeadConvFact              = 1.0
-      REAL(KIND=f_IKIND)                   :: HorVelocityMax            = 100.0    !ft/day 
+      REAL(KIND=f_IKIND)                   :: HeadConvFact              = 1.0      !FACTHD: converts the saved heads to the model's length unit
+      CHARACTER(LEN=20)                    :: cSavedHeadsUnit           = ''       !Unit of the saved heads (from the head file's header)
+      REAL(KIND=f_IKIND)                   :: rLengthUnitInFeet         = 1.0      !Model length unit in feet (saved flow runs)
+      CHARACTER(LEN=20)                    :: cLengthUnit               = 'ft'     !Name of the model length unit (saved flow runs)
+      REAL(KIND=f_IKIND)                   :: HorVelocityMax            = 100.0    !ft/day
       LOGICAL                              :: VelocityBounds            = .FALSE.
       LOGICAL                              :: lFlowSimulated            = .FALSE.
       LOGICAL                              :: lVelocityLoaded           = .FALSE.  
@@ -224,13 +229,20 @@ CONTAINS
         !--Open saved velocity file and read away the header
         CALL OpenSavedHeadsFile(This, cWorkingDirectory, iStat)  ;  IF (iStat .EQ. -1) RETURN  
         
+        !--Head conversion factor (FACTHD). It is a conversion factor, like FACTVEL for the velocities
+        !  and the head factors of the other IWFM input files: it converts the heads of the saved head
+        !  file (printed in the output unit named in the file's header, e.g. "(UNIT=ft.)") to the model's
+        !  length unit, and the heads read are multiplied by it. (The input file comment once described
+        !  it as a flag, 1 = feet and 2 = meters, and the code used it both ways.) The model's length unit,
+        !  needed for the velocity cap of 100 ft/day, is then the saved heads' unit divided by FACTHD.
         CALL This%CommonTransDataFile%ReadData(This%HeadConvFact,iStat)  ;  IF (iStat .EQ. -1) RETURN
-        IF (This%HeadConvFact .LT. 0 ) THEN
-            CALL SetLastMessage('Head conversion factor is less than zero!',f_iFatal,ThisProcedure)
+        IF (This%HeadConvFact .LE. 0 ) THEN
+            CALL SetLastMessage('Head conversion factor (FACTHD) must be greater than zero!',f_iFatal,ThisProcedure)
             iStat=-1
             RETURN
         END IF
-       
+        CALL SetModelLengthUnit(This,iStat)  ;  IF (iStat .EQ. -1) RETURN
+
         !--Calculate the number of time steps of solute transport simulation
         This%TimeStep%NumFlowTimeSteps= NPeriods(TimeStep%DELTAT_InMinutes, This%TimeStep%CurrentDateAndTime, This%TimeStep%EndDateAndTime)
         
@@ -731,7 +743,8 @@ CONTAINS
     !--Heads file saved from a previous run
     CALL This%CommonTransDataFile%ReadData(ALine,iStat)  ;  IF (iStat .EQ. -1) RETURN  ;  ALine = StripTextUntilCharacter(ALine,'/')  ;  CALL CleanSpecialCharacters(ALine)
     IF (ALine .NE. '') THEN
-        CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(ALine)),cWorkingDirectory,cAbsPathFileName)  
+        CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(ALine)),cWorkingDirectory,cAbsPathFileName)
+        CALL ReadSavedHeadsUnit(cAbsPathFileName,This%cSavedHeadsUnit)
         FileOpenCode=0
         ALLOCATE (AsciiTSDInFileType :: This%SavedHeadsFile)
         CALL This%SavedHeadsFile%New(cAbsPathFileName,lInputFile=.TRUE.,FileOpenCode=FileOpenCode,iStat=iStat)
@@ -746,7 +759,88 @@ CONTAINS
     END IF
     
   END SUBROUTINE OpenSavedHeadsFile
-  
+
+
+  ! -------------------------------------------------------------
+  ! --- UNIT OF THE HEADS IN A SAVED HEAD FILE
+  ! --- *Note: IWFM prints it in the file's header as (UNIT=...); blank if there is none
+  ! -------------------------------------------------------------
+  SUBROUTINE ReadSavedHeadsUnit(cFileName,cUnit)
+    CHARACTER(LEN=*),INTENT(IN)  :: cFileName
+    CHARACTER(LEN=*),INTENT(OUT) :: cUnit
+
+    !Local variables
+    INTEGER   :: iUnitN,ErrorCode,indx,iLoc
+    CHARACTER :: ALine*2000
+
+    !Initialize
+    cUnit = ''
+
+    !A file that cannot be opened is reported when it is opened as the saved head file
+    OPEN (NEWUNIT=iUnitN,FILE=NativePathName(cFileName),STATUS='OLD',ACTION='READ',IOSTAT=ErrorCode)   !Native separators, as for every other IWFM file
+    IF (ErrorCode .NE. 0) RETURN
+
+    !Search the header (the comment lines at the top of the file)
+    DO indx=1,100
+        READ (iUnitN,'(A)',IOSTAT=ErrorCode) ALine
+        IF (ErrorCode .NE. 0) EXIT
+        IF (SCAN('Cc*',ALine(1:1)) .EQ. 0) EXIT
+        iLoc = INDEX(UpperCase(ALine),'UNIT=')
+        IF (iLoc .GT. 0) THEN
+            ALine = ALine(iLoc+5:)
+            iLoc  = SCAN(ALine,')')
+            IF (iLoc .GT. 0) ALine = ALine(1:iLoc-1)
+            cUnit = ADJUSTL(ALine)
+            EXIT
+        END IF
+    END DO
+    CLOSE (iUnitN)
+
+  END SUBROUTINE ReadSavedHeadsUnit
+
+
+  ! -------------------------------------------------------------
+  ! --- MODEL LENGTH UNIT FOR A RUN FROM SAVED FLOW
+  ! --- *Note: The saved heads are in the unit of their file's header (feet or meters); FACTHD
+  ! ---        converts them to the model's length unit, which is therefore that unit / FACTHD
+  ! -------------------------------------------------------------
+  SUBROUTINE SetModelLengthUnit(This,iStat)
+    TYPE(TransportDataReaderType),INTENT(INOUT) :: This
+    INTEGER,INTENT(OUT)                         :: iStat
+
+    !Local variables
+    CHARACTER(LEN=ModNameLen+18) :: ThisProcedure = ModName // 'SetModelLengthUnit'
+    REAL(KIND=f_IKIND),PARAMETER :: f_rFeetPerMeter = 1d0/0.3048d0
+    REAL(KIND=f_IKIND)           :: rHeadsUnitInFeet
+    CHARACTER(LEN=20)            :: cUnit
+
+    !Initialize
+    iStat = 0
+
+    !Unit of the saved heads
+    cUnit = UpperCase(ADJUSTL(This%cSavedHeadsUnit))
+    IF (cUnit .EQ. 'FT' .OR. cUnit .EQ. 'FT.' .OR. cUnit .EQ. 'FEET' .OR. cUnit .EQ. 'FOOT') THEN
+        rHeadsUnitInFeet = 1.0d0
+    ELSE IF (cUnit .EQ. 'M' .OR. cUnit .EQ. 'M.' .OR. cUnit .EQ. 'METER' .OR. cUnit .EQ. 'METERS' .OR. cUnit .EQ. 'METRE' .OR. cUnit .EQ. 'METRES') THEN
+        rHeadsUnitInFeet = f_rFeetPerMeter
+    ELSE
+        CALL SetLastMessage('The unit of the saved heads ('//TRIM(This%cSavedHeadsUnit)//') is not recognized: the header of the saved head file must name it as (UNIT=ft.) or (UNIT=m)!',f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
+    END IF
+
+    !Model length unit
+    This%rLengthUnitInFeet = rHeadsUnitInFeet / This%HeadConvFact
+    IF (ABS(This%rLengthUnitInFeet - 1.0d0) .LE. 1d-3) THEN
+        This%cLengthUnit = 'ft'
+    ELSE IF (ABS(This%rLengthUnitInFeet - f_rFeetPerMeter) .LE. 1d-3*f_rFeetPerMeter) THEN
+        This%cLengthUnit = 'm'
+    ELSE
+        WRITE (This%cLengthUnit,'(A,G0.5,A)') 'x', This%rLengthUnitInFeet, ' ft'
+    END IF
+
+  END SUBROUTINE SetModelLengthUnit
+
 
   ! -------------------------------------------------------------
   ! --- READ SAVED HEADS FILE FROM A PREVIOUS RUN
@@ -785,8 +879,9 @@ CONTAINS
     IF (iStat .EQ. -1) RETURN
 
        
+    !Layer 1 heads, converted to the model's length unit (FACTHD)
     DO I =1, AppGrid%NNodes
-            This%Nodes%GWHead(I) =tmpArray(1,I)
+            This%Nodes%GWHead(I) =tmpArray(1,I) * This%HeadConvFact
     END DO
         
   END SUBROUTINE ReadHeadsFromFile
@@ -945,7 +1040,8 @@ CONTAINS
                     !Tag node as processed
                     lProcessed(index) = .TRUE.
                 ELSE
-                    CALL This%PorosityFile%ReadData(rDummyArray(1:2),iStat)  ;  IF (iStat .EQ. -1) RETURN
+                    !Layers 2..NL: the value alone (the node ID is on the layer 1 row only)
+                    CALL This%PorosityFile%ReadData(rDummyArray(2),iStat)  ;  IF (iStat .EQ. -1) RETURN
                 END IF
                 This%Nodes%Porosity(index,indxLayer) = rDummyArray(2) * rFactor
                 END DO
@@ -1037,7 +1133,8 @@ CONTAINS
                 !Tag node as processed
                 lProcessed(index) = .TRUE.
             ELSE
-                CALL This%DispersivityFile%ReadData(rDummyArray(1:2),iStat)  ;  IF (iStat .EQ. -1) RETURN
+                !Layers 2..NL: the value alone (the node ID is on the layer 1 row only)
+                CALL This%DispersivityFile%ReadData(rDummyArray(2),iStat)  ;  IF (iStat .EQ. -1) RETURN
             END IF
             This%Nodes%LongDispersivity(index,indxLayer) = rDummyArray(2) * rFactor
           END DO
@@ -1056,18 +1153,20 @@ CONTAINS
     LngDispMax=MAXVAL(This%Nodes%LongDispersivity(:,:))
     LocMax=MAXLOC(This%Nodes%LongDispersivity(:,:))
     
-    !-Read ratio of  RatioHorTransLong
+    !-Read ratio of  RatioHorTransLong (0 = no horizontal transverse dispersion)
     CALL This%DispersivityFile%ReadData(RatioHorzTransLong,iStat)  ;  IF (iStat .EQ. -1) RETURN
-    IF (RatioHorzTransLong .EQ. 0) THEN
-        CALL InFile%Kill() 
+    IF (RatioHorzTransLong .LT. 0) THEN
+        CALL SetLastMessage('Horizontal transverse to longitudinal dispersivity ratio (HTRLNGDSPR) cannot be negative!',f_iFatal,ThisProcedure)
+        iStat = -1
         RETURN
     END IF
     This%Nodes%RatioHorzTransLong=RatioHorzTransLong
-      
-    !-Read ratio of  RatioVerTransLong
+
+    !-Read ratio of  RatioVerTransLong (0 = no vertical transverse dispersion)
     CALL This%DispersivityFile%ReadData(RatioVertTransLong,iStat)  ;  IF (iStat .EQ. -1) RETURN
-    IF (RatioVertTransLong .EQ. 0) THEN
-        CALL InFile%Kill() 
+    IF (RatioVertTransLong .LT. 0) THEN
+        CALL SetLastMessage('Vertical transverse to longitudinal dispersivity ratio (VTRLNGDSPR) cannot be negative!',f_iFatal,ThisProcedure)
+        iStat = -1
         RETURN
     END IF
     This%Nodes%RatioVertTransLong=RatioVertTransLong
@@ -1148,7 +1247,8 @@ CONTAINS
                 !Tag node as processed
                 lProcessed(index) = .TRUE.
             ELSE
-                CALL This%InitialConcentrationFile%ReadData(rDummyArray(1:2),iStat)  ;  IF (iStat .EQ. -1) RETURN
+                !Layers 2..NL: the value alone (the node ID is on the layer 1 row only)
+                CALL This%InitialConcentrationFile%ReadData(rDummyArray(2),iStat)  ;  IF (iStat .EQ. -1) RETURN
             END IF
             This%Nodes%InitialConcentration(index,indxLayer) = rDummyArray(2) * rFactor
           END DO

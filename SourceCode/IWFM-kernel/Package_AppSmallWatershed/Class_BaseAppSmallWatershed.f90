@@ -1484,6 +1484,9 @@ CONTAINS
                    RETURN
                END IF
              END DO
+           ELSE
+             !No baseflow nodes: an empty list (it is used as a whole array)
+             ALLOCATE (pSWSheds(indxSWShed)%BaseFlowNodes(0))
            END IF
 
            !Compile information for the gw nodes that receive percolation from small watershed

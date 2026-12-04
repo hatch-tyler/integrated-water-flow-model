@@ -2847,6 +2847,16 @@ CONTAINS
     INTEGER,INTENT(IN)                    :: iPumpType
     TYPE(FlowDestinationType),ALLOCATABLE :: Destination(:)
     
+    !Local variables
+    INTEGER :: ErrorCode
+    
+    !Without pumping, no wells or element pumping (callers take the SIZE of the list)
+    IF (.NOT. AppGW%lPumping_Defined) THEN
+        DEALLOCATE (Destination , STAT=ErrorCode)
+        ALLOCATE (Destination(0))
+        RETURN
+    END IF
+    
     CALL AppGW%AppPumping%GetPumpDestination(iPumpType , Destination)
             
   END SUBROUTINE GetPumpDestination
@@ -4136,6 +4146,10 @@ CONTAINS
                                           NTIME              , &
                                           AppGW%State%Head   , &
                                           iStat              )
+    IF (iStat .EQ. -1) RETURN
+    
+    !Subsidence outputs: their first rows were printed before the restart data were read
+    IF (AppGW%lSubsidence_Defined) CALL AppGW%AppSubsidence%ReprintInitialValues(AppGrid,Stratigraphy,StrmConnectivity,TimeStep,iStat)
 
   END SUBROUTINE ReprintInitialValues
   
@@ -4832,8 +4846,8 @@ CONTAINS
     CALL AppGW%AppBC%ReadTSData(AppGrid%AppNode%ID,TimeStep,Stratigraphy%BottomElev,AppGW%State%Head,iStat)
     IF (iStat .EQ. -1) RETURN
     
-    !Read pumping
-    CALL AppGW%AppPumping%ReadTSData(AppGrid,Stratigraphy,AppGW%Nodes%Kh,AppGW%State%Head,lPumpAdjusted,TimeStep,iStat)
+    !Read pumping (without pumping its nodal arrays are not allocated)
+    IF (AppGW%lPumping_Defined) CALL AppGW%AppPumping%ReadTSData(AppGrid,Stratigraphy,AppGW%Nodes%Kh,AppGW%State%Head,lPumpAdjusted,TimeStep,iStat)
     
   END SUBROUTINE ReadTSData
   
@@ -4858,7 +4872,7 @@ CONTAINS
     TYPE(AppGridType),INTENT(IN)      :: AppGrid
     TYPE(StratigraphyType),INTENT(IN) :: Stratigraphy
     
-    CALL AppGW%AppPumping%RestorePumpingToReadValues(AppGrid,Stratigraphy,AppGW%Nodes%Kh,AppGW%State%Head)
+    IF (AppGW%lPumping_Defined) CALL AppGW%AppPumping%RestorePumpingToReadValues(AppGrid,Stratigraphy,AppGW%Nodes%Kh,AppGW%State%Head)
     
   END SUBROUTINE RestorePumpingToReadValues
   
@@ -4871,7 +4885,7 @@ CONTAINS
     TYPE(AppGridType),INTENT(IN)      :: AppGrid
     TYPE(StratigraphyType),INTENT(IN) :: Stratigraphy
     
-    CALL AppGW%AppPumping%ResetActualPumping(AppGrid,Stratigraphy,AppGW%Nodes%Kh,AppGW%State%Head)
+    IF (AppGW%lPumping_Defined) CALL AppGW%AppPumping%ResetActualPumping(AppGrid,Stratigraphy,AppGW%Nodes%Kh,AppGW%State%Head)
     
   END SUBROUTINE ResetActualPumping
   

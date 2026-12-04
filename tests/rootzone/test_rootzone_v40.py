@@ -89,9 +89,10 @@ def test_v401_reproduces_v40(v40, v401):
 
 @pytest.mark.parametrize("version", ["4.0", "4.01"])
 def test_text_outputs_reproduce_v412(v412, v40, v401, version):
-    """Heads, hydrographs, pumping and final states: identical."""
+    """Heads, hydrographs, pumping and final states: identical (velocities to
+    round-off: h.VELOCITY_OUTPUTS)."""
     m = {"4.0": v40, "4.01": v401}[version]
-    diffs = [d for d in h.output_differences(_results(v412), _results(m)) if d.split(":")[0].endswith(".out")]
+    diffs = h.text_output_differences(_results(v412), _results(m))
     assert not diffs, "outputs differ:\n" + "\n".join(diffs)
 
 

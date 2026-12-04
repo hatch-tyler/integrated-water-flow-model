@@ -11,8 +11,9 @@ round-off. (With the SampleModel's STOPC of 1e-4 they agree only to about
 1e-5 ft, and supply adjustment can then take a different number of
 iterations.) RELAX only changes how fast SOR gets there.
 
-Invalid solver settings must be reported as fatal errors; through the
-library they crash the process instead (see the xfail tests).
+Invalid solver settings (an unknown MSOLVE, RELAX outside 1 to 2) and a
+solver that does not converge must stop the run with a fatal message, through
+the library as through the Simulation program, without a crash.
 """
 import numpy as np
 import pytest

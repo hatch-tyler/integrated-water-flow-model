@@ -200,6 +200,7 @@ MODULE RootZone_v40
     PROCEDURE,PASS   :: GetLandUseAreasForTimePeriod_FileOpen         => RootZone_v40_GetLandUseAreasForTimePeriod_FileOpen
     PROCEDURE,NOPASS :: GetLandUseAreasForTimePeriod_All_FileNotOpen  => RootZone_v40_GetLandUseAreasForTimePeriod_All_FileNotOpen
     PROCEDURE,PASS   :: GetLandUseAreasForTimePeriod_All_FileOpen     => RootZone_v40_GetLandUseAreasForTimePeriod_All_FileOpen
+    PROCEDURE,PASS   :: KeepsLandUseFilesOpenForInquiry               => RootZone_v40_KeepsLandUseFilesOpenForInquiry
     PROCEDURE,PASS   :: GetElementAgAreas                     => RootZone_v40_GetElementAgAreas
     PROCEDURE,PASS   :: GetElementUrbanAreas                  => RootZone_v40_GetElementUrbanAreas
     PROCEDURE,PASS   :: GetElementNativeVegAreas              => RootZone_v40_GetElementNativeVegAreas
@@ -2641,8 +2642,20 @@ CONTAINS
  10 CALL RootZoneMainFile%Kill() 
 
   END SUBROUTINE RootZone_v40_GetLandUseAreasForTimePeriod_FileNotOpen
-  
-  
+
+
+  ! -------------------------------------------------------------
+  ! --- THE LAND USE AREA FILES ARE OPEN ALSO WHEN THE ROOT ZONE IS LOADED FOR INQUIRY
+  ! -------------------------------------------------------------
+  FUNCTION RootZone_v40_KeepsLandUseFilesOpenForInquiry(RootZone) RESULT(lOpen)
+    CLASS(RootZone_v40_Type),INTENT(IN) :: RootZone
+    LOGICAL                             :: lOpen
+
+    lOpen = .TRUE.
+
+  END FUNCTION RootZone_v40_KeepsLandUseFilesOpenForInquiry
+
+
   ! -------------------------------------------------------------
   ! --- GET AREAS OF A LAND USE AT ALL ELEMENTS FOR A TIME PERIOD WHEN AREA FILE IS ALREADY OPEN
   ! --- Note: This method is not meant to be called during a Simulation
@@ -6567,17 +6580,27 @@ CONTAINS
   SUBROUTINE ZeroRedistributedMoist(RootZone)
     TYPE(RootZone_v40_Type) :: RootZone
     
-    RootZone%NonPondedAgRootZone%Crops%SoilmCh = 0.0
-    RootZone%PondedAgRootZone%Crops%SoilmCh    = 0.0
-    RootZone%UrbanRootZone%UrbData%SoilmCh     = 0.0
-    RootZone%NVRVRootZone%NativeVeg%SoilmCh    = 0.0
-    RootZone%NVRVRootZone%RiparianVeg%SoilmCh  = 0.0
-    
-    RootZone%NonPondedAgRootZone%Crops%PercCh  = 0.0
-    RootZone%PondedAgRootZone%Crops%PercCh     = 0.0
-    RootZone%UrbanRootZone%UrbData%PercCh      = 0.0
-    RootZone%NVRVRootZone%NativeVeg%PercCh     = 0.0
-    RootZone%NVRVRootZone%RiparianVeg%PercCh   = 0.0
+    !Only the land uses the model has (the arrays of the others are not allocated)
+    IF (ALLOCATED(RootZone%NonPondedAgRootZone%Crops%SoilmCh)) THEN
+        RootZone%NonPondedAgRootZone%Crops%SoilmCh = 0.0
+        RootZone%NonPondedAgRootZone%Crops%PercCh  = 0.0
+    END IF
+    IF (ALLOCATED(RootZone%PondedAgRootZone%Crops%SoilmCh)) THEN
+        RootZone%PondedAgRootZone%Crops%SoilmCh = 0.0
+        RootZone%PondedAgRootZone%Crops%PercCh  = 0.0
+    END IF
+    IF (ALLOCATED(RootZone%UrbanRootZone%UrbData%SoilmCh)) THEN
+        RootZone%UrbanRootZone%UrbData%SoilmCh = 0.0
+        RootZone%UrbanRootZone%UrbData%PercCh  = 0.0
+    END IF
+    IF (ALLOCATED(RootZone%NVRVRootZone%NativeVeg%SoilmCh)) THEN
+        RootZone%NVRVRootZone%NativeVeg%SoilmCh = 0.0
+        RootZone%NVRVRootZone%NativeVeg%PercCh  = 0.0
+    END IF
+    IF (ALLOCATED(RootZone%NVRVRootZone%RiparianVeg%SoilmCh)) THEN
+        RootZone%NVRVRootZone%RiparianVeg%SoilmCh = 0.0
+        RootZone%NVRVRootZone%RiparianVeg%PercCh  = 0.0
+    END IF
     
   END SUBROUTINE ZeroRedistributedMoist
   

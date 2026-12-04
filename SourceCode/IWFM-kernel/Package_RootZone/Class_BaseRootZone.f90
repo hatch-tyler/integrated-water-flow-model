@@ -184,6 +184,7 @@ MODULE Class_BaseRootZone
       PROCEDURE(Abstract_GetLandUseAreasForTimePeriod_FileOpen),PASS,DEFERRED          :: GetLandUseAreasForTimePeriod_FileOpen
       PROCEDURE(Abstract_GetLandUseAreasForTimePeriod_All_FileNotOpen),NOPASS,DEFERRED :: GetLandUseAreasForTimePeriod_All_FileNotOpen
       PROCEDURE(Abstract_GetLandUseAreasForTimePeriod_All_FileOpen),PASS,DEFERRED      :: GetLandUseAreasForTimePeriod_All_FileOpen
+      PROCEDURE,PASS                                                          :: KeepsLandUseFilesOpenForInquiry
       PROCEDURE(Abstract_GetNAgCrops),PASS,DEFERRED                           :: GetNAgCrops
       PROCEDURE(Abstract_GetNDemandLocations),PASS,DEFERRED                   :: GetNDemandLocations
       PROCEDURE(Abstract_GetLandUseCodes),PASS,DEFERRED                                :: GetLandUseCodes
@@ -994,7 +995,20 @@ CONTAINS
 ! ******************************************************************
 
   ! -------------------------------------------------------------
-  ! --- GET BUDGET LIST 
+  ! --- DOES THE ROOT ZONE KEEP ITS LAND USE AREA FILES OPEN WHEN LOADED FOR INQUIRY?
+  ! --- (they are always open during a simulation)
+  ! -------------------------------------------------------------
+  FUNCTION KeepsLandUseFilesOpenForInquiry(RootZone) RESULT(lOpen)
+    CLASS(BaseRootZoneType),INTENT(IN) :: RootZone
+    LOGICAL                            :: lOpen
+
+    lOpen = .FALSE.
+
+  END FUNCTION KeepsLandUseFilesOpenForInquiry
+
+
+  ! -------------------------------------------------------------
+  ! --- GET BUDGET LIST
   ! -------------------------------------------------------------
   SUBROUTINE GetBudget_List(RootZone,iBudgetTypeList,iBudgetLocationTypeList,cBudgetDescriptions,cBudgetFiles)
     CLASS(BaseRootZoneType),INTENT(IN)       :: RootZone
@@ -1657,10 +1671,10 @@ CONTAINS
                 ExIntAreas(indxLU,indxElem) = MAX((( rCurrentDateAndTimeJulian-t1(indxElem)) * (Area1-Area2)) / Dt + Area1  ,  0.0)     
             END DO
         END IF
-        !If lake element; assume all native vegetation
+        !Lake elements have no land use (the simulation leaves them out)
         IF (lLakeElems(indxElem)) THEN
-            ExIntAreas(:,indxElem)          = 0.0
-            ExIntAreas(indxForNV:,indxElem) = 1.0
+            ExIntAreas(:,indxElem) = 0.0
+            CYCLE
         END IF
         !Normalize land use area fractions just in case to avoid round-off errors
         CALL NormalizeArray(ExIntAreas(:,indxElem))
@@ -1683,7 +1697,7 @@ CONTAINS
         IF (pDiff .GE. 0.0) CYCLE
     
         !Distribute discrepancy to elements
-        CALL AdjustElemLandUseAreas(AppGrid,iMeasuredLUDataFlag,indxRegion,indxLU,SubregionalAreasFromElemAreas(indxLU,indxRegion),pDiff,cLUCodes(indxLU),ExIntAreas,iStat,Logger)
+        CALL AdjustElemLandUseAreas(AppGrid,iMeasuredLUDataFlag,indxRegion,indxLU,SubregionalAreasFromElemAreas(indxLU,indxRegion),pDiff,cLUCodes(indxLU),ExIntAreas,iStat,Logger,lLakeElems)
         IF (iStat .EQ. -1) RETURN
       END DO     
     END DO
@@ -1706,7 +1720,7 @@ CONTAINS
           IF (pDiff .LE. 0.0) CYCLE
           
           !Distribute discrepancy to elements
-          CALL AdjustElemLandUseAreas(AppGrid,iMeasuredLUDataFlag,indxRegion,indxLU,SubregionalAreasFromElemAreas(indxLU,indxRegion),pDiff,cLUCodes(indxLU),ExIntAreas,iStat,Logger)
+          CALL AdjustElemLandUseAreas(AppGrid,iMeasuredLUDataFlag,indxRegion,indxLU,SubregionalAreasFromElemAreas(indxLU,indxRegion),pDiff,cLUCodes(indxLU),ExIntAreas,iStat,Logger,lLakeElems)
           IF (iStat .EQ. -1) RETURN
         END DO
       END DO
@@ -1793,7 +1807,7 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- ADJUST ELEMENT LAND USE AREAS
   ! -------------------------------------------------------------
-  SUBROUTINE AdjustElemLandUseAreas(AppGrid,iMeasuredLUDataFlag,iRegion,iLandUse,SubregionalLandUseArea,Diff,cLUCode,ElemAreas,iStat,Logger)
+  SUBROUTINE AdjustElemLandUseAreas(AppGrid,iMeasuredLUDataFlag,iRegion,iLandUse,SubregionalLandUseArea,Diff,cLUCode,ElemAreas,iStat,Logger,lExcludedElems)
     TYPE(AppGridType),INTENT(IN)               :: AppGrid
     INTEGER,INTENT(IN)                         :: iMeasuredLUDataFlag,iRegion,iLandUse
     REAL(8),INTENT(IN)                         :: SubregionalLandUseArea,Diff
@@ -1801,12 +1815,13 @@ CONTAINS
     REAL(8)                                    :: ElemAreas(:,:)
     INTEGER,INTENT(OUT)                        :: iStat
     TYPE(MessageLoggerType),OPTIONAL,INTENT(INOUT) :: Logger
+    LOGICAL,OPTIONAL,INTENT(IN)                :: lExcludedElems(:)   !Elements that take no land use (lake elements)
 
     IF (Diff .LT. 0.0)  &
       CALL AdjustElemLandUseAreasForDecrease(AppGrid,iMeasuredLUDataFlag,iRegion,iLandUse,SubregionalLandUseArea,Diff,ElemAreas,iStat)
 
     IF (Diff .GT. 0.0)  &
-      CALL AdjustElemLandUseAreasForIncrease(AppGrid,iMeasuredLUDataFlag,iRegion,iLandUse,Diff,cLUCode,ElemAreas,iStat,Logger)
+      CALL AdjustElemLandUseAreasForIncrease(AppGrid,iMeasuredLUDataFlag,iRegion,iLandUse,Diff,cLUCode,ElemAreas,iStat,Logger,lExcludedElems)
 
   END SUBROUTINE AdjustElemLandUseAreas
  
@@ -1814,7 +1829,7 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- ADJUST ELEMENT LAND USE AREAS FOR INCREASE
   ! -------------------------------------------------------------
-  SUBROUTINE AdjustElemLandUseAreasForIncrease(AppGrid,iMeasuredLUDataFlag,iRegion,iLandUse,Diff,cLUCode,ElemAreas,iStat,Logger)
+  SUBROUTINE AdjustElemLandUseAreasForIncrease(AppGrid,iMeasuredLUDataFlag,iRegion,iLandUse,Diff,cLUCode,ElemAreas,iStat,Logger,lExcludedElems)
     TYPE(AppGridType),TARGET,INTENT(IN)        :: AppGrid
     INTEGER,INTENT(IN)                         :: iMeasuredLUDataFlag,iRegion,iLandUse
     REAL(8),INTENT(IN)                         :: Diff
@@ -1822,7 +1837,8 @@ CONTAINS
     REAL(8)                                    :: ElemAreas(:,:)
     INTEGER,INTENT(OUT)                        :: iStat
     TYPE(MessageLoggerType),OPTIONAL,INTENT(INOUT) :: Logger
-    
+    LOGICAL,OPTIONAL,INTENT(IN)                :: lExcludedElems(:)   !Elements that take no land use (lake elements)
+
     !Local variables
     CHARACTER(LEN=ModNameLen+33),PARAMETER :: ThisProcedure = ModName // 'AdjustElemLandUseAreasForIncrease'
     INTEGER                                :: indxElem,iElem,iElemWork(AppGrid%NElements),iDim,iSubregionID
@@ -1848,7 +1864,10 @@ CONTAINS
         IF (SPACING(AppGrid%AppElement(iElem)%Area) .LT. ABS(AppGrid%AppElement(iElem)%Area-SUM(ElemAreas(:,iElem)))) iElemWork(iElem) = 1
     END DO
     !$OMP END PARALLEL DO
-    
+    IF (PRESENT(lExcludedElems)) THEN
+        WHERE (lExcludedElems) iElemWork = 0
+    END IF
+
     !Make sure that there is at least one element for land-use adjustment
     IF (LocateInList(1,iElemWork) .EQ. 0) THEN
         iSubregionID = AppGrid%AppSubregion(iRegion)%ID

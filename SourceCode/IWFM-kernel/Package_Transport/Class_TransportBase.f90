@@ -72,6 +72,7 @@ MODULE Class_TransportBase
       INTEGER :: NumOutTimeSteps
       INTEGER :: OutSkip
       INTEGER :: RelSkip
+      INTEGER :: iStepOffset = 0     !Number of simulation time steps before the transport's beginning date (BDT)
   END TYPE LagTransTimeStepType
 
 
@@ -90,6 +91,8 @@ MODULE Class_TransportBase
       PROCEDURE(OutputResults), DEFERRED      :: PrintResults
       PROCEDURE,NOPASS                        :: CalculatePoreVelocity
       PROCEDURE                               :: AttachDataProivider
+      PROCEDURE                               :: GetTransportTimeStep
+      PROCEDURE                               :: IsTransportTimeStep
   END TYPE TransportMethodType
   
 
@@ -142,6 +145,38 @@ CONTAINS
     This%DataProvider => DataProvider
         
   END SUBROUTINE AttachDataProivider
+    
+      
+  ! -------------------------------------------------------------
+  ! --- TRANSPORT TIME STEP OF A SIMULATION TIME STEP
+  ! --- *Note: Transport time steps count from the transport's beginning date (BDT), 
+  ! ---        which can be later than the simulation's
+  ! -------------------------------------------------------------                                                                         
+  PURE FUNCTION GetTransportTimeStep(This, iSimTimeStep) RESULT(iTransTimeStep)
+    CLASS(TransportMethodType),INTENT(IN) :: This
+    INTEGER,INTENT(IN)                    :: iSimTimeStep
+    INTEGER                               :: iTransTimeStep
+    
+    iTransTimeStep = iSimTimeStep - This%TimeStep%iStepOffset
+        
+  END FUNCTION GetTransportTimeStep
+    
+      
+  ! -------------------------------------------------------------
+  ! --- IS A SIMULATION TIME STEP IN THE TRANSPORT PERIOD (FROM BDT TO EDT)?
+  ! -------------------------------------------------------------                                                                         
+  PURE FUNCTION IsTransportTimeStep(This, iSimTimeStep) RESULT(lTransport)
+    CLASS(TransportMethodType),INTENT(IN) :: This
+    INTEGER,INTENT(IN)                    :: iSimTimeStep
+    LOGICAL                               :: lTransport
+    
+    !Local variables
+    INTEGER :: iTransTimeStep
+    
+    iTransTimeStep = This%GetTransportTimeStep(iSimTimeStep)
+    lTransport     = (iTransTimeStep .GE. 1  .AND.  iTransTimeStep .LE. This%TimeStep%EndTime)
+        
+  END FUNCTION IsTransportTimeStep
     
       
   ! -------------------------------------------------------------

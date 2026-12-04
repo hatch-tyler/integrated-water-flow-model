@@ -506,7 +506,16 @@ CONTAINS
     CLASS(StrmGWConnectorType),INTENT(IN) :: Connector
     INTEGER,ALLOCATABLE                   :: Layers(:)
 
-    IF (Connector%lDefined) CALL Connector%Me%GetAllLayers(Layers)
+    !Local variables
+    INTEGER :: iErrorCode
+
+    !Without streams, an empty list (callers use it as an array)
+    IF (Connector%lDefined) THEN
+        CALL Connector%Me%GetAllLayers(Layers)
+    ELSE
+        DEALLOCATE (Layers , STAT=iErrorCode)
+        ALLOCATE (Layers(0))
+    END IF
     
   END SUBROUTINE GetAllLayers
   
@@ -542,9 +551,16 @@ CONTAINS
     
     !Local variables
     INTEGER,ALLOCATABLE :: GWNodesLocal(:)
+    INTEGER             :: iErrorCode
 
-    IF (Connector%lDefined) CALL Connector%Me%GetAllGWNodes(GWNodesLocal)
-    ALLOCATE (GWNodes , SOURCE=GWNodesLocal)
+    !Without streams, an empty list (ALLOCATE with an unallocated SOURCE is not allowed)
+    DEALLOCATE (GWNodes , STAT=iErrorCode)
+    IF (Connector%lDefined) THEN
+        CALL Connector%Me%GetAllGWNodes(GWNodesLocal)
+        ALLOCATE (GWNodes , SOURCE=GWNodesLocal)
+    ELSE
+        ALLOCATE (GWNodes(0))
+    END IF
   
   END SUBROUTINE GetAllGWNodes
   

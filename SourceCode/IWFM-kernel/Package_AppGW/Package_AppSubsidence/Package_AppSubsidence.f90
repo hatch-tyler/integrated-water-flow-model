@@ -82,6 +82,7 @@ MODULE Package_AppSubsidence
       PROCEDURE,PASS   :: ConvertTimeUnit
       PROCEDURE,PASS   :: GetSubregionalCumSubsidence
       PROCEDURE,PASS   :: ReadRestartData
+      PROCEDURE,PASS   :: ReprintInitialValues
       PROCEDURE,PASS   :: PrintRestartData
       PROCEDURE,PASS   :: PrintResults
       PROCEDURE,PASS   :: PrintParameters
@@ -431,6 +432,23 @@ CONTAINS
     IF (AppSubsidence%lDefined) CALL AppSubsidence%Me%ReadRestartData(InFile,iStat)
     
   END SUBROUTINE ReadRestartData
+  
+  
+  ! -------------------------------------------------------------
+  ! --- PRINT THE INITIAL VALUES AGAIN AFTER A RESTART
+  ! -------------------------------------------------------------
+  SUBROUTINE ReprintInitialValues(AppSubsidence,AppGrid,Stratigraphy,StrmConnectivity,TimeStep,iStat)
+    CLASS(AppSubsidenceType)          :: AppSubsidence
+    TYPE(AppGridType),INTENT(IN)      :: AppGrid
+    TYPE(StratigraphyType),INTENT(IN) :: Stratigraphy
+    COMPLEX,INTENT(IN)                :: StrmConnectivity(:)
+    TYPE(TimeStepType),INTENT(IN)     :: TimeStep
+    INTEGER,INTENT(OUT)               :: iStat
+    
+    iStat = 0
+    IF (AppSubsidence%lDefined) CALL AppSubsidence%Me%ReprintInitialValues(AppGrid,Stratigraphy,StrmConnectivity,TimeStep,iStat)
+    
+  END SUBROUTINE ReprintInitialValues
 
   
   

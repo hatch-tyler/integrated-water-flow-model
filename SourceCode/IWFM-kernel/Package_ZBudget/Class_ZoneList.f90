@@ -846,10 +846,14 @@ CONTAINS
     END DO
     
     !Mass balance error
-    IF (lComputeError) rPackedFlows(iCount) = Error
+    IF (lComputeError) THEN
+        rPackedFlows(iCount) = Error
+        iCount               = iCount + 1
+    END IF
     
-    !Storage if defined
-    IF (lStorage_Defined) rPackedFlows(iCount+1) = Zone%Storage
+    !Storage if defined (right after the error, or in its place when there is none; the
+    !packed array has iNDataColumns + 2*NAdjacentZones + error + storage entries)
+    IF (lStorage_Defined) rPackedFlows(iCount) = Zone%Storage
     
   END SUBROUTINE GetPackedZoneData
   

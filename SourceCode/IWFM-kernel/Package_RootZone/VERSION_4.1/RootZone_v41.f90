@@ -4016,18 +4016,27 @@ CONTAINS
     END IF
     
     !Make sure that soil moisture at the end of previous timestep is saved, in case it is updated due to chnage in land use area
-    RootZone%NonPondedAgRootZone%Crops%SoilM_Precip_P_BeforeUpdate = RootZone%NonPondedAgRootZone%Crops%SoilM_Precip_P
-    RootZone%NonPondedAgRootZone%Crops%SoilM_AW_P_BeforeUpdate     = RootZone%NonPondedAgRootZone%Crops%SoilM_AW_P
-    RootZone%NonPondedAgRootZone%Crops%SoilM_Oth_P_BeforeUpdate    = RootZone%NonPondedAgRootZone%Crops%SoilM_Oth_P
-    RootZone%PondedAgRootZone%Crops%SoilM_Precip_P_BeforeUpdate    = RootZone%PondedAgRootZone%Crops%SoilM_Precip_P
-    RootZone%PondedAgRootZone%Crops%SoilM_AW_P_BeforeUpdate        = RootZone%PondedAgRootZone%Crops%SoilM_AW_P
-    RootZone%PondedAgRootZone%Crops%SoilM_Oth_P_BeforeUpdate       = RootZone%PondedAgRootZone%Crops%SoilM_Oth_P
-    RootZone%UrbanRootZone%UrbData%SoilM_Precip_P_BeforeUpdate     = RootZone%UrbanRootZone%UrbData%SoilM_Precip_P
-    RootZone%UrbanRootZone%UrbData%SoilM_AW_P_BeforeUpdate         = RootZone%UrbanRootZone%UrbData%SoilM_AW_P
-    RootZone%UrbanRootZone%UrbData%SoilM_Oth_P_BeforeUpdate        = RootZone%UrbanRootZone%UrbData%SoilM_Oth_P
-    RootZone%NVRVRootZone%NVRV%SoilM_Precip_P_BeforeUpdate         = RootZone%NVRVRootZone%NVRV%SoilM_Precip_P
-    RootZone%NVRVRootZone%NVRV%SoilM_AW_P_BeforeUpdate             = RootZone%NVRVRootZone%NVRV%SoilM_AW_P
-    RootZone%NVRVRootZone%NVRV%SoilM_Oth_P_BeforeUpdate            = RootZone%NVRVRootZone%NVRV%SoilM_Oth_P
+    !(only the land uses the model has: the arrays of the others are not allocated)
+    IF (RootZone%Flags%lNonPondedAg_Defined) THEN
+        RootZone%NonPondedAgRootZone%Crops%SoilM_Precip_P_BeforeUpdate = RootZone%NonPondedAgRootZone%Crops%SoilM_Precip_P
+        RootZone%NonPondedAgRootZone%Crops%SoilM_AW_P_BeforeUpdate     = RootZone%NonPondedAgRootZone%Crops%SoilM_AW_P
+        RootZone%NonPondedAgRootZone%Crops%SoilM_Oth_P_BeforeUpdate    = RootZone%NonPondedAgRootZone%Crops%SoilM_Oth_P
+    END IF
+    IF (RootZone%Flags%lPondedAg_Defined) THEN
+        RootZone%PondedAgRootZone%Crops%SoilM_Precip_P_BeforeUpdate    = RootZone%PondedAgRootZone%Crops%SoilM_Precip_P
+        RootZone%PondedAgRootZone%Crops%SoilM_AW_P_BeforeUpdate        = RootZone%PondedAgRootZone%Crops%SoilM_AW_P
+        RootZone%PondedAgRootZone%Crops%SoilM_Oth_P_BeforeUpdate       = RootZone%PondedAgRootZone%Crops%SoilM_Oth_P
+    END IF
+    IF (RootZone%Flags%lUrban_Defined) THEN
+        RootZone%UrbanRootZone%UrbData%SoilM_Precip_P_BeforeUpdate     = RootZone%UrbanRootZone%UrbData%SoilM_Precip_P
+        RootZone%UrbanRootZone%UrbData%SoilM_AW_P_BeforeUpdate         = RootZone%UrbanRootZone%UrbData%SoilM_AW_P
+        RootZone%UrbanRootZone%UrbData%SoilM_Oth_P_BeforeUpdate        = RootZone%UrbanRootZone%UrbData%SoilM_Oth_P
+    END IF
+    IF (RootZone%Flags%lNVRV_Defined) THEN
+        RootZone%NVRVRootZone%NVRV%SoilM_Precip_P_BeforeUpdate         = RootZone%NVRVRootZone%NVRV%SoilM_Precip_P
+        RootZone%NVRVRootZone%NVRV%SoilM_AW_P_BeforeUpdate             = RootZone%NVRVRootZone%NVRV%SoilM_AW_P
+        RootZone%NVRVRootZone%NVRV%SoilM_Oth_P_BeforeUpdate            = RootZone%NVRVRootZone%NVRV%SoilM_Oth_P
+    END IF
     
     !Initial regional moisture (includes pond storage) and pond storage
     RootZone%RSoilM_P = RegionalMoistStorage(RootZone,AppGrid)
@@ -6737,15 +6746,23 @@ CONTAINS
   SUBROUTINE ZeroRedistributedMoist(RootZone)
     TYPE(RootZone_v41_Type) :: RootZone
     
-    RootZone%NonPondedAgRootZone%Crops%SoilmCh = 0.0
-    RootZone%PondedAgRootZone%Crops%SoilmCh    = 0.0
-    RootZone%UrbanRootZone%UrbData%SoilmCh     = 0.0
-    RootZone%NVRVRootZone%NVRV%SoilmCh         = 0.0
-    
-    RootZone%NonPondedAgRootZone%Crops%PercCh  = 0.0
-    RootZone%PondedAgRootZone%Crops%PercCh     = 0.0
-    RootZone%UrbanRootZone%UrbData%PercCh      = 0.0
-    RootZone%NVRVRootZone%NVRV%PercCh          = 0.0
+    !Only the land uses the model has (the arrays of the others are not allocated)
+    IF (ALLOCATED(RootZone%NonPondedAgRootZone%Crops%SoilmCh)) THEN
+        RootZone%NonPondedAgRootZone%Crops%SoilmCh = 0.0
+        RootZone%NonPondedAgRootZone%Crops%PercCh  = 0.0
+    END IF
+    IF (ALLOCATED(RootZone%PondedAgRootZone%Crops%SoilmCh)) THEN
+        RootZone%PondedAgRootZone%Crops%SoilmCh = 0.0
+        RootZone%PondedAgRootZone%Crops%PercCh  = 0.0
+    END IF
+    IF (ALLOCATED(RootZone%UrbanRootZone%UrbData%SoilmCh)) THEN
+        RootZone%UrbanRootZone%UrbData%SoilmCh = 0.0
+        RootZone%UrbanRootZone%UrbData%PercCh  = 0.0
+    END IF
+    IF (ALLOCATED(RootZone%NVRVRootZone%NVRV%SoilmCh)) THEN
+        RootZone%NVRVRootZone%NVRV%SoilmCh = 0.0
+        RootZone%NVRVRootZone%NVRV%PercCh  = 0.0
+    END IF
     
   END SUBROUTINE ZeroRedistributedMoist
   

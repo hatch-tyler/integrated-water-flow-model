@@ -52,6 +52,9 @@ MODULE Class_UrbanLandUse_v41
   USE Package_Discretization   , ONLY: AppGridType                      
   USE Package_PrecipitationET  , ONLY: ETType   
   USE Util_Package_RootZone    , ONLY: ReadRealData                     , &
+                                       CountColumnsOfNextRow            , &
+                                       ReadRootDepthScalingFactors      , &
+                                       CheckNoMoreData                  , &
                                        ReadLandUseAreasForTimePeriod    
   USE Util_RootZone_v41        , ONLY: RootZoneSoil_v41_Type 
   USE Package_UnsatZone        , ONLY: NonPondedLUMoistureRouter               
@@ -176,10 +179,11 @@ CONTAINS
     INTEGER                      :: iErrorCode,indxElem,iElem,ID,iNCols,                                &
                                     iCol_PerviousFrac,iCol_CN,iCol_InitialAbstraction,iCol_Population,  &
                                     iCol_PerCapitaWaterUse,iCol_FracDemand,iCol_ETc,iCol_ETCoeff,       &
-                                    iCol_ReturnFrac,iCol_ReuseFrac,iCol_WaterUseSpec
-    REAL(8)                      :: rFACT,rFactor(1),rDummyArray12(12),rDummyArray11(11)
-    LOGICAL                      :: lError,lProcessed(iNElements),lInitialAbstractionProvided,lForInquiry_Local
-    REAL(8),ALLOCATABLE          :: rDummyArray(:,:)
+                                    iCol_ReturnFrac,iCol_ReuseFrac,iCol_WaterUseSpec,iNValues,iLine,iShift
+    REAL(8)                      :: rFACT,rFactor(1)
+    LOGICAL                      :: lError,lProcessed(iNElements),lInitialAbstractionProvided,lForInquiry_Local,lV413,lScalingDefined
+    REAL(8),ALLOCATABLE          :: rDummyArray(:,:),rScalingFactors(:,:)
+    CHARACTER(:),ALLOCATABLE     :: cDataFileName
     TYPE(GenericFileType)        :: UrbanDataFile
     CHARACTER(:),ALLOCATABLE     :: cAbsPathFileName
     
@@ -283,81 +287,45 @@ CONTAINS
         IF (iStat .EQ. -1) RETURN
     END IF
 
-    !Read other data
-    IF (PRESENT(iColUrbETCoeff)) THEN
-        !BACKWARD COMPATIBILITY: Check if initial abstraction parameter is provided
-        CALL UrbanDataFile%ReadData(cALine,iStat) ; IF (iStat .NE. 0) RETURN
-        cALine = ADJUSTL(StripTextUntilCharacter(cALine,'/')) 
-        CALL CleanSpecialCharacters(cALine)
-        READ (cALine(1:LEN_TRIM(cALine)),*,IOSTAT=iErrorCode) rDummyArray12
-        IF (iErrorCode .EQ. 0) THEN
-            lInitialAbstractionProvided = .TRUE.
-            iNCols                      = 12
-            iCol_PerviousFrac           = 2
-            iCol_CN                     = 3
-            iCol_InitialAbstraction     = 4
-            iCol_Population             = 5      
-            iCol_PerCapitaWaterUse      = 6
-            iCol_FracDemand             = 7
-            iCol_ETc                    = 8
-            iCol_ETCoeff                = 9
-            iCol_ReturnFrac             = 10
-            iCol_ReuseFrac              = 11
-            iCol_WaterUseSpec           = 12
-    ELSE
-            lInitialAbstractionProvided = .FALSE.
-            iNCols                      = 11
-            iCol_PerviousFrac           = 2
-            iCol_CN                     = 3
-            iCol_Population             = 4     
-            iCol_PerCapitaWaterUse      = 5 
-            iCol_FracDemand             = 6
-            iCol_ETc                    = 7
-            iCol_ETCoeff                = 8
-            iCol_ReturnFrac             = 9
-            iCol_ReuseFrac              = 10
-            iCol_WaterUseSpec           = 11
-        END IF
-        CALL UrbanDataFile%BackspaceFile()
-        !Then read the data
-        ALLOCATE(iColUrbETCoeff(iNElements))
-        CALL ReadRealData(UrbanDataFile,'data for urban lands','elements',iNElements,iNCols,iElemIDs,rDummyArray,iStat)  ;  IF (iStat .EQ. -1) RETURN
-    ELSE
-        !BACKWARD COMPATIBILITY: Check if initial abstraction parameter is provided
-        CALL UrbanDataFile%ReadData(cALine,iStat) ; IF (iStat .NE. 0) RETURN
-        cALine = ADJUSTL(StripTextUntilCharacter(cALine,'/')) 
-        CALL CleanSpecialCharacters(cALine)
-        READ (cALine(1:LEN_TRIM(cALine)),*,IOSTAT=iErrorCode) rDummyArray11
-        IF (iErrorCode .EQ. 0) THEN
-            lInitialAbstractionProvided = .TRUE.
-            iNCols                      = 11
-            iCol_PerviousFrac           = 2
-            iCol_CN                     = 3
-            iCol_InitialAbstraction     = 4
-            iCol_Population             = 5      
-            iCol_PerCapitaWaterUse      = 6
-            iCol_FracDemand             = 7
-            iCol_ETc                    = 8
-            iCol_ReturnFrac             = 9
-            iCol_ReuseFrac              = 10
-            iCol_WaterUseSpec           = 11
-        ELSE
-            lInitialAbstractionProvided = .FALSE.
-            iNCols                      = 10
-            iCol_PerviousFrac           = 2
-            iCol_CN                     = 3
-            iCol_Population             = 4     
-            iCol_PerCapitaWaterUse      = 5 
-            iCol_FracDemand             = 6
-            iCol_ETc                    = 7
-            iCol_ReturnFrac             = 8
-            iCol_ReuseFrac              = 9
-            iCol_WaterUseSpec           = 10
-        END IF
-        CALL UrbanDataFile%BackspaceFile()
-        !Then, read the data
-        CALL ReadRealData(UrbanDataFile,'data for urban lands','elements',iNElements,iNCols,iElemIDs,rDummyArray,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    !Read other data: IE PERV CNURB [IA] ICPOPUL ICWTRUSE FRACDM ICETURB [ICCFFURB] ICRTFURB ICRUFURB ICURBSPEC
+    !(ICCFFURB is a root zone v4.13 input; IA is documented for v4.13, but official IWFM reads it in
+    !every v4.1x version, so it is optional in all of them: one more value than the version's count)
+    lV413  = PRESENT(iColUrbETCoeff)
+    iNCols = 10
+    IF (lV413) iNCols = 11
+    CALL CountColumnsOfNextRow(UrbanDataFile,'data for urban lands',iNValues,iLine,iStat,UrbLand%Logger)  ;  IF (iStat .NE. 0) RETURN
+    lInitialAbstractionProvided = .FALSE.
+    IF (iNValues .EQ. iNCols+1) THEN
+        lInitialAbstractionProvided = .TRUE.
+        iNCols                      = iNCols + 1
+    ELSEIF (iNValues .NE. iNCols) THEN
+        CALL UrbanDataFile%GetName(cDataFileName)
+        MessageArray(1) = 'Line '//TRIM(IntToText(iLine))//' of file '//TRIM(cDataFileName)
+        MessageArray(2) = 'has '//TRIM(IntToText(iNValues))//' values; a row of data for urban lands has '//TRIM(IntToText(iNCols))//', or '//TRIM(IntToText(iNCols+1))//' with the initial abstraction parameter (IA)!'
+        CALL UrbLand%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
     END IF
+    iCol_PerviousFrac = 2
+    iCol_CN           = 3
+    iShift            = 0
+    IF (lInitialAbstractionProvided) THEN
+        iCol_InitialAbstraction = 4
+        iShift                  = 1
+    END IF
+    iCol_Population        = 4 + iShift
+    iCol_PerCapitaWaterUse = 5 + iShift
+    iCol_FracDemand        = 6 + iShift
+    iCol_ETc               = 7 + iShift
+    IF (lV413) THEN
+        iCol_ETCoeff = 8 + iShift
+        iShift       = iShift + 1
+    END IF
+    iCol_ReturnFrac        = 8  + iShift
+    iCol_ReuseFrac         = 9  + iShift
+    iCol_WaterUseSpec      = 10 + iShift
+    IF (lV413) ALLOCATE(iColUrbETCoeff(iNElements))
+    CALL ReadRealData(UrbanDataFile,'data for urban lands','elements',iNElements,iNCols,iElemIDs,rDummyArray,iStat)  ;  IF (iStat .EQ. -1) RETURN
     ASSOCIATE (pUrbData  => UrbLand%UrbData  )
         lProcessed = .FALSE.
         DO indxElem=1,iNElements
@@ -389,7 +357,8 @@ CONTAINS
             pUrbData%iColReuseFrac(iElem,1)         = INT(rDummyArray(indxElem,iCol_ReuseFrac))
             pUrbData%iColWaterUseSpec(iElem,1)      = INT(rDummyArray(indxElem,iCol_WaterUseSpec))
             IF (lInitialAbstractionProvided) THEN
-                IF (rDummyArray(indxElem,iCol_InitialAbstraction) .GT. 0.0) &
+                !A negative value takes the default
+                IF (rDummyArray(indxElem,iCol_InitialAbstraction) .GE. 0.0) &
                     pUrbData%rInitialAbstraction(iElem,1) = rDummyArray(indxElem,iCol_InitialAbstraction)
             END IF
             IF (PRESENT(iColUrbETCoeff)) iColUrbETCoeff(iElem) = INT(rDummyArray(indxElem,iCol_ETCoeff))
@@ -464,31 +433,12 @@ CONTAINS
         UrbLand%UrbData%SoilM_AW_P(iElem,1)                  = UrbLand%UrbData%SoilM_AW(iElem,1) 
     END DO
     
-    !Optional root depth scaling factors for each (crop,element) combination
-    ! Check if this data is even available, if not keep the root depths as is
-    DEALLOCATE (rDummyArray , STAT=iErrorCode)
-    ALLOCATE (rDummyArray(iNElements,2))
-    CALL UrbanDataFile%ReadData(rDummyArray,iErrorCode)
-    IF (iErrorCode .EQ. 0) THEN
-        !Process spatial scaling factors
-        lProcessed = .FALSE.
-        DO indxElem=1,iNElements
-            ID    = INT(rDummyArray(indxElem,1))
-            iElem = LocateInList(ID,iElemIDs)
-            IF (iElem .EQ. 0) THEN
-                CALL UrbLand%Logger%SetLastMessage('Element ID '// TRIM(IntToText(ID)) // ' listed for root depth spatial scaling factors for urban lands is not in the model!',f_iFatal,ThisProcedure)
-                iStat = -1
-                RETURN
-            END IF
-            IF (lProcessed(iElem)) THEN
-                CALL UrbLand%Logger%SetLastMessage('Root depth spatial distribution factors for urban area at element '//TRIM(IntToText(ID))//' is defined more than once!',f_iFatal,ThisProcedure)
-                iStat = -1
-                RETURN
-            END IF
-            lProcessed(iElem)        = .TRUE.
-            UrbLand%RootDepth(iElem) = UrbLand%RootDepth(iElem) * rDummyArray(indxElem,2)
-        END DO
-    END IF
+    !Root depth scaling factors for each element: the optional last data set (documented for v4.13;
+    !official IWFM reads it in every v4.1x version)
+    ALLOCATE (rScalingFactors(1,iNElements))
+    CALL ReadRootDepthScalingFactors(UrbanDataFile,'urban lands',iElemIDs,rScalingFactors,lScalingDefined,iStat,UrbLand%Logger)
+    IF (iStat .NE. 0) RETURN
+    IF (lScalingDefined) UrbLand%RootDepth = UrbLand%RootDepth * rScalingFactors(1,:)
 
     !Close file
     CALL UrbanDataFile%Kill()

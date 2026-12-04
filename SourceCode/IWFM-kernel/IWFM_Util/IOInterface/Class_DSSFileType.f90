@@ -1178,10 +1178,11 @@ CONTAINS
           cWorkTS       = TimeStampToYear4000(ThisFile%cMatrixCacheStartTS)
           iNVals        = NPeriods(ThisFile%Interval_InMinutes,cWorkTS,'12/31/4000_24:00') + 1   ! Number of periods between first data timestamp and the end of year 4000
           iNValsOneYear = NPeriods(ThisFile%Interval_InMinutes,'12/31/3999_24:00','12/31/4000_24:00') ! One year worth of periods 
-          IF (iNVals .EQ. iNValsOneYear) ThisFile%lMartixRecycle = .TRUE.   ! recycle catche matix for case 4000
+          ThisFile%lMartixRecycle = (iNVals .EQ. iNValsOneYear)   ! recycle catche matix for case 4000 (only a cache of a whole year)
           
       ELSE
-          cWorkTS = ThisFile%cMatrixCacheStartTS
+          cWorkTS                 = ThisFile%cMatrixCacheStartTS
+          ThisFile%lMartixRecycle = .FALSE.
       END IF
       
       cWorkSimDate = DSSStyleDate(cWorkTS) !convert to dss style to use in zrrts
@@ -2015,6 +2016,7 @@ CONTAINS
 
     ThisFile%JulianOfLastDataRead             = -HUGE(0d0)
     ThisFile%lMatrixCacheBuilt                = Dummy%lMatrixCacheBuilt
+    ThisFile%lMartixRecycle                   = Dummy%lMartixRecycle    !The cache rebuilt after the rewind may not hold a whole year
     ThisFile%iMatrixCacheNPeriods             = Dummy%iMatrixCacheNPeriods
     ThisFile%iMatrixCachePointer              = Dummy%iMatrixCachePointer
     ThisFile%iMatrixCacheHECJulianDay         = Dummy%iMatrixCacheHECJulianDay                                                      

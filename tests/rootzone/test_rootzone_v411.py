@@ -80,8 +80,9 @@ def test_v41_reproduces_v411(v411, v41):
 
 
 def test_v411_text_outputs_reproduce_v412(v412, v411):
-    """Heads, hydrographs, pumping and final states: identical."""
-    diffs = [d for d in h.output_differences(_results(v412), _results(v411)) if d.split(":")[0].endswith(".out")]
+    """Heads, hydrographs, pumping and final states: identical (velocities to
+    round-off: h.VELOCITY_OUTPUTS)."""
+    diffs = h.text_output_differences(_results(v412), _results(v411))
     assert not diffs, "outputs differ:\n" + "\n".join(diffs)
 
 

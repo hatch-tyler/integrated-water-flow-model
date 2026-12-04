@@ -122,6 +122,7 @@ MODULE Package_LagrangianSolTrans
       PROCEDURE :: PrintResults        =>PrintSoluteTransportResults
       PROCEDURE :: GetCurrentElement
       PROCEDURE :: Count_LPs
+      PROCEDURE :: GetGridCell
       PROCEDURE :: CalcNumParReleaseSubDT  
       PROCEDURE :: ApplySinks
   END TYPE  SoluteTransportLPType
@@ -168,7 +169,8 @@ CONTAINS
     REAL(8),ALLOCATABLE              :: Coeff(:)
     REAL(KIND=f_IKIND)               :: ConcConvFact
     TYPE(GenericFileType)            :: SolTranspFile
-    CHARACTER                        :: cErrorMsg*500, text
+    CHARACTER                        :: cErrorMsg*500
+    CHARACTER(:),ALLOCATABLE         :: cAbsPathFileName
 
     
     !Initialize
@@ -186,8 +188,9 @@ CONTAINS
     !Inform user
     CALL EchoProgress('Instantiating solute transport component...')
     
-    !Open Soute Transport Module
-    CALL SolTranspFile%New(FileName=TRIM(cFileName),InputFile=.TRUE.,IsTSFile=.FALSE.,Descriptor='Solute transport main parameter',iStat=iStat)  
+    !Open Soute Transport Module (named relative to the simulation's working directory)
+    CALL EstablishAbsolutePathFileName(TRIM(ADJUSTL(cFileName)),cWorkingDirectory,cAbsPathFileName)
+    CALL SolTranspFile%New(FileName=cAbsPathFileName,InputFile=.TRUE.,IsTSFile=.FALSE.,Descriptor='Solute transport main parameter',iStat=iStat)  
     IF (iStat .EQ. -1) RETURN
     
     !--Read simulation time related data
@@ -201,7 +204,16 @@ CONTAINS
     !--Set the initial transport time step similar to flow time ste
     This%TimeStep%DeltaT=TimeStep%DeltaT
 
-    !--Calculate the number of time steps of solute transport simulation
+    !--Solute transport starts at its beginning date (BDT): simulation time steps before it
+    This%TimeStep%iStepOffset = NPeriods(TimeStep%DELTAT_InMinutes, TimeStep%CurrentDateAndTime, This%TimeStep%CurrentDateAndTime)
+    IF (This%TimeStep%iStepOffset .LT. 0) THEN
+        CALL SetLastMessage('Solute transport beginning time (BDT) cannot be earlier than the simulation beginning time!',f_iFatal,ThisProcedure)
+        CALL SolTranspFile%Kill()
+        iStat = -1
+        RETURN
+    END IF
+
+    !--Calculate the number of time steps of solute transport simulation (from BDT to EDT)
     This%TimeStep%EndTime = NPeriods(TimeStep%DELTAT_InMinutes, This%TimeStep%CurrentDateAndTime, This%TimeStep%EndDateAndTime)
  
 
@@ -276,15 +288,14 @@ CONTAINS
     ENDIF
     
     !--Read Source Data
-    CALL ReadSourceData( SolTranspFile, TimeStep, This%LwrLeft, This%UprRight , This%NumSources, This%Source ,iStat) 
+    CALL ReadSourceData( SolTranspFile, TimeStep, This%TimeStep%CurrentDateAndTime, This%LwrLeft, This%UprRight , This%NumSources, This%Source ,iStat) 
     IF (iStat .EQ. -1) RETURN
 
     !--Find the element of each source
     DO iSrc =1, This%NumSources
         CALL AppGrid%FEInterpolate(This%Source(iSrc)%Xorg,This%Source(iSrc)%Yorg,  This%Source(iSrc)%ElemID, Nodes,Coeff)   
         IF (This%Source(iSrc)%ElemID .LE. 0) THEN
-                WRITE (text, '(I10)')  iSrc
-                CALL SetLastMessage('Location of the source '//text//' is outside the IWFM domain !',f_iFatal,ThisProcedure)
+                CALL SetLastMessage('Location of the source '//TRIM(IntToText(iSrc))//' is outside the IWFM domain !',f_iFatal,ThisProcedure)
                 iStat = -1
                 RETURN
         END IF 
@@ -330,6 +341,7 @@ CONTAINS
     REAL(KIND=f_IKIND), ALLOCATABLE, TARGET     :: GWHeads(:,:)
     CHARACTER                                   :: Text*500
     LOGICAL                                     :: ADJTIME  
+    TYPE(TimeStepType)                          :: TransTimeStep
 
         !Initialize
         iStat=0
@@ -340,6 +352,10 @@ CONTAINS
         ALLOCATE (GWHeads(NNodes, NLayers)) 
   
         CurrentTime=TimeStep%CurrentTime  
+        
+        !--Time step counted from the solute transport's beginning date (BDT), as the source release steps are
+        TransTimeStep                 = TimeStep
+        TransTimeStep%CurrentTimeStep = This%GetTransportTimeStep(TimeStep%CurrentTimeStep)
         
         !--Release Parcels based on user input 
         t_spill_end=MAXVAL(This%Source(:)%Tend)  
@@ -386,7 +402,7 @@ CONTAINS
 
         !--Print initial release conditions
         tot_npar_released=0
-        IF (TimeStep%CurrentTimeStep==1  ) THEN
+        IF (TransTimeStep%CurrentTimeStep==1  ) THEN
             DO I=1,This%NumSources                        
                 tot_npar_released=tot_npar_released+ This%Source(I)%npar_dt*(This%Source(I)%T_spill/TimeStep%DeltaT)
             ENDDO  
@@ -402,7 +418,7 @@ CONTAINS
     
         !--Calculate time step based on the CFL condition
         CALL This%SetTransportTimeStep("SoluteTransport", AppGW, This%Vx, This%Vy, This%Vz ,TimeStep, ADJTIME, iStat) 
-        IF (ADJTIME) CALL This%CalcNumParReleaseSubDT( TimeStep, iStat) 
+        IF (ADJTIME) CALL This%CalcNumParReleaseSubDT( TransTimeStep, iStat) 
         IF (iStat .NE. 0) RETURN
         
 
@@ -422,12 +438,12 @@ CONTAINS
             ENDIF 
 
             !--Transport the parcels released earlier (this also resets the parcel counts of the grid cells)
-            CALL TransportLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity , TimeStep, iTrns, iStat)
+            CALL TransportLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity , TransTimeStep, iTrns, iStat)
             IF (iStat .EQ. -1) RETURN
 
             !--Release parcels; ReleaseLPs moves each new parcel for the part of the time step after its release
-            IF ( TimeStep%CurrentTimeStep <= t_spill_end )  THEN
-                CALL ReleaseLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity,TimeStep, iTrns, iStat)
+            IF ( TransTimeStep%CurrentTimeStep <= t_spill_end )  THEN
+                CALL ReleaseLPs (This, AppGrid, Stratigraphy, This%DataProvider%Nodes%Velocity,TransTimeStep, iTrns, iStat)
                 IF (iStat .EQ. -1) RETURN
             ENDIF
 
@@ -597,15 +613,20 @@ CONTAINS
      
     !Local variables
     INTEGER                         :: NCol_SolTranspPrint, NRow_SolTranspPrint
-    INTEGER                         :: indxLayer,indxNode, ix, iy, Dim1, Dim2, Dim3
+    INTEGER                         :: indxLayer,indxNode, ix, iy, Dim1, Dim2, Dim3, iTransTimeStep
     REAL(KIND=f_IKIND), ALLOCATABLE :: DummyArray(:,:)  
-    LOGICAL                         :: lEndOfSimulation
+    LOGICAL                         :: lEndOfSimulation, lEndOfTransport
     CHARACTER                       :: SimulationTime*21, Text*500
     
     iStat=0
     
+    !Time step counted from the solute transport's beginning date (BDT); is it the last one (EDT)?
+    iTransTimeStep  = This%GetTransportTimeStep(TimeStep%CurrentTimeStep)
+    lEndOfTransport = (iTransTimeStep .GE. This%TimeStep%EndTime)
+    
     IF (TimeStep%DELTAT .EQ. This%TimeStep%OutSkip                                                    .OR. &
-        MOD(TimeStep%CurrentTimeStep,  This%TimeStep%OutSkip) .EQ. 0                                  .OR. &
+        MOD(iTransTimeStep,  This%TimeStep%OutSkip) .EQ. 0                                            .OR. &
+        lEndOfTransport                                                                               .OR. &
         This%DataProvider%TimeStep%CurrentDateAndTime .EQ. This%DataProvider%TimeStep%EndDateAndTime) THEN
             
         Dim1=SIZE(This%Grid,DIM=1)
@@ -651,7 +672,8 @@ CONTAINS
         END IF
   
         !Print out the results (rows are written in batches; the last batch at the end of transport or of the simulation)
-        lEndOfSimulation = (This%DataProvider%TimeStep%CurrentDateAndTime .EQ. This%DataProvider%TimeStep%EndDateAndTime)  .OR.  &
+        lEndOfSimulation = lEndOfTransport                                                                                .OR.  &
+                           (This%DataProvider%TimeStep%CurrentDateAndTime .EQ. This%DataProvider%TimeStep%EndDateAndTime)  .OR.  &
                            (TimeStep%CurrentDateAndTime .EQ. TimeStep%EndDateAndTime)
         CALL This%ResultsFile%WriteData(SimulationTime,DummyArray,FinalPrint=lEndOfSimulation)
                     
@@ -838,7 +860,8 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- READ CONTINOUS SOURCE DATA
   ! -------------------------------------------------------------
-  SUBROUTINE ReadSourceData(InFile,TimeStep, LL_XYZCord,UR_XYZCord,Nsrcs, SRC, iStat)
+  SUBROUTINE ReadSourceData(InFile,TimeStep,cBeginDateAndTime, LL_XYZCord,UR_XYZCord,Nsrcs, SRC, iStat)
+    CHARACTER(LEN=*),INTENT(IN)     :: cBeginDateAndTime     !Solute transport beginning date (BDT)
     TYPE(GenericFileType)           :: InFile 
     TYPE(TimeStepType),INTENT(IN)   :: TimeStep
     INTEGER,INTENT(IN)              :: Nsrcs
@@ -947,10 +970,11 @@ CONTAINS
             RETURN
         END IF
         
-       !--Calculate the number of time steps of particle tracking simulation
-       SRC(I)%Tstart =NPeriods( TimeStep%DELTAT_InMinutes,  TimeStep%CurrentDateAndTime, start_date)+1
-       SRC(I)%Tend = NPeriods( TimeStep%DELTAT_InMinutes,  TimeStep%CurrentDateAndTime, end_date)
-       SRC(I)%T_Spill  =  SRC(I)%Tend- SRC(I)%Tstart+1
+       !--First and last solute transport time steps of the release, counted from the solute transport's
+       !  beginning date (BDT); a source that starts before BDT releases from the first time step
+       SRC(I)%Tstart = MAX(NPeriods( TimeStep%DELTAT_InMinutes,  cBeginDateAndTime, start_date)+1 , 1)
+       SRC(I)%Tend = NPeriods( TimeStep%DELTAT_InMinutes,  cBeginDateAndTime, end_date)
+       SRC(I)%T_Spill  =  MAX(SRC(I)%Tend- SRC(I)%Tstart+1 , 0)
     END DO
     
   END SUBROUTINE ReadSourceData
@@ -981,8 +1005,8 @@ CONTAINS
     !--No of output time steps 
     SolTrnsp%TimeStep%NumOutTimeSteps=INT (SolTrnsp%TimeStep%EndTime/(SolTrnsp%TimeStep%DeltaT*SolTrnsp%TimeStep%OutSkip)) 
     
-    num_ygrids=nint((SolTrnsp%UprRight(2)-SolTrnsp%LwrLeft(2))/SolTrnsp%DX)          !No of x-grids
-    num_xgrids=nint((SolTrnsp%UprRight(1)-SolTrnsp%LwrLeft(1) ) /SolTrnsp%DY)        !No of y-grids
+    num_xgrids=nint((SolTrnsp%UprRight(1)-SolTrnsp%LwrLeft(1))/SolTrnsp%DX)          !No of x-grids (columns, DX wide)
+    num_ygrids=nint((SolTrnsp%UprRight(2)-SolTrnsp%LwrLeft(2))/SolTrnsp%DY)          !No of y-grids (rows, DY high)
     num_zgrids=SolTrnsp%NumLyrs                                                      !No of z-grids
     SolTrnsp%NumXgrids=num_xgrids
     SolTrnsp%NumYgrids=num_ygrids
@@ -1057,7 +1081,11 @@ CONTAINS
     tot_npar_released=0
     DO I=1,SolTrnsp%NumSources       
         SolTrnsp%Source(I)%npar_rel=int(SolTrnsp%Source(I)%MassRate*SolTrnsp%Source(i)%T_Spill/SolTrnsp%TotalMass*SolTrnsp%Num_Parcels)
-        SolTrnsp%Source(I)%npar_dt=int( SolTrnsp%Source(I)%npar_rel/SolTrnsp%Source(i)%T_Spill*SolTrnsp%TimeStep%DeltaT)
+        IF (SolTrnsp%Source(i)%T_Spill .GT. 0.0) THEN
+            SolTrnsp%Source(I)%npar_dt=int( SolTrnsp%Source(I)%npar_rel/SolTrnsp%Source(i)%T_Spill*SolTrnsp%TimeStep%DeltaT)
+        ELSE
+            SolTrnsp%Source(I)%npar_dt=0     !Source not releasing between BDT and its end
+        END IF
         SolTrnsp%Source(I)%tot_mass=SolTrnsp%Source(I)%npar_dt*SolTrnsp%TimeStep%DeltaT*int((SolTrnsp%Source(I)%T_Spill/SolTrnsp%TimeStep%DeltaT))
         tot_npar_released=tot_npar_released+ SolTrnsp%Source(I)%npar_dt*SolTrnsp%Source(i)%T_Spill            
         SolTrnsp%Source(I)%MassReleased=0.0d0
@@ -1546,8 +1574,7 @@ CONTAINS
         
         np=current%ID   
         
-        iy=CEILING((SolTrnsp%UprRight(2)-current%ycord )/SolTrnsp%DY)   ! Row                                 
-        ix=CEILING((current%xcord-SolTrnsp%LwrLeft(1))/SolTrnsp%DX)     ! Column
+        CALL SolTrnsp%GetGridCell(current%xcord, current%ycord, ix, iy)  ! Column and row
         indxLayer=Current%Igridz                                        ! Layer
         
         !--Remove the LP as long the number of parcels to be removed is greater than zero
@@ -1671,8 +1698,7 @@ CONTAINS
     iStat=0
 
     IF (Current%Ingrid)     THEN       
-        iy=CEILING((SolTrnsp%UprRight(2)-Current%ycord )/SolTrnsp%DY)   ! Row                                 
-        ix=CEILING((Current%xcord-SolTrnsp%LwrLeft(1))/SolTrnsp%DX)       ! Column
+        CALL SolTrnsp%GetGridCell(Current%xcord, Current%ycord, ix, iy)  ! Column and row
         iz=Current%Igridz
                                
         Current%Igridx=ix
@@ -1685,6 +1711,25 @@ CONTAINS
     ENDIF
 
   END SUBROUTINE Count_LPs
+
+
+  ! -------------------------------------------------------------
+  ! --- CONCENTRATION GRID CELL (COLUMN AND ROW) OF A POINT
+  ! --- *Note: Columns are DX wide from the domain's left (west) edge, rows DY high from
+  ! ---        its top (north) edge; a point on the domain's boundary (or beyond the last
+  ! ---        cell when the domain is not a whole number of cells) is in the cell next to it
+  ! -------------------------------------------------------------
+  SUBROUTINE GetGridCell (SolTrnsp, xcrd, ycrd, ix, iy)
+    CLASS(SoluteTransportLPType),INTENT(IN) :: SolTrnsp
+    REAL(KIND=f_IKIND),INTENT(IN)           :: xcrd, ycrd
+    INTEGER,INTENT(OUT)                     :: ix, iy
+
+    ix = CEILING((xcrd-SolTrnsp%LwrLeft(1))/SolTrnsp%DX)
+    iy = CEILING((SolTrnsp%UprRight(2)-ycrd)/SolTrnsp%DY)
+    ix = MIN(MAX(ix,1), SolTrnsp%NumXgrids)
+    iy = MIN(MAX(iy,1), SolTrnsp%NumYgrids)
+
+  END SUBROUTINE GetGridCell
 
 END MODULE Package_LagrangianSolTrans
     

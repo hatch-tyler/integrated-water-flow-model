@@ -164,6 +164,7 @@ MODULE Package_RootZone
       PROCEDURE,PASS   :: GetLandUseAreasForTimePeriod_FileOpen
       PROCEDURE,NOPASS :: GetLandUseAreasForTimePeriod_All_FileNotOpen
       PROCEDURE,PASS   :: GetLandUseAreasForTimePeriod_All_FileOpen
+      PROCEDURE,PASS   :: KeepsLandUseFilesOpenForInquiry
       PROCEDURE,PASS   :: GetSubregionAgAreas                            
       PROCEDURE,PASS   :: GetSubregionUrbanAreas 
       PROCEDURE,PASS   :: GetSubregionNativeVegAreas 
@@ -1766,6 +1767,23 @@ CONTAINS
    
   END SUBROUTINE GetLandUseAreasForTimePeriod_FileOpen
 
+
+  ! -------------------------------------------------------------
+  ! --- DOES THE ROOT ZONE KEEP ITS LAND USE AREA FILES OPEN WHEN LOADED FOR INQUIRY?
+  ! --- (they are always open during a simulation)
+  ! -------------------------------------------------------------
+  FUNCTION KeepsLandUseFilesOpenForInquiry(RootZone) RESULT(lOpen)
+    CLASS(RootZoneType),INTENT(IN) :: RootZone
+    LOGICAL                        :: lOpen
+
+    IF (ALLOCATED(RootZone%Me)) THEN
+        lOpen = RootZone%Me%KeepsLandUseFilesOpenForInquiry()
+    ELSE
+        lOpen = .FALSE.
+    END IF
+
+  END FUNCTION KeepsLandUseFilesOpenForInquiry
+
   
   ! -------------------------------------------------------------
   ! --- GET AREAS OF ALL LANDUSES FOR A LANDUSE CATEGORY AT ALL ELEMENTS FOR A RANGE OF TIME WHEN AREA FILE IS NOT OPEN
@@ -2269,20 +2287,29 @@ CONTAINS
     REAL(8),OPTIONAL,INTENT(IN)        :: RegionLUAreas(:,:)  !Should come as (region,land use) format. If provided, will overwrite regional land-use areas (for cell-level calculations regional areas will be distributed to cells)
     
     !Local variables
-    INTEGER             :: indxRegion
-    REAL(8),ALLOCATABLE :: RegionLUAreas_Work(:,:) 
-    
+    INTEGER             :: indxRegion,indxElem,iElem
+    REAL(8)             :: rLandArea
+    REAL(8),ALLOCATABLE :: RegionLUAreas_Work(:,:)
+
     !Initialize
     iStat = 0
-    
+
     IF (RootZone%iComponentVersion .NE. 0) THEN
         IF (PRESENT(RegionLUAreas)) THEN
-            !First, compute regional land-use areas based on normalized fractions for subregional areas to avoid any inconsistencies
+            !First, compute regional land-use areas based on normalized fractions for subregional areas to avoid any inconsistencies;
+            !lake elements have no land use, so the land uses cover the rest of the subregion
             ALLOCATE (RegionLUAreas_Work(SIZE(RegionLUAreas,DIM=1),SIZE(RegionLUAreas,DIM=2)))
             RegionLUAreas_Work = RegionLUAreas
             DO indxRegion=1,AppGrid%NSubregions
+                rLandArea = AppGrid%AppSubregion(indxRegion)%Area
+                IF (ALLOCATED(RootZone%Me%Flags%lLakeElems)) THEN
+                    DO indxElem=1,SIZE(AppGrid%AppSubregion(indxRegion)%RegionElements)
+                        iElem = AppGrid%AppSubregion(indxRegion)%RegionElements(indxElem)
+                        IF (RootZone%Me%Flags%lLakeElems(iElem)) rLandArea = rLandArea - AppGrid%AppElement(iElem)%Area
+                    END DO
+                END IF
                 CALL NormalizeArray(RegionLUAreas_Work(indxRegion,:))
-                RegionLUAreas_Work(indxRegion,:) = RegionLUAreas_Work(indxRegion,:) * AppGrid%AppSubregion(indxRegion)%Area
+                RegionLUAreas_Work(indxRegion,:) = RegionLUAreas_Work(indxRegion,:) * rLandArea
             END DO
             CALL RootZone%Me%ReadTSData(AppGrid,TimeStep,Precip,ETData,iStat,RegionLUAreas_Work)
         ELSE

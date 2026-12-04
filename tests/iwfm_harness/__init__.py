@@ -485,6 +485,52 @@ def output_differences(dir_a, dir_b):
     return diffs
 
 
+# Nodal velocities are a least-squares fit to the face flows around a node: where
+# the flow is nil they print the round-off of the fit (1e-14 next to 1e-2), so two
+# runs whose states differ in the last bits (heads printed the same) print
+# different velocities.
+VELOCITY_OUTPUTS = ("TecPlotGWVelocities.out", "GWVelocities.out")
+
+
+def numbers_close(path_a, path_b, rtol=1e-12):
+    """Two text outputs with the same words and numbers equal to rtol times the
+    largest number of the file: None, or a description of the difference."""
+    ta, tb = Path(path_a).read_text().split(), Path(path_b).read_text().split()
+    if len(ta) != len(tb):
+        return f"{Path(path_a).name}: {len(ta)} and {len(tb)} words"
+    na, nb = [], []
+    for a, b in zip(ta, tb):
+        try:
+            x, y = float(a), float(b)
+        except ValueError:
+            if a != b:
+                return f"{Path(path_a).name}: '{a}' and '{b}'"
+            continue
+        na.append(x)
+        nb.append(y)
+    na, nb = np.array(na), np.array(nb)
+    worst = np.abs(na - nb).max(initial=0.0)
+    if worst > rtol * np.abs(na).max(initial=0.0):
+        return f"{Path(path_a).name}: numbers differ by {worst:g}"
+    return None
+
+
+def text_output_differences(dir_a, dir_b, rtol=1e-12):
+    """Differences between the text outputs (.out) of two Results folders: byte for
+    byte, except the velocity outputs, which are compared with numbers_close."""
+    diffs = []
+    for d in output_differences(dir_a, dir_b):
+        name = d.split(":")[0]
+        if not name.endswith(".out"):
+            continue
+        if name in VELOCITY_OUTPUTS and d.endswith(": differs"):
+            d = numbers_close(Path(dir_a) / name, Path(dir_b) / name, rtol)
+            if d is None:
+                continue
+        diffs.append(d)
+    return diffs
+
+
 def days_in_month(date):
     """Days in the month of an IWFM time stamp MM/DD/YYYY_hh:mm."""
     mm, _, yyyy = (int(x) for x in date[:10].split("/"))

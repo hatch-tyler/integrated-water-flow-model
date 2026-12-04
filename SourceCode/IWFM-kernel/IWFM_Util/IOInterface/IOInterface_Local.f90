@@ -2158,10 +2158,10 @@ CONTAINS
     END IF
 
     SELECT TYPE (p => ThisFile%Me)
-        TYPE IS (AsciiInFileType)  !ASCII input file type
+        CLASS IS (AsciiInFileType)  !ASCII input file type (also time series data)
             CALL p%GoToLine(iGoToLine)
-        
-        CLASS DEFAULT 
+
+        CLASS DEFAULT
             CALL ThisFile%Logger%LogMessage('GoToLine method for file '//ThisFile%Me%Name//' is not defined!',f_iWarn,ThisProcedure)
         
     END SELECT

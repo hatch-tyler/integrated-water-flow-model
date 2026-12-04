@@ -1529,6 +1529,10 @@ CONTAINS
         DO indx=1,AppStream%Me%AppDiverBypass%NDiver
             Destination(indx) = AppStream%Me%AppDiverBypass%Diver(indx)%Deli%Destination
         END DO
+    ELSE
+        !Without streams, no diversions (callers take the SIZE of the list)
+        DEALLOCATE (Destination , STAT=ErrorCode)
+        ALLOCATE (Destination(0))
     END IF
     
   END SUBROUTINE GetDiversionDestination
@@ -1884,7 +1888,12 @@ CONTAINS
     TYPE(StrmGWConnectorType),INTENT(IN) :: StrmGWConnector
     COMPLEX,ALLOCATABLE,INTENT(OUT)      :: Connectivity(:)
     
-    IF (AppStream%lDefined) CALL AppStream%Me%GetStrmConnectivityInGWNodes(StrmGWConnector,Connectivity)
+    !Without streams, an empty list (callers pass it on as an array)
+    IF (AppStream%lDefined) THEN
+        CALL AppStream%Me%GetStrmConnectivityInGWNodes(StrmGWConnector,Connectivity)
+    ELSE
+        ALLOCATE (Connectivity(0))
+    END IF
     
   END SUBROUTINE GetStrmConnectivityInGWNodes
   
@@ -1897,7 +1906,12 @@ CONTAINS
     INTEGER,INTENT(IN)              :: iSource
     INTEGER,ALLOCATABLE,INTENT(OUT) :: Elems(:)
     
-    IF (AppStream%lDefined) CALL AppStream%Me%GetElemsWithRecvLoss(iSource,Elems)
+    !Without streams, an empty list (callers pass it on as an array)
+    IF (AppStream%lDefined) THEN
+        CALL AppStream%Me%GetElemsWithRecvLoss(iSource,Elems)
+    ELSE
+        ALLOCATE (Elems(0))
+    END IF
     
   END SUBROUTINE GetElemsWithRecvLoss
   
