@@ -248,6 +248,8 @@ MODULE Class_BaseRootZone
       PROCEDURE(Abstract_RegionalReturnFlow_Urb),PASS,DEFERRED                :: RegionalReturnFlow_Urb
       PROCEDURE(Abstract_PrintResults),PASS,DEFERRED                          :: PrintResults
       PROCEDURE(Abstract_PrintRestartData),PASS,DEFERRED                      :: PrintRestartData
+      PROCEDURE,PASS                                                          :: ReadRestartMoistDepths
+      PROCEDURE,PASS                                                          :: PrintRestartMoistDepths
   END TYPE BaseRootZoneType
   
   
@@ -1979,9 +1981,9 @@ CONTAINS
         !If it is possible, calculate new difference and adjust again
         DiffWork = SubregionalLandUseArea + Diff - NewArea
         IF (DiffWork .GT. 0.0) RETURN
-        
+
     END DO
-    
+
     !If made it to this point, it is necessary to decrease land use in elements with only this land use
     !$OMP PARALLEL DEFAULT(SHARED) PRIVATE(indxElem,iElem,rAdjust)
     !$OMP DO SCHEDULE(STATIC,500)
@@ -1992,8 +1994,33 @@ CONTAINS
     END DO
     !$OMP END DO
     !$OMP END PARALLEL
-     
+
   END SUBROUTINE AdjustElemLandUseAreasForDecrease
-  
-  
+
+
+  ! -------------------------------------------------------------
+  ! --- PRINT SOIL MOISTURE DEPTHS TO THE RESTART FILE
+  ! --- Only the versions whose restart data store moisture contents
+  ! --- (v4.0 to v4.13) have anything to add
+  ! -------------------------------------------------------------
+  SUBROUTINE PrintRestartMoistDepths(RootZone,OutFile)
+    CLASS(BaseRootZoneType),INTENT(IN) :: RootZone
+    TYPE(GenericFileType)              :: OutFile
+
+  END SUBROUTINE PrintRestartMoistDepths
+
+
+  ! -------------------------------------------------------------
+  ! --- READ SOIL MOISTURE DEPTHS FROM THE RESTART FILE
+  ! -------------------------------------------------------------
+  SUBROUTINE ReadRestartMoistDepths(RootZone,InFile,iStat)
+    CLASS(BaseRootZoneType) :: RootZone
+    TYPE(GenericFileType)   :: InFile
+    INTEGER,INTENT(OUT)     :: iStat
+
+    iStat = 0
+
+  END SUBROUTINE ReadRestartMoistDepths
+
+
 END MODULE

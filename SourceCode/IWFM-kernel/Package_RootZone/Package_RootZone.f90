@@ -196,11 +196,13 @@ MODULE Package_RootZone
       PROCEDURE,PASS   :: ConvertTimeUnit   
       PROCEDURE,PASS   :: ReadTSData                            
       PROCEDURE,PASS   :: ReadRestartData
-      PROCEDURE,PASS   :: AdvanceState                          
+      PROCEDURE,PASS   :: ReadRestartMoistDepths
+      PROCEDURE,PASS   :: AdvanceState
       PROCEDURE,PASS   :: ZeroSupply                            
       PROCEDURE,PASS   :: ZeroSurfaceFlows                            
       PROCEDURE,PASS   :: PrintResults
       PROCEDURE,PASS   :: PrintRestartData
+      PROCEDURE,PASS   :: PrintRestartMoistDepths
       PROCEDURE,PASS   :: ComputeGWInflow
       GENERIC          :: GetLandUseAreasForTimePeriod     => GetLandUseAreasForTimePeriod_FileNotOpen     , &
                                                               GetLandUseAreasForTimePeriod_FileOpen
@@ -2237,8 +2239,21 @@ CONTAINS
     INTEGER,INTENT(OUT)   :: iStat
     
     CALL RootZone%Me%ReadRestartData(InFile,lConvertMoistToDepth,iStat)
-    
+
   END SUBROUTINE ReadRestartData
+
+
+  ! -------------------------------------------------------------
+  ! --- READ SOIL MOISTURE DEPTHS FROM THE RESTART FILE
+  ! -------------------------------------------------------------
+  SUBROUTINE ReadRestartMoistDepths(RootZone,InFile,iStat)
+    CLASS(RootZoneType)   :: RootZone
+    TYPE(GenericFileType) :: InFile
+    INTEGER,INTENT(OUT)   :: iStat
+
+    CALL RootZone%Me%ReadRestartMoistDepths(InFile,iStat)
+
+  END SUBROUTINE ReadRestartMoistDepths
   
   
   ! -------------------------------------------------------------
@@ -2298,8 +2313,20 @@ CONTAINS
     TYPE(GenericFileType)          :: OutFile
     
     CALL RootZone%Me%PrintRestartData(OutFile)
-    
+
   END SUBROUTINE PrintRestartData
+
+
+  ! -------------------------------------------------------------
+  ! --- PRINT SOIL MOISTURE DEPTHS TO THE RESTART FILE
+  ! -------------------------------------------------------------
+  SUBROUTINE PrintRestartMoistDepths(RootZone,OutFile)
+    CLASS(RootZoneType),INTENT(IN) :: RootZone
+    TYPE(GenericFileType)          :: OutFile
+
+    CALL RootZone%Me%PrintRestartMoistDepths(OutFile)
+
+  END SUBROUTINE PrintRestartMoistDepths
   
   
   ! -------------------------------------------------------------

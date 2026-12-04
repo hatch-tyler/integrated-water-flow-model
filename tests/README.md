@@ -6,8 +6,9 @@ SampleModel with edited inputs, run in its own process (a process can't
 load a second simulation model), recorded time step by time step.
 
 ```
-python -m pytest tests            # about 2 minutes
-python -m pytest tests -rxX       # also list the known failures
+python -m pytest tests -n auto --dist loadfile   # in parallel (pytest-xdist)
+python -m pytest tests                           # one at a time (about 35 minutes)
+python -m pytest tests -rxX                      # also list the known failures
 ```
 
 Needs:
@@ -19,6 +20,11 @@ Needs:
   `../iwfm-2026.0.1848/SampleModel` next to the repository
 
 Tests are skipped when one of these is missing.
+
+With `-n`, `--dist loadfile` keeps each test file on one worker, so the
+scenarios a file shares are run once (a scenario shared by several files runs
+once per worker that needs it), and each model run gets one OpenMP thread
+(`OMP_NUM_THREADS=1` under xdist).
 
 Layout:
 
@@ -150,6 +156,10 @@ an upstream merge and review the diff; `COV_COUNT_UNREACHABLE=1` counts
 everything. These are upstream procedures (or the fork's versions of them, such
 as the DSS-7 wrappers of the legacy heclib calls they make), kept so that
 upstream releases merge cleanly; dead code the fork adds is deleted instead.
+`COV_BENCHMARK_TESTS=<pyiwfm checkout>` also runs pyiwfm's analytical
+benchmarks (`tests/integration/test_benchmarks.py`: Theis, Hantush, stream
+depletion, advection-dispersion, Terzaghi, ...) with the instrumented
+executables, so they count too (pyiwfm must be installed in the environment).
 Configure with `IWFM_RUNTIME_CHECKS=ON` as well to stop at the first
 out-of-bounds or shape-mismatch array access (`-fcheck=all`).
 

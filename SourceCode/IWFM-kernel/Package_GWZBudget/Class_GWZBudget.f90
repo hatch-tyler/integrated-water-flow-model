@@ -1781,11 +1781,13 @@ CONTAINS
     
     !Local variables
     INTEGER :: iNode1,indxFace,iFace
-    REAL(8) :: x0,y0,x1,y1,rLength,rVelocity,rDepth,Coeff
-    
+    REAL(8) :: x0,y0,x1,y1,rLength,rVelocity,rDepth,rNx,rNy,Sxx,Sxy,Syy,Bx,By,rDet
+
     !Initialize
-    Vx = 0.0
-    Vy = 0.0
+    Vx  = 0.0
+    Vy  = 0.0
+    Sxx = 0.0  ;  Sxy = 0.0  ;  Syy = 0.0
+    Bx  = 0.0  ;  By  = 0.0
     
     !Flow depth
     rDepth = MIN(MAX(0.0 , GWHead-Stratigraphy%BottomElev(iNode0,iLayer)) , Stratigraphy%TopElev(iNode0,iLayer)-Stratigraphy%BottomElev(iNode0,iLayer))
@@ -1816,15 +1818,32 @@ CONTAINS
         x1 = AppGrid%X(iNode1)
         y1 = AppGrid%Y(iNode1)
         
-        !Magnitude of flow velocity
+        !Flow velocity normal to the face
         rVelocity = 2D0 * FaceFlows(indxFace) / rLength / rDepth
-        
-        !Velocity vector coefficients
-        Coeff      = rVelocity / rLength
-        Vx = Vx + Coeff * (y0-y1) 
-        Vy = Vy + Coeff * (x1-x0)
+
+        !Unit normal of the face; accumulate the normal equations of the least-squares fit
+        !of one velocity vector V to the face velocities (V.n = rVelocity at each face)
+        rNx = (y0-y1) / rLength
+        rNy = (x1-x0) / rLength
+        Sxx = Sxx + rNx*rNx
+        Sxy = Sxy + rNx*rNy
+        Syy = Syy + rNy*rNy
+        Bx  = Bx  + rVelocity*rNx
+        By  = By  + rVelocity*rNy
     END DO
-           
+
+    !Velocity vector: least-squares fit. Summing the face velocities instead counts a
+    !flux once for each face facing that direction (twice at interior nodes of a
+    !quadrilateral mesh, once at boundary nodes)
+    rDet = Sxx*Syy - Sxy*Sxy
+    IF (rDet .GT. 1d-12*(Sxx+Syy)*(Sxx+Syy)) THEN
+        Vx = (Syy*Bx - Sxy*By) / rDet
+        Vy = (Sxx*By - Sxy*Bx) / rDet
+    ELSE
+        Vx = Bx
+        Vy = By
+    END IF
+
   END SUBROUTINE ComputeVelocity
 
 

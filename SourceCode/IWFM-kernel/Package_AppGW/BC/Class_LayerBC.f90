@@ -41,7 +41,8 @@ MODULE Class_LayerBC
                                      f_iWarn
   USE Package_Misc           , ONLY: f_iGWComp               , &
                                      f_rSmoothMaxP           , &
-                                     f_rSmoothStepP 
+                                     f_rSmoothStepP          , &
+                                     DryingNodeFactor
   USE Package_Discretization , ONLY: AppGridType             , &
                                      StratigraphyType        
   USE Package_Matrix         , ONLY: MatrixType
@@ -1660,12 +1661,16 @@ CONTAINS
     TYPE(LayerBCType)  :: LayerBC(:)
     
     !Local variables
-    INTEGER :: indxLayer
+    INTEGER :: indxLayer,indxBC
     
-    !Convert specified flow b.c. time unit
+    !Convert specified flow b.c. time unit; flows from time series data are already per time
+    !step (converted through their data interval) and were set before this conversion
     DO indxLayer=1,SIZE(LayerBC)
-        LayerBC(indxLayer)%SpecFlowBC%rFlow     = LayerBC(indxLayer)%SpecFlowBC%rFlow     * Factor 
-        LayerBC(indxLayer)%SpecFlowBC%rFlowRead = LayerBC(indxLayer)%SpecFlowBC%rFlowRead * Factor 
+        DO indxBC=1,LayerBC(indxLayer)%NSpecFlowBC
+            IF (LayerBC(indxLayer)%SpecFlowBC(indxBC)%iTSColumn .GT. 0) CYCLE
+            LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlow     = LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlow     * Factor 
+            LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlowRead = LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlowRead * Factor 
+        END DO
     END DO
     
   END SUBROUTINE LayerBC_ConvertSpecifiedFlowTimeUnit
@@ -1828,10 +1833,10 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- EFFECT OF BOUNDARY CONDITIONS ON RHS VECTOR
   ! -------------------------------------------------------------
-  SUBROUTINE LayerBC_ComputeRHS(LayerBC,NNodes,rHeads,rBottomElevs,rStorage,Matrix)
+  SUBROUTINE LayerBC_ComputeRHS(LayerBC,NNodes,rHeads,rBottomElevs,Matrix)
     TYPE(LayerBCType)  :: LayerBC(:)
     INTEGER,INTENT(IN) :: NNodes
-    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:),rStorage(:,:)
+    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:)
     TYPE(MatrixType)   :: Matrix
     
     !Local variables
@@ -1840,7 +1845,7 @@ CONTAINS
     INTEGER,PARAMETER :: iCompIDs(1) = [f_iGWComp]
     
     !Evaluate specified flows first
-    CALL SpecifiedFlowBC_ComputeRHS(rStorage,LayerBC)
+    CALL SpecifiedFlowBC_ComputeRHS(rHeads,rBottomElevs,LayerBC)
     
     !Evaluate general head b.c. second
     CALL GHBC_ComputeRHS(rHeads,rBottomElevs,LayerBC)
@@ -1888,10 +1893,10 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- SIMULATE BOUNDARY CONDITIONS
   ! -------------------------------------------------------------
-  SUBROUTINE LayerBC_Simulate(LayerBC,NNodes,rHeads,rBottomElevs,rStorage,rdStorage,Matrix)
+  SUBROUTINE LayerBC_Simulate(LayerBC,NNodes,rHeads,rBottomElevs,Matrix)
     TYPE(LayerBCType)  :: LayerBC(:)
     INTEGER,INTENT(IN) :: NNodes
-    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:),rStorage(:,:),rdStorage(:,:)
+    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:)
     TYPE(MatrixType)   :: Matrix
     
     !Local variables
@@ -1900,7 +1905,7 @@ CONTAINS
     INTEGER,PARAMETER :: iCompIDs(1) = [f_iGWComp]
     
     !Evaluate specified flows first
-    CALL SpecifiedFlowBC_Simulate(rStorage,rdStorage,LayerBC)
+    CALL SpecifiedFlowBC_Simulate(rHeads,rBottomElevs,LayerBC)
     
     !Evaluate general head b.c. second
     CALL GHBC_Simulate(rHeads,rBottomElevs,LayerBC)
@@ -1958,24 +1963,22 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- EFFECT OF SPECIFIED FLOW B.C. ON RHS VECTOR
   ! -------------------------------------------------------------
-  SUBROUTINE SpecifiedFlowBC_ComputeRHS(rStorage,LayerBC)
-    REAL(8),INTENT(IN) :: rStorage(:,:)
+  SUBROUTINE SpecifiedFlowBC_ComputeRHS(rHeads,rBottomElevs,LayerBC)
+    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:)
     TYPE(LayerBCType)  :: LayerBC(:)
 
     !Local variables
     INTEGER :: indxLayer,iNode,indxBC
-    REAL(8) :: rFlow,rStor,rStoragePos,rDiffQ
+    REAL(8) :: rFlow,rFactor,rdFactor
 
     DO indxLayer=1,SIZE(LayerBC)
         DO indxBC=1,LayerBC(indxLayer)%NSpecFlowBC
             rFlow = LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlowRead
-            !Outflow - scale down outflow for drying nodes
+            !Outflow - scale down outflow for drying nodes (smooth step on saturated thickness)
             IF (rFlow .LT. 0.0) THEN
                 iNode                                       = LayerBC(indxLayer)%SpecFlowBC(indxBC)%iNode
-                rStor                                       = rStorage(iNode,indxLayer)
-                rStoragePos                                 = MAX(rStor, 0.0)
-                rDiffQ                                      = -rFlow - rStoragePos
-                LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlow = rFlow + MAX(rDiffQ , 0.0) 
+                CALL DryingNodeFactor(rHeads(iNode,indxLayer)-rBottomElevs(iNode,indxLayer),rFactor,rdFactor)
+                LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlow = rFactor * rFlow
                 
             !Inflow - no need to scale down flow
             ELSE
@@ -1990,27 +1993,23 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- SIMULATE SPECIFIED FLOW B.C.
   ! -------------------------------------------------------------
-  SUBROUTINE SpecifiedFlowBC_Simulate(rStorage,rdStorage,LayerBC)
-    REAL(8),INTENT(IN) :: rStorage(:,:),rdStorage(:,:)
+  SUBROUTINE SpecifiedFlowBC_Simulate(rHeads,rBottomElevs,LayerBC)
+    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:)
     TYPE(LayerBCType)  :: LayerBC(:)
 
     !Local variables
     INTEGER :: indxLayer,iNode,indxBC
-    REAL(8) :: rFlow,rStor,rStoragePos,rDiffQ,rDiffQSQRT,rStorSQRT
+    REAL(8) :: rFlow,rFactor,rdFactor
 
     DO indxLayer=1,SIZE(LayerBC)
         DO indxBC=1,LayerBC(indxLayer)%NSpecFlowBC
             rFlow = LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlowRead
-            !Outflow - scale down outflow for drying nodes
+            !Outflow - scale down outflow for drying nodes (smooth step on saturated thickness)
             IF (rFlow .LT. 0.0) THEN
                 iNode                                           = LayerBC(indxLayer)%SpecFlowBC(indxBC)%iNode
-                rStor                                           = rStorage(iNode,indxLayer)
-                rStoragePos                                     = MAX(rStor, 0.0)
-                rDiffQ                                          = -rFlow - rStoragePos
-                rDiffQSQRT                                      = SQRT(rDiffQ*rDiffQ + f_rSmoothMaxP)
-                rStorSQRT                                       = SQRT(rStor*rStor + f_rSmoothMaxP)  
-                LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlow     = rFlow + MAX(rDiffQ , 0.0) 
-                LayerBC(indxLayer)%SpecFlowBC(indxBC)%rGradient = -0.25d0 * (1d0+rDiffQ/rDiffQSQRT) * (1d0+rStor/rStorSQRT) * rdStorage(iNode,indxLayer) 
+                CALL DryingNodeFactor(rHeads(iNode,indxLayer)-rBottomElevs(iNode,indxLayer),rFactor,rdFactor)
+                LayerBC(indxLayer)%SpecFlowBC(indxBC)%rFlow     = rFactor * rFlow
+                LayerBC(indxLayer)%SpecFlowBC(indxBC)%rGradient = rdFactor * rFlow
                 
             !Inflow - no need to scale down flow
             ELSE

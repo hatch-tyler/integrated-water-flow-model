@@ -236,7 +236,9 @@ MODULE RootZone_v40
     PROCEDURE,PASS   :: RegionalReturnFlow_Urb                => RootZone_v40_RegionalReturnFlow_Urb
     PROCEDURE,PASS   :: PrintResults                          => RootZone_v40_PrintResults
     PROCEDURE,PASS   :: PrintRestartData                      => RootZone_v40_PrintRestartData
-  END TYPE RootZone_v40_Type 
+    PROCEDURE,PASS   :: ReadRestartMoistDepths                => RootZone_v40_ReadRestartMoistDepths
+    PROCEDURE,PASS   :: PrintRestartMoistDepths               => RootZone_v40_PrintRestartMoistDepths
+  END TYPE RootZone_v40_Type
 
 
   ! -------------------------------------------------------------
@@ -3615,9 +3617,43 @@ CONTAINS
         IF (iStat .EQ. -1) RETURN
     END IF
     
-    IF (RootZone%Flags%lNVRV_Defined) CALL RootZone%NVRVRootZone%ReadRestartData(InFile,lConvertMoistToDepth,iStat)  
-    
+    IF (RootZone%Flags%lNVRV_Defined) CALL RootZone%NVRVRootZone%ReadRestartData(InFile,lConvertMoistToDepth,iStat)
+
   END SUBROUTINE RootZone_v40_ReadRestartData
+
+
+  ! -------------------------------------------------------------
+  ! --- READ SOIL MOISTURE DEPTHS FROM THE RESTART FILE
+  ! -------------------------------------------------------------
+  SUBROUTINE RootZone_v40_ReadRestartMoistDepths(RootZone,InFile,iStat)
+    CLASS(RootZone_v40_Type) :: RootZone
+    TYPE(GenericFileType)    :: InFile
+    INTEGER,INTENT(OUT)      :: iStat
+
+    iStat = 0
+
+    IF (RootZone%Flags%lNonPondedAg_Defined) THEN
+        CALL RootZone%NonPondedAgRootZone%Crops%ReadRestartMoistDepths(InFile,iStat)
+        IF (iStat .EQ. -1) RETURN
+    END IF
+
+    IF (RootZone%Flags%lPondedAg_Defined) THEN
+        CALL RootZone%PondedAgRootZone%Crops%ReadRestartMoistDepths(InFile,iStat)
+        IF (iStat .EQ. -1) RETURN
+    END IF
+
+    IF (RootZone%Flags%lUrban_Defined) THEN
+        CALL RootZone%UrbanRootZone%UrbData%ReadRestartMoistDepths(InFile,iStat)
+        IF (iStat .EQ. -1) RETURN
+    END IF
+
+    IF (RootZone%Flags%lNVRV_Defined) THEN
+        CALL RootZone%NVRVRootZone%NativeVeg%ReadRestartMoistDepths(InFile,iStat)
+        IF (iStat .EQ. -1) RETURN
+        CALL RootZone%NVRVRootZone%RiparianVeg%ReadRestartMoistDepths(InFile,iStat)
+    END IF
+
+  END SUBROUTINE RootZone_v40_ReadRestartMoistDepths
   
   
   ! -------------------------------------------------------------
@@ -4067,8 +4103,27 @@ CONTAINS
     IF (RootZone%Flags%lPondedAg_Defined) CALL RootZone%PondedAgRootZone%PrintRestartData(OutFile)
     IF (RootZone%Flags%lUrban_Defined) CALL RootZone%UrbanRootZone%PrintRestartData(OutFile)
     IF (RootZone%Flags%lNVRV_Defined)  CALL RootZone%NVRVRootZone%PrintRestartData(OutFile)
-    
+
   END SUBROUTINE RootZone_v40_PrintRestartData
+
+
+  ! -------------------------------------------------------------
+  ! --- PRINT SOIL MOISTURE DEPTHS TO THE RESTART FILE
+  ! --- (the restart data store contents; see GenericLandUseType)
+  ! -------------------------------------------------------------
+  SUBROUTINE RootZone_v40_PrintRestartMoistDepths(RootZone,OutFile)
+    CLASS(RootZone_v40_Type),INTENT(IN) :: RootZone
+    TYPE(GenericFileType)               :: OutFile
+
+    IF (RootZone%Flags%lNonPondedAg_Defined) CALL RootZone%NonPondedAgRootZone%Crops%PrintRestartMoistDepths(OutFile)
+    IF (RootZone%Flags%lPondedAg_Defined) CALL RootZone%PondedAgRootZone%Crops%PrintRestartMoistDepths(OutFile)
+    IF (RootZone%Flags%lUrban_Defined) CALL RootZone%UrbanRootZone%UrbData%PrintRestartMoistDepths(OutFile)
+    IF (RootZone%Flags%lNVRV_Defined) THEN
+        CALL RootZone%NVRVRootZone%NativeVeg%PrintRestartMoistDepths(OutFile)
+        CALL RootZone%NVRVRootZone%RiparianVeg%PrintRestartMoistDepths(OutFile)
+    END IF
+
+  END SUBROUTINE RootZone_v40_PrintRestartMoistDepths
   
   
   ! -------------------------------------------------------------

@@ -34,8 +34,29 @@ GW_SOURCES = ("Ag", "Urban Indrs", "Urban Outdrs", "Native Veg")
 TO_GW = (rootzone.DEST_GW, -1)
 
 
+VELOCITIES = "TecPlotGWVelocities.out"
+
+
 def _run(scenarios, name, setup):
     return scenarios.run(name, setup=setup, end=END)[0]
+
+
+def _assert_numbers_close(path_a, path_b):
+    """Two text outputs: the same words, and numbers equal to ROUNDOFF times the
+    largest number of the file."""
+    ta, tb = path_a.read_text().split(), path_b.read_text().split()
+    assert len(ta) == len(tb), f"{path_a.name}: {len(ta)} and {len(tb)} words"
+    na, nb, words = [], [], []
+    for a, b in zip(ta, tb):
+        try:
+            na.append(float(a))
+            nb.append(float(b))
+        except ValueError:
+            words.append((a, b))
+    assert all(a == b for a, b in words), path_a.name
+    na, nb = np.array(na), np.array(nb)
+    worst = np.abs(na - nb).max(initial=0.0)
+    assert worst <= ROUNDOFF * np.abs(na).max(initial=0.0), f"{path_a.name}: numbers differ by {worst:g}"
 
 
 def _totals(model, name):
@@ -237,8 +258,12 @@ def test_v411_flow_to_groundwater_reproduces_v412(scenarios, to_gw):
         rootzone.set_v4x_destinations(m, {e: (rootzone.DEST_GW, 0) for e in m.elements()[0].tolist()})
     v411 = _run(scenarios, "rz_v4.11_dest_gw", setup)
     diffs = [d for d in h.output_differences(to_gw.dir / "Results", v411.dir / "Results")
-             if d.split(":")[0].endswith(".out")]
+             if d.split(":")[0].endswith(".out") and d.split(":")[0] != VELOCITIES]
     assert not diffs, "\n".join(diffs)
+    # The face flows differ in the last bits (the stream budgets below are equal
+    # only to round-off), and the nodal velocities, a least-squares fit to them,
+    # print that difference where the flow is nil (1e-14 next to 1e-2)
+    _assert_numbers_close(to_gw.dir / "Results" / VELOCITIES, v411.dir / "Results" / VELOCITIES)
     diffs = rootzone.roundoff_differences(to_gw.dir / "Results", v411.dir / "Results", STREAM_AQUIFER_OUTPUTS)
     assert not diffs, "\n".join(diffs[:20])
     for loc in (1, 2, 3):

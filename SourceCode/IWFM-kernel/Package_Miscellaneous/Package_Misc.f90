@@ -33,10 +33,12 @@ MODULE Package_Misc
                                    f_iHyd_GWHead          , &
                                    f_iHyd_Subsidence
   USE Class_TecplotOutput  , ONLY: TecplotOutputType
+  USE GeneralUtilities     , ONLY: FEXP
   IMPLICIT NONE
-  
-  
-  PUBLIC 
+
+
+  PUBLIC
+  PRIVATE :: FEXP
   
   
   ! -------------------------------------------------------------
@@ -154,5 +156,36 @@ MODULE Package_Misc
   ! -------------------------------------------------------------
   REAL(8),PARAMETER :: f_rSmoothMaxP  = 1d-4  , &  !Parameter to smooth max function
                        f_rSmoothStepP = 10d0       !Parameter to smooth step function
-  
+
+
+CONTAINS
+
+
+  ! -------------------------------------------------------------
+  ! --- FRACTION OF AN OUTFLOW (PUMPING, SPECIFIED FLOW) A NODE CAN DELIVER AS IT DRIES
+  ! --- (smooth step on saturated thickness, as for general head b.c.; exactly 1 with
+  ! ---  derivative 0 once the saturated thickness is more than a few feet)
+  ! -------------------------------------------------------------
+  PURE SUBROUTINE DryingNodeFactor(rSaturatedThick,rFactor,rdFactor)
+    REAL(8),INTENT(IN)  :: rSaturatedThick
+    REAL(8),INTENT(OUT) :: rFactor,rdFactor   !Factor and its derivative w.r.t. head
+
+    !Local variables
+    REAL(8) :: rExp,rExpPlusOne
+
+    rExp = FEXP(-f_rSmoothStepP * rSaturatedThick)
+    IF (rExp .LT. 1d-16) THEN
+        rFactor  = 1d0
+        rdFactor = 0d0
+    ELSE IF (rExp .LT. 1d100) THEN
+        rExpPlusOne = 1d0 + rExp
+        rFactor     = 1d0 / rExpPlusOne
+        rdFactor    = f_rSmoothStepP * rExp / (rExpPlusOne*rExpPlusOne)
+    ELSE
+        rFactor  = 0d0
+        rdFactor = 0d0
+    END IF
+
+  END SUBROUTINE DryingNodeFactor
+
 END MODULE Package_Misc

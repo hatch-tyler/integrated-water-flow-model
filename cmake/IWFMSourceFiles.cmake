@@ -77,13 +77,20 @@ set(IWFM_PACKAGE_MATRIX_SOURCES
 # =============================================================================
 # Package_Miscellaneous
 # =============================================================================
+# Opening screen: box-drawing characters of the Windows console code page on Windows,
+# plain ASCII elsewhere (the CP437 bytes are not valid UTF-8 in a Linux terminal or pipe)
+if(WIN32)
+    set(IWFM_OPENING_SCREEN WINDOWS)
+else()
+    set(IWFM_OPENING_SCREEN LINUX)
+endif()
 set(IWFM_PACKAGE_MISC_SOURCES
     ${IWFM_KERNEL_DIR}/Package_Miscellaneous/AbstractFunction.f90
     ${IWFM_KERNEL_DIR}/Package_Miscellaneous/Class_PairedData.f90
     ${IWFM_KERNEL_DIR}/Package_Miscellaneous/Class_SolverData.f90
     ${IWFM_KERNEL_DIR}/Package_Miscellaneous/Class_BaseHydrograph.f90
     ${IWFM_KERNEL_DIR}/Package_Miscellaneous/Class_TecplotOutput.f90
-    ${IWFM_KERNEL_DIR}/Package_Miscellaneous/Opening_screen_WINDOWS.f90
+    ${IWFM_KERNEL_DIR}/Package_Miscellaneous/Opening_screen_${IWFM_OPENING_SCREEN}.f90
     ${IWFM_KERNEL_DIR}/Package_Miscellaneous/Package_Misc.f90
 )
 

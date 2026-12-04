@@ -241,6 +241,31 @@ def test_all_types_as_time_series_reproduce_constants(scenarios):
     assert np.all(q[:, 0, -4] == round(q1 * FACTVLOU, 2)) and np.all(q[:, 0, -1] == round(qm4 * FACTVLOU, 2))
 
 
+def test_time_series_flows_ignore_the_flow_time_unit(scenarios):
+    """Specified flows given per hour (TUNIT 1HOUR, converted to per day) equal the
+    same flows per day in time series columns at every step, the first one
+    included: time series values are per time step already and were once
+    converted a second time when the model started (step 1 off by 24x)."""
+    q1, q2 = 4.8e4, -2.4e4            # per day; per hour 2000 and -1000, exact
+    hyd = [(1, 200), (2, 115)]
+
+    def const(m):
+        gw.add_specified_flow_bc(m, [(200, 1, 0, q1 / 24), (115, 2, 0, q2 / 24)], tunit="1hour")
+        _with_hydrographs(m, hyd)
+
+    def ts(m):
+        head, rows = gw.ts_bc(m)
+        east = rows[0][1][0]
+        gw.set_ts_bc(m, [(d, [east, q1, q2]) for d in gw.daily_dates("10/01/1990", N_STEPS)], head[1], head[2])
+        gw.add_specified_flow_bc(m, [(200, 1, 2, 0.0), (115, 2, 3, 0.0)], tunit="1hour")
+        _with_hydrographs(m, hyd)
+    a, _ = scenarios.run("gw_bc_flow_hour_const", setup=const, end=END)
+    b, _ = scenarios.run("gw_bc_flow_hour_ts", setup=ts, end=END)
+    assert not h.output_differences(_results(a), _results(b))
+    _, q = gw.read_ts_output(_results(b) / "BoundaryFlow.out")
+    assert np.all(q[1:, 0, -2] == round(q1 * FACTVLOU, 2))
+
+
 # ----------------------------------------------------------------------
 # specified head at the heads the node had
 # ----------------------------------------------------------------------

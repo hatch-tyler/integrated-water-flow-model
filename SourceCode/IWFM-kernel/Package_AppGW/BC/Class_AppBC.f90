@@ -1196,14 +1196,14 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- COMPUTE EFFECT OF BC ON RHS VECTOR ONLY
   ! -------------------------------------------------------------
-  SUBROUTINE ComputeRHS(AppBC,iNNodes,rHeads,rBottomElevs,rStorage,Matrix)
+  SUBROUTINE ComputeRHS(AppBC,iNNodes,rHeads,rBottomElevs,Matrix)
     CLASS(AppBCType)   :: AppBC
     INTEGER,INTENT(IN) :: iNNodes
-    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:),rStorage(:,:)
+    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:)
     TYPE(MatrixType)   :: Matrix
-    
+
     !Simulate boundary conditions
-    CALL LayerBC_ComputeRHS(AppBC%LayerBC,iNNodes,rHeads,rBottomElevs,rStorage,Matrix)
+    CALL LayerBC_ComputeRHS(AppBC%LayerBC,iNNodes,rHeads,rBottomElevs,Matrix)
     
   END SUBROUTINE ComputeRHS
   
@@ -1211,14 +1211,14 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- SIMULATE BOUNDARY CONDITIONS
   ! -------------------------------------------------------------
-  SUBROUTINE Simulate(AppBC,iNNodes,rHeads,rBottomElevs,rStorage,rdStorage,Matrix)
+  SUBROUTINE Simulate(AppBC,iNNodes,rHeads,rBottomElevs,Matrix)
     CLASS(AppBCType)   :: AppBC
     INTEGER,INTENT(IN) :: iNNodes
-    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:),rStorage(:,:),rdStorage(:,:)
+    REAL(8),INTENT(IN) :: rHeads(:,:),rBottomElevs(:,:)
     TYPE(MatrixType)   :: Matrix
-    
+
     !Simulate boundary conditions
-    CALL LayerBC_Simulate(AppBC%LayerBC,iNNodes,rHeads,rBottomElevs,rStorage,rdStorage,Matrix)
+    CALL LayerBC_Simulate(AppBC%LayerBC,iNNodes,rHeads,rBottomElevs,Matrix)
     
   END SUBROUTINE Simulate
   

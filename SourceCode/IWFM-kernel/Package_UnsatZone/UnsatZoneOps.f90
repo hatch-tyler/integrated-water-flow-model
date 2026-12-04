@@ -266,7 +266,7 @@ CONTAINS
   ! --- SOIL MOISTURE FUNCTION AND ITS DERIVATIVE AT THE SAME SM
   ! --- Same results as SM_Function and dSM_Function, but the unsaturated
   ! --- hydraulic conductivity and its slope share their intermediate
-  ! --- terms (LOG/FEXP evaluations), which dominate the cost.
+  ! --- terms (LOG/EXP evaluations), which dominate the cost.
   ! -------------------------------------------------------------
   SUBROUTINE SM_FunctionAndDerivative(SMI,ETc,WP,FC,TN,PSDI,K,Inflow,Outflow,SM,Toler,KunsatMethod,rF,rdF)
     REAL(8),INTENT(IN)  :: SMI,ETc,WP,FC,TN,PSDI,K,Inflow,Outflow,SM,Toler
@@ -492,8 +492,8 @@ CONTAINS
         ELSE
           A         = 3d0 + 2d0/PSDI
           rLogRatio = LOG(SM/TN)
-          Ku        = Ksat * FEXP(A*rLogRatio)
-          dKu       = Ksat * A/TN * FEXP((A-1d0)*rLogRatio)
+          Ku        = Ksat * EXP(A*rLogRatio)
+          dKu       = Ksat * A/TN * EXP((A-1d0)*rLogRatio)
         END IF
 
       !van Genuchten approach (Kunsat_vanGenuchten / dKunsat_vanGenuchten)
@@ -509,9 +509,9 @@ CONTAINS
           SM_Check = TN - f_rTolerFrac*Toler
           IF (SM .LT. SM_Check) THEN
             ratio   = SM/TN
-            rValue  = FEXP((1d0/m)*LOG(ratio))  ! = ratio**(1d0/m)
+            rValue  = EXP((1d0/m)*LOG(ratio))  ! = ratio**(1d0/m)
             F2      = 1d0 - rValue  ;  dF2 = -1d0/(TN*m) * (rValue/ratio)
-            rPowF2  = FEXP(m*LOG(F2))           ! = F2**m
+            rPowF2  = EXP(m*LOG(F2))           ! = F2**m
             F1      = 1d0 - rPowF2  ;  dF1 = -m * (rPowF2/F2) * dF2
             Ku      = Ksat * SQRT(ratio) * F1*F1
             dKu     =  Ksat * 1d0/SQRT(ratio) * F1*F1 / (2d0 * TN)  &
@@ -550,7 +550,7 @@ CONTAINS
       Kunsat = Ksat
     ELSE
       A      = 3d0 + 2d0/PSDI
-      Kunsat = Ksat * FEXP(A*LOG(SM/TN))  ! = Ksat*(SM/TN)**A
+      Kunsat = Ksat * EXP(A*LOG(SM/TN))  ! = Ksat*(SM/TN)**A
     END IF
 
   END FUNCTION Kunsat_Campbell
@@ -573,7 +573,7 @@ CONTAINS
       dKunsat = 0.0
     ELSE
       A       = 3d0 + 2d0/PSDI
-      dKunsat = Ksat * A/TN * FEXP((A-1d0)*LOG(SM/TN))  ! = Ksat*A/TN*(SM/TN)**(A-1d0)
+      dKunsat = Ksat * A/TN * EXP((A-1d0)*LOG(SM/TN))  ! = Ksat*A/TN*(SM/TN)**(A-1d0)
     END IF
 
   END FUNCTION dKunsat_Campbell
@@ -621,8 +621,8 @@ CONTAINS
       REAL(8) :: ratio,F1,F2
       
       ratio = SM/TN
-      F2    = 1d0 - FEXP((1d0/m)*LOG(ratio))  ! = 1d0 - ratio**(1d0/m) 
-      F1    = 1d0 - FEXP(m*LOG(F2))           ! = 1d0 - F2**m
+      F2    = 1d0 - EXP((1d0/m)*LOG(ratio))  ! = 1d0 - ratio**(1d0/m) 
+      F1    = 1d0 - EXP(m*LOG(F2))           ! = 1d0 - F2**m
       Ret   = Ksat * SQRT(ratio) * F1*F1
 
     END FUNCTION KunsatFunc              
@@ -654,9 +654,9 @@ CONTAINS
       SM_Check = TN - f_rTolerFrac*Toler
       IF (SM .LT. SM_Check) THEN
         ratio   = SM/TN
-        rValue  = FEXP((1d0/m)*LOG(ratio))  ! = ratio**(1d0/m)
+        rValue  = EXP((1d0/m)*LOG(ratio))  ! = ratio**(1d0/m)
         F2      = 1d0 - rValue  ;  dF2 = -1d0/(TN*m) * (rValue/ratio)
-        rPowF2  = FEXP(m*LOG(F2))           ! = F2**m
+        rPowF2  = EXP(m*LOG(F2))           ! = F2**m
         F1      = 1d0 - rPowF2  ;  dF1 = -m * (rPowF2/F2) * dF2
         dKunsat =  Ksat * 1d0/SQRT(ratio) * F1*F1 / (2d0 * TN)  &
                  + 2d0 * Ksat * SQRT(ratio) * F1 * dF1
@@ -843,30 +843,5 @@ CONTAINS
        
   END SUBROUTINE MixedIterMethod
   
-
-  ! -------------------------------------------------------------
-  ! --- FAST EXP FUNCTION
-  ! --- Same expression as GeneralUtilities::FEXP (Schraudolph, 1999).
-  ! --- A module-local copy so the compiler can inline it into the soil
-  ! --- moisture solver, which calls it billions of times on large models;
-  ! --- a call into another module is not inlined without IPO.
-  ! -------------------------------------------------------------
-  PURE FUNCTION FEXP(rArg) RESULT(rExp)
-    REAL(8),INTENT(IN) :: rArg
-    REAL(8)            :: rExp
-
-    !Local variables
-    INTEGER(8) :: i8
-
-    IF (rArg .LT. -500d0) THEN
-        rExp = 0d0
-    ELSEIF (rArg .GT. 500d0) THEN
-        rExp = HUGE(0d0)
-    ELSE
-        i8   = INT(6497320848556798_8 * rArg + 4607182418800017408_8, 8)
-        rExp = TRANSFER(i8, rExp)
-    END IF
-
-  END FUNCTION FEXP
 
 END MODULE

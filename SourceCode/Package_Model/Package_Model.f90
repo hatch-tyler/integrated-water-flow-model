@@ -574,6 +574,9 @@ MODULE Package_Model
   INTEGER,PARAMETER                   :: ModNameLen = 15
   CHARACTER(LEN=ModNameLen),PARAMETER :: ModName    = 'Package_Model::'
 
+  !Tag of the root zone moisture depths that follow the restart data (see PrintRestartData)
+  CHARACTER(LEN=16),PARAMETER         :: cRestartMoistDepthsTag = 'RZ MOIST DEPTHS '
+
 CONTAINS
 
 
@@ -3274,7 +3277,10 @@ CONTAINS
     CLASS(ModelType),TARGET :: Model
     INTEGER,INTENT(IN)          :: iZBudgetType,iZoneID,iZExtent,iElems(:),iLayers(:),iZoneIDs(:)
     INTEGER,INTENT(OUT)         :: iNCols,iStat
-    
+
+    !Local variables
+    CHARACTER(LEN=200),ALLOCATABLE :: cColTitles(:)
+
     IF (Model%lModel_ForInquiry_Defined) THEN
         CALL Model%Model_ForInquiry%GetZBudget_NColumns(iZBudgetType,iZoneID,iZExtent,iElems,iLayers,iZoneIDs,iNCols,iStat)
         RETURN
@@ -3287,13 +3293,17 @@ CONTAINS
         CASE (f_iZBudgetType_GW)
             CALL Model%GWZBudget%GetNColumns(iZoneID,iZExtent,iElems,iLayers,iZoneIDs,iNCols,iStat)
             
-        !Land&Water Use and Root Zone Z-Budgets
-        CASE (f_iZBudgetType_LWU , f_iZBudgetType_RootZone)
-            iNCols = Model%RootZone%GetZBudget_NColumns(iZBudgetType) 
-            
-        !Unsaturated Zone Z-Budget
-        CASE (f_iZBudgetType_UnsatZone)    
-            iNCols = Model%AppUnsatZone%GetZBudget_NColumns()
+        !Land&Water Use, Root Zone and Unsaturated Zone Z-Budgets: as many columns as the
+        !column titles (the titles come from the Z-Budget file, which can hold columns the
+        !components' own counts leave out, e.g. the unsaturated zone's discrepancy)
+        CASE (f_iZBudgetType_LWU , f_iZBudgetType_RootZone , f_iZBudgetType_UnsatZone)
+            CALL Model%GetZBudget_ColumnTitles(iZBudgetType,iZoneID,iZExtent,iElems,iLayers,iZoneIDs,'area units','volume units',cColTitles,iStat)
+            iNCols = 0
+            IF (ALLOCATED(cColTitles)) iNCols = SIZE(cColTitles)
+
+        CASE DEFAULT
+            iNCols = 0
+            iStat  = 0
     END SELECT
         
   END SUBROUTINE GetZBudget_NColumns
@@ -6836,10 +6846,12 @@ CONTAINS
     CHARACTER(LEN=f_iTimeStampLength)      :: EndDateAndTime, BeginDateAndTime, RestartDateAndTime
     CHARACTER(:),ALLOCATABLE               :: cAbsPathFileName
     REAL(8)                                :: RestartTime
-    
+    INTEGER(KIND=8)                        :: iPos,iFileSize
+    CHARACTER(LEN=LEN(cRestartMoistDepthsTag)) :: cTag
+
     !Initialize
     iStat = 0
-    
+
     !Check if restart data file exists, if not return
     CALL EstablishAbsolutePathFileName('IW_Restart.bin',Model%cSIMWorkingDirectory,cAbsPathFileName)
     OPEN (FILE=NativePathName(cAbsPathFileName), UNIT=1111, STATUS='OLD' , IOSTAT=ErrorCode)
@@ -6902,11 +6914,28 @@ CONTAINS
     END IF
     
     !Unsaturated zone
-    IF (Model%lAppUnsatZone_Defined) CALL Model%AppUnsatZone%ReadRestartData(InputFile,iStat)
-    
+    IF (Model%lAppUnsatZone_Defined) THEN
+        CALL Model%AppUnsatZone%ReadRestartData(InputFile,iStat)
+        IF (iStat .EQ. -1) RETURN
+    END IF
+
+    !Root zone moisture depths, if the file has them (see PrintRestartData), when the
+    !run continues from the restart time; a run that starts over keeps the contents
+    IF (Model%lRootZone_Defined .AND. lConvertMoistToDepth) THEN
+        CALL InputFile%GetPositionInFile(iPos)
+        INQUIRE (FILE=NativePathName(cAbsPathFileName),SIZE=iFileSize)
+        IF (iPos .GT. 0  .AND.  iPos+LEN(cTag)-1 .LE. iFileSize) THEN
+            CALL InputFile%ReadData(cTag,iStat)  ;  IF (iStat .EQ. -1) RETURN
+            IF (cTag .EQ. cRestartMoistDepthsTag) THEN
+                CALL Model%RootZone%ReadRestartMoistDepths(InputFile,iStat)
+                IF (iStat .EQ. -1) RETURN
+            END IF
+        END IF
+    END IF
+
     !Close file
     CALL InputFile%Kill()
-    
+
   END SUBROUTINE ReadRestartData
 
   
@@ -7295,10 +7324,19 @@ CONTAINS
     
     !Unsaturated zone
     IF (Model%lAppUnsatZone_Defined) CALL Model%AppUnsatZone%PrintRestartData(OutputFile)
-    
+
+    !Root zone moisture depths: the root zone data above hold moisture contents, which
+    !a continued run multiplies back by the root depths, sometimes off in the last bit.
+    !These restore the depths exactly; programs that do not know them stop reading before
+    !them (official IWFM reads such a file, and this program reads one without them).
+    IF (Model%lRootZone_Defined) THEN
+        CALL OutputFile%WriteData(cRestartMoistDepthsTag)
+        CALL Model%RootZone%PrintRestartMoistDepths(OutputFile)
+    END IF
+
     !Close file
     CALL OutputFile%Kill()
-    
+
   END SUBROUTINE PrintRestartData
   
   

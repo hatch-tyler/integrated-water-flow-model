@@ -1652,18 +1652,18 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- COMPUTE EFFECT OF PUMPING ON THE RHS VECTOR ONLY 
   ! -------------------------------------------------------------
-  SUBROUTINE ComputeRHS(AppPumping,AppGrid,Stratigraphy,rStorage,Matrix)
+  SUBROUTINE ComputeRHS(AppPumping,AppGrid,Stratigraphy,rOutflowFactor,Matrix)
     CLASS(AppPumpingType)             :: AppPumping
     TYPE(AppGridType),INTENT(IN)      :: AppGrid
     TYPE(StratigraphyType),INTENT(IN) :: Stratigraphy
-    REAL(8),INTENT(IN)                :: rStorage(:,:)
+    REAL(8),INTENT(IN)                :: rOutflowFactor(:,:)   !Fraction of pumping a (drying) node delivers
     TYPE(MatrixType)                  :: Matrix
-    
+
     !Local variables
-    INTEGER                                                      :: indxNode,indxLayer,NNodes,NLayers,indx
-    REAL(8)                                                      :: rPumpRequired,rStoragePos,rStor,rNodalPumpActual_New, &
-                                                                    rUpdateRHS(AppGrid%NNodes*Stratigraphy%NLayers)                                                                    
-    REAL(8),DIMENSION(SIZE(rStorage,DIM=1),SIZE(rStorage,DIM=2)) :: rNodalPumpActual_Old
+    INTEGER                                                                  :: indxNode,indxLayer,NNodes,NLayers,indx
+    REAL(8)                                                                  :: rPumpRequired,rNodalPumpActual_New, &
+                                                                                rUpdateRHS(AppGrid%NNodes*Stratigraphy%NLayers)
+    REAL(8),DIMENSION(SIZE(rOutflowFactor,DIM=1),SIZE(rOutflowFactor,DIM=2)) :: rNodalPumpActual_Old
     INTEGER,PARAMETER                                            :: iCompIDs(1) = [f_iGWComp]
     
     !Initialize
@@ -1674,7 +1674,7 @@ CONTAINS
     rNodalPumpActual_Old = AppPumping%NodalPumpActual
     
     !Loop through nodes and layers
-    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NNodes,NLayers,AppPumping,rUpdateRHS,rStorage,Matrix) 
+    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NNodes,NLayers,AppPumping,rUpdateRHS,rOutflowFactor,Matrix)
     !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC,200)
     DO indxLayer=1,NLayers
         DO indxNode=1,NNodes
@@ -1697,12 +1697,10 @@ CONTAINS
                 CYCLE
             END IF
             
-            !Actual pumping, limited by available storage
-            rStor                = rStorage(indxNode,indxLayer)
-            rStoragePos          = MAX(rStor , 0.0)
-            rNodalPumpActual_New = rPumpRequired - MAX(rPumpRequired-rStoragePos , 0.0)
+            !Actual pumping, scaled down at drying nodes
+            rNodalPumpActual_New = rPumpRequired * rOutflowFactor(indxNode,indxLayer)
             rUpdateRHS(indx)     = rNodalPumpActual_New
-            
+
             !Store the newly computed actual pumping
             AppPumping%NodalPumpActual(indxNode,indxLayer) = -rNodalPumpActual_New
         END DO
@@ -1727,19 +1725,18 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- SIMULATE PUMPING BY MODIFYING THE RHS VECTOR AND JACOBIAN
   ! -------------------------------------------------------------
-  SUBROUTINE Simulate(AppPumping,AppGrid,Stratigraphy,rStorage,rdStorage,Matrix)
+  SUBROUTINE Simulate(AppPumping,AppGrid,Stratigraphy,rOutflowFactor,rdOutflowFactor,Matrix)
     CLASS(AppPumpingType)             :: AppPumping
     TYPE(AppGridType),INTENT(IN)      :: AppGrid
     TYPE(StratigraphyType),INTENT(IN) :: Stratigraphy
-    REAL(8),INTENT(IN)                :: rStorage(:,:),rdStorage(:,:)
+    REAL(8),INTENT(IN)                :: rOutflowFactor(:,:),rdOutflowFactor(:,:)   !Fraction of pumping a (drying) node delivers and its derivative w.r.t. head
     TYPE(MatrixType)                  :: Matrix
-    
+
     !Local variables
-    INTEGER                                                      :: indxNode,indxLayer,iGWNode(1),NNodes,NLayers,indx
-    REAL(8)                                                      :: rUpdateCOEFF(1),rDiffQ,rDiffQSQRT,rPumpRequired, &
-                                                                    rUpdateRHS(AppGrid%NNodes*Stratigraphy%NLayers), &
-                                                                    rStoragePos,rStor,rStorSQRT,rNodalPumpActual_New
-    REAL(8),DIMENSION(SIZE(rStorage,DIM=1),SIZE(rStorage,DIM=2)) :: rNodalPumpActual_Old
+    INTEGER                                                                  :: indxNode,indxLayer,iGWNode(1),NNodes,NLayers,indx
+    REAL(8)                                                                  :: rUpdateCOEFF(1),rPumpRequired,rNodalPumpActual_New, &
+                                                                                rUpdateRHS(AppGrid%NNodes*Stratigraphy%NLayers)
+    REAL(8),DIMENSION(SIZE(rOutflowFactor,DIM=1),SIZE(rOutflowFactor,DIM=2)) :: rNodalPumpActual_Old
     INTEGER,PARAMETER                                            :: iCompIDs(1) = [f_iGWComp]
     
     !Initialize
@@ -1750,7 +1747,7 @@ CONTAINS
     rNodalPumpActual_Old = AppPumping%NodalPumpActual
     
     !Loop through nodes and layers
-    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NNodes,NLayers,AppPumping,rUpdateRHS,rStorage,rdStorage,Matrix) 
+    !$OMP PARALLEL DEFAULT(PRIVATE) SHARED(NNodes,NLayers,AppPumping,rUpdateRHS,rOutflowFactor,rdOutflowFactor,Matrix)
     !$OMP DO COLLAPSE(2) SCHEDULE(DYNAMIC,200)
     DO indxLayer=1,NLayers
         DO indxNode=1,NNodes
@@ -1766,19 +1763,16 @@ CONTAINS
                 CYCLE
             END IF
             
-            !Actual pumping, limited by available storage
-            rStor                = rStorage(indxNode,indxLayer)
-            rStoragePos          = MAX(rStor , 0.0)
-            rNodalPumpActual_New = rPumpRequired - MAX(rPumpRequired-rStoragePos , 0.0)
+            !Actual pumping, scaled down at drying nodes
+            rNodalPumpActual_New = rPumpRequired * rOutflowFactor(indxNode,indxLayer)
             rUpdateRHS(indx)     = rNodalPumpActual_New
-            
-            !Update Jacobian; use Jacobian smoothing
-            rDiffQ          = rPumpRequired - rStoragePos
-            rDiffQSQRT      = SQRT(rDiffQ*rDiffQ + f_rSmoothMaxP)
-            rStorSQRT       = SQRT(rStor*rStor + f_rSmoothMaxP)  
-            rUpdateCOEFF(1) = 0.25d0 * (1d0+rDiffQ/rDiffQSQRT) * (1d0+rStor/rStorSQRT) * rdStorage(indxNode,indxLayer)
-            iGWNode(1)      = indx
-            CALL Matrix%UpdateCOEFF(f_iGWComp,iGWNode(1),1,iCompIDs,iGWNode,rUpdateCOEFF)
+
+            !Update Jacobian (zero unless the node is drying)
+            IF (rdOutflowFactor(indxNode,indxLayer) .NE. 0.0) THEN
+                rUpdateCOEFF(1) = rPumpRequired * rdOutflowFactor(indxNode,indxLayer)
+                iGWNode(1)      = indx
+                CALL Matrix%UpdateCOEFF(f_iGWComp,iGWNode(1),1,iCompIDs,iGWNode,rUpdateCOEFF)
+            END IF
 
             !Store the newly computed actual pumping
             AppPumping%NodalPumpActual(indxNode,indxLayer) = -rNodalPumpActual_New

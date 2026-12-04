@@ -19,6 +19,11 @@ import iwfm_harness as h  # noqa: E402
 if h.library_path() is not None:
     os.environ.setdefault("PYWFM_DLL", str(h.library_path()))
 
+# Under pytest-xdist (-n) the workers already use the cores: one OpenMP thread
+# per model run instead of up to 16 each
+if os.environ.get("PYTEST_XDIST_WORKER"):
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+
 
 def pytest_configure(config):
     config.addinivalue_line("markers", "slow: runs longer than a minute")

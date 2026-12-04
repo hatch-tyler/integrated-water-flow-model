@@ -1239,7 +1239,7 @@ CONTAINS
     !-Local variables
     CHARACTER(LEN=ModNameLen+10) :: ThisProcedure = ModName // 'ReleaseLPs'
     INTEGER                      :: k, ip, np, ilyr, num_par_dt 
-    INTEGER                      :: npar,new_elem, CurrentTimeStep
+    INTEGER                      :: npar,new_elem, CurrentTimeStep, nSeed
     REAL(KIND=f_IKIND)           :: dtsmall
     CHARACTER                    :: Text*500
     TYPE (LPNodeType), POINTER   :: current
@@ -1283,6 +1283,9 @@ CONTAINS
                ENDIF
                Current=>SolTrnsp%LPList%Tail
                
+               !Random number generator state at release (the array must have the seed's size)
+               CALL RANDOM_SEED(size=nSeed)
+               IF (.NOT. ALLOCATED(Current%RNGState)) ALLOCATE(Current%RNGState(nSeed))
                CALL RANDOM_SEED(get=Current%RNGState)
                 
                !--For continous release figure out the small time step for each release

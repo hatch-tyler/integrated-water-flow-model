@@ -12,12 +12,17 @@
 # Environment: BUILD (default build-cov), COV_OUT (default coverage-report),
 # IWFM_SAMPLE_MODEL_DIR, PYTHONPATH (pywfm), FC/CC (default gfortran/gcc),
 # COV_SKIP_BUILD=1 to reuse the build, COV_JOBS (default: all cores),
+# COV_TEST_JOBS (pytest-xdist workers, default COV_JOBS; 0 = no xdist),
 # COV_COUNT_UNREACHABLE=1 to also count the unreachable upstream procedures that
 # gcovr_unreachable.cfg leaves out (regenerate it with find_unreachable.py),
 # COV_PYWFM_TESTS=<pywfm checkout>/tests to also count pywfm's test suite (it calls
 # most library functions; its exact-value regression tests compare against the
 # Intel release library, so some of them fail on a gfortran build: only the
-# coverage counts, not its exit status).
+# coverage counts, not its exit status),
+# COV_BENCHMARK_TESTS=<pyiwfm checkout> to also count pyiwfm's analytical benchmarks
+# (tests/integration/test_benchmarks.py: Theis, Hantush, Terzaghi, ...) run with the
+# instrumented PreProcessor/Simulation/Budget/ZBudget (pyiwfm and its dependencies
+# must be importable; only the coverage counts, not its exit status).
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 BUILD=${BUILD:-$ROOT/build-cov}
@@ -47,11 +52,28 @@ find "$BUILD" -name '*.gcda' -delete
 LIB=$(ls "$ROOT"/Bin/libiwfm_c*.so | grep -v heap | head -1)
 echo "library: $LIB"
 set +e
-IWFM_DLL="$LIB" python -m pytest "$ROOT/tests" -rxX "$@"
+# Tests in parallel (pytest-xdist), one test file per worker so scenarios a file
+# shares run once; COV_TEST_JOBS=0 runs them one at a time
+XDIST=(-n "${COV_TEST_JOBS:-$JOBS}" --dist loadfile)
+if [ "${COV_TEST_JOBS:-$JOBS}" = 0 ]; then XDIST=(); fi
+IWFM_DLL="$LIB" python -m pytest "$ROOT/tests" "${XDIST[@]}" -rxX "$@"
 STATUS=$?
 if [ -n "${COV_PYWFM_TESTS:-}" ]; then
     echo "pywfm tests: $COV_PYWFM_TESTS"
     (cd "$COV_PYWFM_TESTS/.." && PYWFM_DLL="$LIB" python -m pytest "$COV_PYWFM_TESTS" -q -p no:cacheprovider | tail -3)
+fi
+if [ -n "${COV_BENCHMARK_TESTS:-}" ]; then
+    # pyiwfm looks for PreProcessor, Simulation, ... (no _d suffix of the Debug build)
+    BENCH_BIN="$BUILD/benchmark-bin"
+    rm -rf "$BENCH_BIN"; mkdir -p "$BENCH_BIN"
+    for exe in PreProcessor Simulation Budget ZBudget; do
+        src=$(ls "$ROOT"/Bin/${exe}_d "$ROOT"/Bin/${exe} 2>/dev/null | head -1)
+        if [ -n "$src" ]; then ln -s "$src" "$BENCH_BIN/$exe"; fi
+    done
+    echo "benchmark tests: $COV_BENCHMARK_TESTS (executables: $BENCH_BIN)"
+    (cd "$COV_BENCHMARK_TESTS" && IWFM_BENCHMARK_BIN="$BENCH_BIN" \
+        PYTHONPATH="$COV_BENCHMARK_TESTS/src${PYTHONPATH:+:$PYTHONPATH}" \
+        python -m pytest tests/integration/test_benchmarks.py -q -rxX -p no:cacheprovider | tail -15)
 fi
 set -e
 

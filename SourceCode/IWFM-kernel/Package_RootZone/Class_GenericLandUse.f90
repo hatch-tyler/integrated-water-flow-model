@@ -21,6 +21,7 @@
 !  For tecnical support, e-mail: IWFMtechsupport@water.ca.gov 
 !***********************************************************************
 MODULE Class_GenericLandUse
+  USE IOInterface         , ONLY: GenericFileType
   IMPLICIT NONE
   
   
@@ -68,6 +69,8 @@ MODULE Class_GenericLandUse
   CONTAINS
       PROCEDURE,PASS :: New
       PROCEDURE,PASS :: Kill
+      PROCEDURE,PASS :: ReadRestartMoistDepths
+      PROCEDURE,PASS :: PrintRestartMoistDepths
   END TYPE GenericLandUseType
         
 
@@ -220,6 +223,44 @@ CONTAINS
 ! ******************************************************************
 ! ******************************************************************
 ! ******************************************************************
+
+  ! -------------------------------------------------------------
+  ! --- PRINT SOIL MOISTURE DEPTHS TO THE RESTART FILE
+  ! --- The restart data proper store moisture contents (depth over
+  ! --- root depth), which a model continued from the restart file
+  ! --- multiplies back by the root depth: that round trip can be off
+  ! --- in the last bit. The depths themselves follow the restart data.
+  ! -------------------------------------------------------------
+  SUBROUTINE PrintRestartMoistDepths(GenericLandUse,OutFile)
+    CLASS(GenericLandUseType),INTENT(IN) :: GenericLandUse
+    TYPE(GenericFileType)                :: OutFile
+
+    CALL OutFile%WriteData(GenericLandUse%SoilM_Precip_P)
+    CALL OutFile%WriteData(GenericLandUse%SoilM_Precip)
+    CALL OutFile%WriteData(GenericLandUse%SoilM_AW_P)
+    CALL OutFile%WriteData(GenericLandUse%SoilM_AW)
+    CALL OutFile%WriteData(GenericLandUse%SoilM_Oth_P)
+    CALL OutFile%WriteData(GenericLandUse%SoilM_Oth)
+
+  END SUBROUTINE PrintRestartMoistDepths
+
+
+  ! -------------------------------------------------------------
+  ! --- READ SOIL MOISTURE DEPTHS FROM THE RESTART FILE
+  ! -------------------------------------------------------------
+  SUBROUTINE ReadRestartMoistDepths(GenericLandUse,InFile,iStat)
+    CLASS(GenericLandUseType) :: GenericLandUse
+    TYPE(GenericFileType)     :: InFile
+    INTEGER,INTENT(OUT)       :: iStat
+
+    CALL InFile%ReadData(GenericLandUse%SoilM_Precip_P,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    CALL InFile%ReadData(GenericLandUse%SoilM_Precip,iStat)    ;  IF (iStat .EQ. -1) RETURN
+    CALL InFile%ReadData(GenericLandUse%SoilM_AW_P,iStat)      ;  IF (iStat .EQ. -1) RETURN
+    CALL InFile%ReadData(GenericLandUse%SoilM_AW,iStat)        ;  IF (iStat .EQ. -1) RETURN
+    CALL InFile%ReadData(GenericLandUse%SoilM_Oth_P,iStat)     ;  IF (iStat .EQ. -1) RETURN
+    CALL InFile%ReadData(GenericLandUse%SoilM_Oth,iStat)
+
+  END SUBROUTINE ReadRestartMoistDepths
 
 
 END MODULE

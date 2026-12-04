@@ -1579,6 +1579,14 @@ CONTAINS
     
     !Retrieve column titles
     CALL pMdl%GetZBudget_ColumnTitles(iZBudgetType,iZoneID,iZExtent,iElems,iLayers,iZoneIDs,cUnitAR_F,cUnitVL_F,cColTitles_Local,iStat)
+    IF (iStat .NE. 0) RETURN
+
+    !Make sure the titles fit in the return arguments
+    IF (SIZE(cColTitles_Local) .GT. iNCols) THEN
+        CALL DefaultLogger%SetLastMessage_ThreadSafe('Z-Budget column titles do not fit in the arrays provided!',f_iFatal,cModName)
+        iStat = -1
+        RETURN
+    END IF
 
     !Concatenate title array into a string scalar
     CALL StringArray_To_StringScalar(cColTitles_Local,cColTitles_F,iLocArray)
@@ -5761,12 +5769,13 @@ CONTAINS
     !Local variables
     INTEGER :: indx,iPos,iLen
 
-    !Single-pass O(n) direct substring assignment (replaces O(n^2) concatenation)
+    !Single-pass O(n) direct substring assignment (replaces O(n^2) concatenation);
+    !never past the caller's arrays (callers check that the strings fit first)
     cScalar = ''
     iPos = 1
-    DO indx=1,SIZE(cArray)
+    DO indx=1,MIN(SIZE(cArray),SIZE(iLocArray))
         iLocArray(indx) = iPos
-        iLen = LEN_TRIM(cArray(indx))
+        iLen = MIN(LEN_TRIM(cArray(indx)) , LEN(cScalar)-iPos+1)
         IF (iLen .GT. 0) THEN
             cScalar(iPos:iPos+iLen-1) = cArray(indx)(1:iLen)
             iPos = iPos + iLen

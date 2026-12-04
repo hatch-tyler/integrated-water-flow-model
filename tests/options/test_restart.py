@@ -9,13 +9,14 @@ carries from one time step to the next (heads and previous heads, storages,
 subsidence, stream and lake states, soil moisture, unsaturated zone moisture,
 small watershed storages), so November of a restarted run must be November of
 the uninterrupted run:
-
-- groundwater, stream, lake, small watershed and unsaturated zone results, the
-  end of simulation files and every time series text output, exactly;
-- root zone and land and water use results to round-off only: soil moisture is
-  stored as moisture content (depth divided by root depth) and multiplied back
-  on reading.
-
+- RESTART 1: every result, exactly. The root zone data proper store soil
+  moisture as content (depth divided by root depth), and multiplying back is
+  sometimes off in the last bit, so the fork follows the restart data with the
+  moisture depths themselves (official IWFM reads such a file and stops before
+  them; the fork reads an official file without them);
+- RESTART 2 starts over and converts the stored contents with the root depths
+  it reads at BDT, as it must when they change: the end of simulation files and
+  every time series text output exactly, the budgets to round-off.
 Writing the restart file must not change the run that writes it.
 """
 import shutil
@@ -29,9 +30,9 @@ BDT = "09/30/1990_24:00"
 MID = "10/31/1990_24:00"
 END = "11/30/1990_24:00"
 N_SECOND = 30          # days in November
-EXACT_HDF = ["GW.hdf", "GW_ZBud.hdf", "StrmBud.hdf", "StrmNodeBud.hdf", "LakeBud.hdf", "SWShed.hdf",
-             "UnsatZoneBud.hdf", "DiverDetail.hdf", "RZBud_TO.hdf"]
-ROUNDOFF_HDF = ["LWU.hdf", "LWU_TO.hdf", "LWU_ZBud.hdf", "RootZone_ZBud.hdf", "UnsatZone_ZBud.hdf"]
+HDF_OUTPUTS = ["GW.hdf", "GW_ZBud.hdf", "StrmBud.hdf", "StrmNodeBud.hdf", "LakeBud.hdf", "SWShed.hdf",
+               "UnsatZoneBud.hdf", "DiverDetail.hdf", "RZBud_TO.hdf", "RootZone.hdf", "LWU.hdf", "LWU_TO.hdf",
+               "LWU_ZBud.hdf", "RootZone_ZBud.hdf", "UnsatZone_ZBud.hdf"]
 
 
 @pytest.fixture(scope="module")
@@ -113,24 +114,10 @@ def test_final_states_match_uninterrupted_run(full, restarted):
         assert (m.dir / "Results" / name).read_bytes() == (full.dir / "Results" / name).read_bytes(), name
 
 
-@pytest.mark.parametrize("name", EXACT_HDF)
-def test_budgets_match_uninterrupted_run(full, restarted, name):
-    """Every value of the restarted run's budget equals the uninterrupted run's
-    value for the same November time step."""
-    m, _ = restarted
-    da = out.hdf_datasets(full.dir / "Results" / name)
-    db = out.hdf_datasets(m.dir / "Results" / name)
-    bad = []
-    for k, vb in db.items():
-        va = da[k]
-        if va.shape != vb.shape:
-            va = _tail(va, vb.shape[0])
-        if va.shape != vb.shape or not np.array_equal(va, vb):
-            bad.append(k)
-    assert not bad, f"{name}: " + "; ".join(bad[:6])
-
-
-def _roundoff_differences(full, m, name):
+def _differences(full, m, name, tolerance):
+    """Datasets of the HDF output ``name`` of ``m`` that differ from the
+    uninterrupted run's for the same time steps by more than ``tolerance`` times
+    the largest value in the file."""
     da = out.hdf_datasets(full.dir / "Results" / name)
     db = out.hdf_datasets(m.dir / "Results" / name)
     scale = max(np.abs(v).max() for v in da.values() if v.dtype.kind == "f" and v.size)
@@ -141,37 +128,54 @@ def _roundoff_differences(full, m, name):
             va = _tail(va, vb.shape[0])
         if va.shape != vb.shape:
             bad.append(f"{k}: shape {va.shape} vs {vb.shape}")
-        elif vb.dtype.kind == "f" and vb.size:
+        elif vb.dtype.kind != "f" or not vb.size:
+            if not np.array_equal(va, vb):
+                bad.append(k)
+        else:
             err = np.abs(va - vb)
-            if err.max() > 1e-12 * scale:
+            if err.max() > tolerance * scale:
                 i = np.unravel_index(int(np.argmax(err)), err.shape)
                 bad.append(f"{k} at {i}: {va[i]!r} vs {vb[i]!r}")
     return bad
 
 
-@pytest.mark.parametrize("name", ROUNDOFF_HDF)
-def test_land_use_budgets_match_to_roundoff(full, restarted, name):
-    """Root zone flows and storages by land use, to 1e-12 of the largest value in
-    the file (moisture goes through content and back)."""
-    m, _ = restarted
-    bad = _roundoff_differences(full, m, name)
+@pytest.mark.parametrize("name", HDF_OUTPUTS)
+def test_budgets_match_after_restart_from_last_step(full, restarts, name):
+    """RESTART 1: every value of every budget and zone budget equals the
+    uninterrupted run's value for the same November time step, root zone and
+    land and water use included."""
+    m, _ = restarts["restart1"]
+    bad = _differences(full, m, name, 0.0)
     assert not bad, f"{name}: " + "; ".join(bad[:6])
 
 
-def test_root_zone_budget_matches_after_restart_from_bdt(full, restarts):
-    """RESTART 2 recomputes the regional moisture storage from the restored soil
-    moisture before the first time step: RootZone.hdf matches to round-off."""
+MOIST_DEPTHS_TAG = b"RZ MOIST DEPTHS "
+
+
+def test_restart_file_without_moisture_depths(scenarios, full, first_half):
+    """A restart file as official IWFM writes it (the fork's cut before the
+    moisture depths) still restarts the run: the soil moisture comes from the
+    contents, so the root zone budget matches to round-off."""
+    first, _ = first_half
+    data = (first.dir / "IW_Restart_1031.bin").read_bytes()
+    assert data.count(MOIST_DEPTHS_TAG) == 1
+    m = scenarios.model("opt_restart1_official_file")
+    (m.sim / "IW_Restart.bin").write_bytes(data[:data.index(MOIST_DEPTHS_TAG)])
+    m.set_end(END)
+    m.set_main("RESTART", 1)
+    run = m.run()
+    assert run.n_steps == N_SECOND
+    bad = _differences(full, m, "RootZone.hdf", 1e-12)
+    assert not bad, "; ".join(bad[:6])
+
+
+@pytest.mark.parametrize("name", HDF_OUTPUTS)
+def test_budgets_match_after_restart_from_bdt(full, restarts, name):
+    """RESTART 2: budgets to 1e-12 of the largest value in the file (the soil
+    moisture goes through content and back)."""
     m, _ = restarts["restart2"]
-    bad = _roundoff_differences(full, m, "RootZone.hdf")
-    assert not bad, "; ".join(bad[:6])
-
-
-def test_root_zone_budget_matches_after_restart_from_last_step(full, restarts):
-    """RESTART 1: RootZone.hdf of November equals the uninterrupted run's to
-    round-off, including the beginning storage of the first restarted step."""
-    m, _ = restarts["restart1"]
-    bad = _roundoff_differences(full, m, "RootZone.hdf")
-    assert not bad, "; ".join(bad[:6])
+    bad = _differences(full, m, name, 1e-12)
+    assert not bad, f"{name}: " + "; ".join(bad[:6])
 
 
 SUBSIDENCE_REASON = (

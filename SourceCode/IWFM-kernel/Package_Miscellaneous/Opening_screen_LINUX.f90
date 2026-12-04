@@ -112,7 +112,7 @@ CONTAINS
     f_L(f_CopyrightLineNumber)(f_OPEN_SCREEN_LINE_LENGTH:f_OPEN_SCREEN_LINE_LENGTH) = '|'
     
     !Display opening screen
-    CALL DefaultLogger%LogMessage(f_L,f_iMessage,'',Destination=f_iSCREEN,Fmt='(8X,A)')
+    CALL DefaultLogger%LogMessage(f_L,f_iMessage,'',iDestination=f_iSCREEN,cFmt='(8X,A)')
 
   END SUBROUTINE PRINT_SCREEN
 

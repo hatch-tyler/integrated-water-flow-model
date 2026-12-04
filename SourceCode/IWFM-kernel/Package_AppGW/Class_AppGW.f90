@@ -76,6 +76,7 @@ MODULE Class_AppGW
                                           f_iGWComp                                          , &
                                           f_rSmoothMaxP                                      , &
                                           f_rSmoothStepP                                     , &
+                                          DryingNodeFactor                                   , &
                                           f_iAllLocationIDsListed                            , &
                                           f_iLocationType_Subregion                          , &
                                           f_iLocationType_Node                               , &
@@ -1853,6 +1854,31 @@ CONTAINS
     END ASSOCIATE
     
   END SUBROUTINE GetNodalStorages
+
+
+  ! -------------------------------------------------------------
+  ! --- FRACTION OF PUMPING EACH NODE DELIVERS (LESS THAN 1 ONLY AT DRYING NODES) AND ITS DERIVATIVE
+  ! -------------------------------------------------------------
+  SUBROUTINE GetDryingNodeFactors(Stratigraphy,rHeads,rFactor,rdFactor)
+    TYPE(StratigraphyType),INTENT(IN) :: Stratigraphy
+    REAL(8),INTENT(IN)                :: rHeads(:,:)
+    REAL(8),INTENT(OUT)               :: rFactor(:,:),rdFactor(:,:)
+
+    !Local variables
+    INTEGER :: indxNode,indxLayer
+
+    DO indxLayer=1,SIZE(rHeads,DIM=2)
+        DO indxNode=1,SIZE(rHeads,DIM=1)
+            IF (Stratigraphy%ActiveNode(indxNode,indxLayer)) THEN
+                CALL DryingNodeFactor(rHeads(indxNode,indxLayer)-Stratigraphy%BottomElev(indxNode,indxLayer),rFactor(indxNode,indxLayer),rdFactor(indxNode,indxLayer))
+            ELSE
+                rFactor(indxNode,indxLayer)  = 0d0
+                rdFactor(indxNode,indxLayer) = 0d0
+            END IF
+        END DO
+    END DO
+
+  END SUBROUTINE GetDryingNodeFactors
   
 
   ! -------------------------------------------------------------
@@ -5132,7 +5158,8 @@ CONTAINS
     !Local variables
     INTEGER           :: NNodes,iLayer,indxNode,iNodes(1)
     REAL(8)           :: NetElemSourceNode(AppGrid%NNodes),rUpdateRHS(1),rStor(AppGrid%NNodes,Stratigraphy%NLayers) , &
-                         rdStor(AppGrid%NNodes,Stratigraphy%NLayers)
+                         rdStor(AppGrid%NNodes,Stratigraphy%NLayers)                                                  , &
+                         rOutFac(AppGrid%NNodes,Stratigraphy%NLayers),rdOutFac(AppGrid%NNodes,Stratigraphy%NLayers)
     INTEGER,PARAMETER :: iCompIDs(1) = [f_iGWComp]
     
     !Initialize
@@ -5140,7 +5167,10 @@ CONTAINS
     
     !Storage at each node
     CALL AppGW%GetNodalStorages(AppGrid,Stratigraphy,rStor,rdStor)
-    
+
+    !Fraction of pumping a node delivers (less than 1 only at drying nodes)
+    CALL GetDryingNodeFactors(Stratigraphy,AppGW%State%Head,rOutFac,rdOutFac)
+
     !Compute element transmissivities
     CALL ComputeElemTransmissivities(AppGrid,Stratigraphy,AppGW)
     
@@ -5175,7 +5205,7 @@ CONTAINS
     
     !Simulate pumping/recharge
     IF (AppGW%lPumping_Defined)  &
-        CALL AppGW%AppPumping%ComputeRHS(AppGrid,Stratigraphy,rStor,Matrix)
+        CALL AppGW%AppPumping%ComputeRHS(AppGrid,Stratigraphy,rOutFac,Matrix)
     
     !Simulate conversion of gw that is above ground surface to surface flow
     IF (AppGW%lSimulateGWReturnFlow)  &
@@ -5184,7 +5214,7 @@ CONTAINS
     !Simulate boundary conditions (must be the last to be simulated for the entire simulation in case any
     !  specified head b.c. are defined; flow at specified head b.c. is equal to the computed RHS vector entry)
     IF (AppGW%lAppBC_Defined)  &
-        CALL AppGW%AppBC%ComputeRHS(NNodes,AppGW%State%Head,Stratigraphy%BottomElev,rStor,Matrix)
+        CALL AppGW%AppBC%ComputeRHS(NNodes,AppGW%State%Head,Stratigraphy%BottomElev,Matrix)
     
   END SUBROUTINE ComputeRHS
   
@@ -5202,7 +5232,8 @@ CONTAINS
     !Local variables
     INTEGER           :: NNodes,iLayer,indxNode,iNodes(1)
     REAL(8)           :: NetElemSourceNode(AppGrid%NNodes),rUpdateRHS(1),rStor(AppGrid%NNodes,Stratigraphy%NLayers) , &
-                         rdStor(AppGrid%NNodes,Stratigraphy%NLayers)
+                         rdStor(AppGrid%NNodes,Stratigraphy%NLayers)                                                  , &
+                         rOutFac(AppGrid%NNodes,Stratigraphy%NLayers),rdOutFac(AppGrid%NNodes,Stratigraphy%NLayers)
     INTEGER,PARAMETER :: iCompIDs(1) = [f_iGWComp]
     
     !Inform user
@@ -5217,7 +5248,10 @@ CONTAINS
     
     !Storage at each node
     CALL AppGW%GetNodalStorages(AppGrid,Stratigraphy,rStor,rdStor)
-    
+
+    !Fraction of pumping a node delivers (less than 1 only at drying nodes)
+    CALL GetDryingNodeFactors(Stratigraphy,AppGW%State%Head,rOutFac,rdOutFac)
+
     !Compute element transmissivities
     CALL ComputeElemTransmissivities(AppGrid,Stratigraphy,AppGW)
     
@@ -5252,7 +5286,7 @@ CONTAINS
     
     !Simulate pumping/recharge
     IF (AppGW%lPumping_Defined)  &
-        CALL AppGW%AppPumping%Simulate(AppGrid,Stratigraphy,rStor,rdStor,Matrix)
+        CALL AppGW%AppPumping%Simulate(AppGrid,Stratigraphy,rOutFac,rdOutFac,Matrix)
     
     !Simulate conversion of gw that is above ground surface to surface flow
     IF (AppGW%lSimulateGWReturnFlow)  &
@@ -5261,7 +5295,7 @@ CONTAINS
     !Simulate boundary conditions (must be the last to be simulated for the entire simulation in case any
     !  specified head b.c. are defined; flow at specified head b.c. is equal to the computed RHS vector entry)
     IF (AppGW%lAppBC_Defined)  &
-        CALL AppGW%AppBC%Simulate(NNodes,AppGW%State%Head,Stratigraphy%BottomElev,rStor,rdStor,Matrix)
+        CALL AppGW%AppBC%Simulate(NNodes,AppGW%State%Head,Stratigraphy%BottomElev,Matrix)
     
   END SUBROUTINE Simulate
   
