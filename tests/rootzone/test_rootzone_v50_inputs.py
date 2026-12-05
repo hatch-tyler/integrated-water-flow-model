@@ -11,9 +11,12 @@ must hold:
   is that subregion's "Inflow as Surface Runoff";
 - surface flow sent into the lake reaches the lake: the lake budget's runoff
   and return flow are the root zone's, the streams get none;
+- urban runoff and return flow go where the urban file sends them, other
+  land uses' where the root zone file sends them (each once); runoff sent to
+  a subregion with a lake loses the lake's share (xfail);
 - surface flow sent into groundwater (type 5) leaves the soil as percolation:
   urban runoff and return flow are zero and infiltrate; the ag and
-  native/riparian runoff of such elements should too (it is lost: xfail);
+  native/riparian runoff of such elements too;
 - an ag water supply requirement file (AGWDFL) pointed to by every subregion
   sets the subregional ag supply requirement: the file's rate per day;
 - an irrigation target soil moisture file (TRGSMFL) with target 1.0 (of
@@ -112,6 +115,89 @@ def test_urban_runoff_into_another_subregion(scenarios):
     _close(lwu["Ag. Inflow as Surface Runoff (-)"], t1["Ag. Inflow as Surface Runoff"],
            t2["Urban Runoff"].max(), "land and water use budget")
     _assert_balanced(m)
+
+
+def _zone_surface_inflow(m, name, zone):
+    """Inflow as surface runoff into the land uses of a subregion's zone in a Z-Budget file."""
+    import pywfm
+    zb = pywfm.IWFMZBudget(str(m.dir / "Results" / name))
+    try:
+        zb.generate_zone_list_from_file(str(m.dir / "ZBudget" / "ZoneDef_SRs.dat"))
+        z = zb.get_values_for_a_zone(zone)
+        cols = [c for c in z.columns if "Inflow as Surface Runoff" in c]
+        assert cols, (name, list(z.columns))
+        return sum(z[c].to_numpy() for c in cols)
+    finally:
+        zb.close_zbudget_file()
+
+
+@pytest.fixture(scope="module")
+def urban_to_sub1(scenarios):
+    def edit(m):
+        ri.set_v50_urban_destinations(m, {e: (4, 1) for e in _subregion_elements(m, 2)})
+    return _run(scenarios, "urban_to_sub1_z", edit)[0]
+
+
+def test_urban_runoff_into_another_subregion_in_the_zone_budget(urban_to_sub1):
+    """The root zone and land and water use Z-Budgets keep the surface inflow
+    into subregion 1 when only the urban file sends flow to a subregion (the
+    root zone file sends every element's flow to the streams)."""
+    m = urban_to_sub1
+    for name in ("RootZone_ZBud.hdf", "LWU_ZBud.hdf"):
+        assert _zone_surface_inflow(m, name, 1).min() > 0, name
+
+
+@pytest.mark.xfail(strict=True, reason="bug: runoff sent to a subregion is spread as a depth over the "
+                   "subregion's whole grid area (InRunoff = UpstrmRunoff / AppSubregion%Area), lake elements "
+                   "included, so its soils receive only the land-use share (97% in subregion 1) and the rest "
+                   "is lost; the subregional budget reports all of it as received")
+def test_runoff_sent_to_a_subregion_with_a_lake_reaches_its_soils(urban_to_sub1):
+    m = urban_to_sub1
+    sent = _tables(m, "RootZone.hdf")[1]["Urban Runoff"]
+    got = _zone_surface_inflow(m, "RootZone_ZBud.hdf", 1)
+    _close(got, sent, sent.max(), "received", rtol=1e-6)
+
+
+def _stream_totals(m):
+    """Runoff and return flow into all stream reaches (the stream budget has no total)."""
+    tables = _tables(m, "StrmBud.hdf")
+    return {c: sum(t[c] for t in tables) for c in ("Runoff (+)", "Return Flow (+)")}
+
+
+def test_urban_surface_flow_follows_the_urban_file(scenarios):
+    """Urban runoff and return flow go where the urban file sends them, not
+    where the root zone file sends the other land uses' flows: here the root
+    zone file sends every element's flow out of the model and the urban file
+    to the streams, so the streams get the urban flows and nothing else."""
+    def edit(m):
+        ri.set_v50_destinations(m, {int(e): (0, 0) for e in m.elements()[0]})
+
+    m, _, _ = _run(scenarios, "urban_own_dest", edit)
+    rz = _tables(m, "RootZone.hdf")[-1]
+    strm = _stream_totals(m)
+    assert rz["Urban Runoff"].min() > 0 and rz["Urban Net Return Flow"].min() > 0
+    _close(strm["Runoff (+)"], rz["Urban Runoff"], rz["Urban Runoff"].max(), "stream runoff")
+    _close(strm["Return Flow (+)"], rz["Urban Net Return Flow"], rz["Urban Net Return Flow"].max(),
+           "stream return flow")
+
+
+def test_urban_surface_flow_into_the_lake_alone(scenarios):
+    """The urban file sends urban flows into the lake, the root zone file the
+    other land uses' flows into the streams: each gets its own, nothing twice."""
+    def edit(m):
+        ri.set_v50_urban_destinations(m, {int(e): (3, 1) for e in m.elements()[0]})
+
+    m, _, _ = _run(scenarios, "urban_lake", edit)
+    rz = _tables(m, "RootZone.hdf")[-1]
+    strm = _stream_totals(m)
+    lake = _tables(m, "LakeBud.hdf")[-1]
+    other_runoff = rz["Ag. Runoff"] + rz["Native&Riparian Veg. Runoff"]
+    assert rz["Urban Runoff"].min() > 0 and other_runoff.max() > 0
+    _close(lake["Runoff (+)"], rz["Urban Runoff"], rz["Urban Runoff"].max(), "lake runoff")
+    _close(lake["Return Flow (+)"], rz["Urban Net Return Flow"], rz["Urban Net Return Flow"].max(),
+           "lake return flow")
+    _close(strm["Runoff (+)"], other_runoff, other_runoff.max(), "stream runoff")
+    _close(strm["Return Flow (+)"], rz["Ag. Net Return Flow"], other_runoff.max(), "stream return flow")
 
 
 def _all_elements_to(dest):

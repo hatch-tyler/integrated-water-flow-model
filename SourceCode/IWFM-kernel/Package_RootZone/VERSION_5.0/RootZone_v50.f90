@@ -223,6 +223,8 @@ MODULE RootZone_v50
       PROCEDURE,PASS   :: GetPercElement                        => RootZone_v50_GetPercElement
       PROCEDURE,PASS   :: GetFlowsToStreams                     => RootZone_v50_GetFlowsToStreams
       PROCEDURE,PASS   :: GetFlowsToLakes                       => RootZone_v50_GetFlowsToLakes
+      PROCEDURE,PASS   :: GetSurfaceFlowDestinations            => RootZone_v50_GetSurfaceFlowDestinations
+      PROCEDURE,PASS   :: GetSurfaceFlowDestinationTypes        => RootZone_v50_GetSurfaceFlowDestinationTypes
       PROCEDURE,PASS   :: GetRatio_DestSupplyToRegionSupply_Ag  => RootZone_v50_GetRatio_DestSupplyToRegionSupply_Ag
       PROCEDURE,PASS   :: GetRatio_DestSupplyToRegionSupply_Urb => RootZone_v50_GetRatio_DestSupplyToRegionSupply_Urb
       PROCEDURE,PASS   :: SetLakeElemFlag                       => RootZone_v50_SetLakeElemFlag
@@ -798,7 +800,7 @@ CONTAINS
     END ASSOCIATE
     
     !Are there any flows from elements to subregions?
-    lElemFlowToSubregions = SIZE(RootZone%ElemFlowToSubregions) .GT. 0
+    lElemFlowToSubregions = SurfaceFlowToSubregions(RootZone)
     
     !Land and water use zone budget HDF5 output file
     IF (cLWUZBudFile .NE. '') THEN
@@ -4196,18 +4198,24 @@ CONTAINS
               ReturnFlow(iStrmNode)   = ReturnFlow(iStrmNode)   + pAg%ReturnFlow(iSoil,iRegion) * pAgArea(iElem)
           END IF
           
-          !Flows from urban lands
-          IF (lUrban_Defined) THEN
-              DirectRunoff(iStrmNode) = DirectRunoff(iStrmNode) + pUrban%Runoff(iSoil,iRegion) * pUrbanArea(iElem)
-              ReturnFlow(iStrmNode)   = ReturnFlow(iStrmNode)   + pUrban%ReturnFlow(iSoil,iRegion) * pUrbanArea(iElem)
-          END IF
-          
           !Flows from native/riparian veg
           IF (lNVRV_Defined) &
               DirectRunoff(iStrmNode) = DirectRunoff(iStrmNode) + pNV%Runoff(iSoil,iRegion) * pNVArea(iElem) &
                                                                 + pRV%Runoff(iSoil,iRegion) * pRVArea(iElem)
         
         END DO
+        
+        !Flows from urban lands go where the urban data file sends them
+        IF (lUrban_Defined) THEN
+            DO indx=1,SIZE(RootZone%UrbanRootZone%ElemToStreams)
+                iElem     = RootZone%UrbanRootZone%ElemToStreams(indx)%iElement
+                iStrmNode = RootZone%UrbanRootZone%ElemToStreams(indx)%iDest
+                iSoil     = pSoilType(iElem)
+                iRegion   = AppGrid%AppElement(iElem)%Subregion
+                DirectRunoff(iStrmNode) = DirectRunoff(iStrmNode) + pUrban%Runoff(iSoil,iRegion) * pUrbanArea(iElem)
+                ReturnFlow(iStrmNode)   = ReturnFlow(iStrmNode)   + pUrban%ReturnFlow(iSoil,iRegion) * pUrbanArea(iElem)
+            END DO
+        END IF
     END ASSOCIATE
     
   END SUBROUTINE RootZone_v50_GetFlowsToStreams
@@ -4262,21 +4270,108 @@ CONTAINS
               ReturnFlow(iLake)   = ReturnFlow(iLake)   + pAg%ReturnFlow(iSoil,iRegion) * pAgArea(iElem)
             END IF
             
-            !Flows from urban lands
-            IF (lUrban_Defined) THEN
-                DirectRunoff(iLake) = DirectRunoff(iLake) + pUrban%Runoff(iSoil,iRegion) * pUrbanArea(iElem)
-                ReturnFlow(iLake)   = ReturnFlow(iLake)   + pUrban%ReturnFlow(iSoil,iRegion) * pUrbanArea(iElem)
-            END IF
-            
             !Flows from native/riparian veg
             IF (lNVRV_Defined) &
                 DirectRunoff(iLake) = DirectRunoff(iLake) + pNV%Runoff(iSoil,iRegion) * pNVArea(iElem) &
                                                           + pRV%Runoff(iSoil,iRegion) * pRVArea(iElem)
             
         END DO
+        
+        !Flows from urban lands go where the urban data file sends them
+        IF (lUrban_Defined) THEN
+            DO indx=1,SIZE(RootZone%UrbanRootZone%ElemToLakes)
+                iElem   = RootZone%UrbanRootZone%ElemToLakes(indx)%iElement
+                iLake   = RootZone%UrbanRootZone%ElemToLakes(indx)%iDest
+                iSoil   = pSoilType(iElem)
+                iRegion = AppGrid%AppElement(iElem)%Subregion
+                DirectRunoff(iLake) = DirectRunoff(iLake) + pUrban%Runoff(iSoil,iRegion) * pUrbanArea(iElem)
+                ReturnFlow(iLake)   = ReturnFlow(iLake)   + pUrban%ReturnFlow(iSoil,iRegion) * pUrbanArea(iElem)
+            END DO
+        END IF
     END ASSOCIATE
         
   END SUBROUTINE RootZone_v50_GetFlowsToLakes
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET SURFACE FLOW DESTINATIONS
+  ! --- (urban flows go where the urban data file sends them, other flows where
+  ! ---  the root zone data file sends them)
+  ! -------------------------------------------------------------
+  SUBROUTINE RootZone_v50_GetSurfaceFlowDestinations(RootZone,iLUType,NElements,Dest)
+    CLASS(RootZone_v50_Type),TARGET,INTENT(IN) :: RootZone
+    INTEGER,INTENT(IN)                         :: iLUType,NElements
+    INTEGER,INTENT(OUT)                        :: Dest(NElements)
+    
+    !Local variables
+    INTEGER :: DestTypes(NElements)
+    
+    IF (iLUType .EQ. f_iLandUse_Urb  .AND.  RootZone%Flags%lUrban_Defined) THEN
+        ASSOCIATE (pUrban => RootZone%UrbanRootZone)
+            CALL SurfaceFlowDestinations(pUrban%ElemToOutside,pUrban%ElemToStreams,pUrban%ElemToLakes,pUrban%ElemToSubregions,pUrban%ElemToGW,Dest,DestTypes)
+        END ASSOCIATE
+    ELSE
+        CALL SurfaceFlowDestinations(RootZone%ElemFlowToOutside,RootZone%ElemFlowToStreams,RootZone%ElemFlowToLakes,RootZone%ElemFlowToSubregions,RootZone%ElemFlowToGW,Dest,DestTypes)
+    END IF
+    
+  END SUBROUTINE RootZone_v50_GetSurfaceFlowDestinations
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET SURFACE FLOW DESTINATION TYPES
+  ! -------------------------------------------------------------
+  SUBROUTINE RootZone_v50_GetSurfaceFlowDestinationTypes(RootZone,iLUType,NElements,DestTypes)
+    CLASS(RootZone_v50_Type),TARGET,INTENT(IN) :: RootZone
+    INTEGER,INTENT(IN)                         :: iLUType,NElements
+    INTEGER,INTENT(OUT)                        :: DestTypes(NElements)
+    
+    !Local variables
+    INTEGER :: Dest(NElements)
+    
+    IF (iLUType .EQ. f_iLandUse_Urb  .AND.  RootZone%Flags%lUrban_Defined) THEN
+        ASSOCIATE (pUrban => RootZone%UrbanRootZone)
+            CALL SurfaceFlowDestinations(pUrban%ElemToOutside,pUrban%ElemToStreams,pUrban%ElemToLakes,pUrban%ElemToSubregions,pUrban%ElemToGW,Dest,DestTypes)
+        END ASSOCIATE
+    ELSE
+        CALL SurfaceFlowDestinations(RootZone%ElemFlowToOutside,RootZone%ElemFlowToStreams,RootZone%ElemFlowToLakes,RootZone%ElemFlowToSubregions,RootZone%ElemFlowToGW,Dest,DestTypes)
+    END IF
+    
+  END SUBROUTINE RootZone_v50_GetSurfaceFlowDestinationTypes
+  
+  
+  ! -------------------------------------------------------------
+  ! --- SURFACE FLOW DESTINATION AND ITS TYPE AT EACH ELEMENT FROM THE LISTS
+  ! --- OF ELEMENTS SENDING FLOW TO EACH KIND OF DESTINATION
+  ! -------------------------------------------------------------
+  SUBROUTINE SurfaceFlowDestinations(iToOutside,ToStreams,ToLakes,ToSubregions,iToGW,Dest,DestTypes)
+    INTEGER,INTENT(IN)                         :: iToOutside(:),iToGW(:)
+    TYPE(ElemSurfaceFlowToDestType),INTENT(IN) :: ToStreams(:),ToLakes(:),ToSubregions(:)
+    INTEGER,INTENT(OUT)                        :: Dest(:),DestTypes(:)
+    
+    Dest      = 0
+    DestTypes = f_iFlowDest_Outside
+    
+    !To outside
+    Dest(iToOutside)      = 0
+    DestTypes(iToOutside) = f_iFlowDest_Outside
+    
+    !To stream nodes
+    Dest(ToStreams%iElement)      = ToStreams%iDest
+    DestTypes(ToStreams%iElement) = f_iFlowDest_StrmNode
+    
+    !To lakes
+    Dest(ToLakes%iElement)      = ToLakes%iDest
+    DestTypes(ToLakes%iElement) = f_iFlowDest_Lake
+    
+    !To subregions
+    Dest(ToSubregions%iElement)      = ToSubregions%iDest
+    DestTypes(ToSubregions%iElement) = f_iFlowDest_Subregion
+    
+    !To groundwater at the same element
+    Dest(iToGW)      = iToGW
+    DestTypes(iToGW) = f_iFlowDest_GWElement
+    
+  END SUBROUTINE SurfaceFlowDestinations
 
   
   
@@ -5157,7 +5252,7 @@ CONTAINS
             rAgPump(indxElem,1)   = SafeDivide(RootZone%WaterSupply(iRegion)%Pumping_Ag,RootZone%AgRootZone%SubregionalArea(iRegion)) * rAgArea(indxElem,1)              !Ag pumping
             rAgDiver(indxElem,1)  = SafeDivide(RootZone%WaterSupply(iRegion)%Diversion_Ag,RootZone%AgRootZone%SubregionalArea(iRegion)) * rAgArea(indxElem,1)            !Ag diversion
             rAgShort(indxElem,1)  = rAgSupReq(indxElem,1) - rAgPump(indxElem,1) - rAgDiver(indxElem,1)                                                         !Ag supply shortage
-            IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) THEN                                                                                               
+            IF (SurfaceFlowToSubregions(RootZone)) THEN                                                                                               
                 rAgSrfcInflow(indxElem,1) = RootZone%WaterSupply(iRegion)%UpstrmRunoff / AppGrid%AppSubregion(iRegion)%Area * rAgArea(indxElem,1)              !Surface inflow as runoff into ag areas 
                 rAgShort(indxElem,1)      = rAgShort(indxElem,1) - rAgSrfcInflow(indxElem,1)                                                                   !Adjust ag shortage
             END IF                                                                                                                                             
@@ -5173,7 +5268,7 @@ CONTAINS
             rUrbPump(indxElem,1)   = RootZone%WaterSupply(iRegion)%Pumping_Urb * rElemFrac                                                          !Urban pumping
             rUrbDiver(indxElem,1)  = RootZone%WaterSupply(iRegion)%Diversion_Urb * rElemFrac                                                        !Urban diversion
             rUrbShort(indxElem,1)  = rUrbSupReq(indxElem,1) - rUrbPump(indxElem,1) - rUrbDiver(indxElem,1)                                          !Urban supply shortage
-            IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) THEN
+            IF (SurfaceFlowToSubregions(RootZone)) THEN
                 rUrbSrfcInflow(indxElem,1) = RootZone%WaterSupply(iRegion)%UpstrmRunoff /AppGrid%AppSubregion(iRegion)%Area * rUrbArea(indxElem,1)  !Surface inflow as runoff into urban areas 
                 rUrbShort(indxElem,1)      = rUrbShort(indxElem,1) - rUrbSrfcInflow(indxElem,1)                                                     !Adjust urban shortage
             END IF
@@ -5186,7 +5281,7 @@ CONTAINS
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,3,iLayer,rAgSupReq)           !Ag supply requirement
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,4,iLayer,rAGPump)             !Ag pumping
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,5,iLayer,rAgDiver)            !Ag diversion
-    IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) &                                               !Ag inflow as surface runoff
+    IF (SurfaceFlowToSubregions(RootZone)) &                                               !Ag inflow as surface runoff
         CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,6,iLayer,rAgSrfcInflow)   
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,7,iLayer,rAgShort)            !Ag shortage
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,8,iLayer,rETAW)               !ETAW
@@ -5196,7 +5291,7 @@ CONTAINS
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,12,iLayer,rUrbSupReq)         !Urban supply requirement
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,13,iLayer,rUrbPump)           !Urban pumping
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,14,iLayer,rUrbDiver)          !Urban diversion
-    IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) &                                               !Urban inflow as surface runoff
+    IF (SurfaceFlowToSubregions(RootZone)) &                                               !Urban inflow as surface runoff
         CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,15,iLayer,rUrbSrfcInflow)       
     CALL RootZone%LWUZoneBudRawFile%WriteData(NLayers,f_iElemDataType,16,iLayer,rUrbShort)          !Urban shortage
         
@@ -5223,7 +5318,7 @@ CONTAINS
     LOGICAL                                :: lElemToElemFlows_Defined
     
     !Initialize
-    IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) THEN
+    IF (SurfaceFlowToSubregions(RootZone)) THEN
         lElemToElemFlows_Defined = .TRUE.
     ELSE
         lElemToElemFlows_Defined = .FALSE.
@@ -5315,7 +5410,7 @@ CONTAINS
             rNVRVPotET(indxElem,1)     = SafeDivide(RootZone%NVRVRootZone%RegionETPot_NV(iRegion),RootZone%NVRVRootZone%SubregionalArea_NV(iRegion)) * rNVArea(indxElem,1)  &                  !Native and riparian potential ET
                                        + SafeDivide(RootZone%NVRVRootZone%RegionETPot_RV(iRegion),RootZone%NVRVRootZone%SubregionalArea_RV(iRegion)) * rRVArea(indxElem,1)                                             
             rNVRVPrecip(indxElem,1)    = RootZone%SoilRegionPrecip(iSoil,iRegion) * (rNVArea(indxElem,1)+rRVArea(indxElem,1))                                                        !Native and riparian precip
-            IF (SIZE(RootZone%ElemFlowToSubregions) .GT. 0) &                                                                                                                        !Surface inflow as runoff into native and riparian veg areas
+            IF (SurfaceFlowToSubregions(RootZone)) &                                                                                                                        !Surface inflow as runoff into native and riparian veg areas
                 rNVRVSrfcInflow(indxElem,1) = RootZone%WaterSupply(iRegion)%UpstrmRunoff / AppGrid%AppSubregion(iRegion)%Area * (rNVArea(indxElem,1)+rRVArea(indxElem,1))                                                                           
             rNVRVRunoff(indxElem,1)    = RootZone%NVRVRootZone%NativeVeg%Runoff(iSoil,iRegion) * rNVArea(indxElem,1)   &                                                             !Native and riparian runoff
                                        + RootZone%NVRVRootZone%RiparianVeg%Runoff(iSoil,iRegion) * rRVArea(indxElem,1)                                                                                     
@@ -6467,6 +6562,21 @@ CONTAINS
     RReturn(NRegions+1) = SUM(RReturn(1:NRegions))
     
   END FUNCTION RegionalReturn
+  
+  
+  ! -------------------------------------------------------------
+  ! --- IS SURFACE FLOW FROM ANY ELEMENT SENT TO A SUBREGION?
+  ! --- (by the root zone data file, or for urban flows by the urban data file)
+  ! -------------------------------------------------------------
+  PURE FUNCTION SurfaceFlowToSubregions(RootZone) RESULT(lToSubregions)
+    CLASS(RootZone_v50_Type),INTENT(IN) :: RootZone
+    LOGICAL                             :: lToSubregions
+    
+    lToSubregions = SIZE(RootZone%ElemFlowToSubregions) .GT. 0
+    IF (lToSubregions) RETURN
+    IF (RootZone%Flags%lUrban_Defined) lToSubregions = SIZE(RootZone%UrbanRootZone%ElemToSubregions) .GT. 0
+    
+  END FUNCTION SurfaceFlowToSubregions
   
   ! -------------------------------------------------------------
   ! --- AG AND NATIVE/RIPARIAN SURFACE FLOW AT AN ELEMENT
