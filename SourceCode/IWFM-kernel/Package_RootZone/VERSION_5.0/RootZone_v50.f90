@@ -3575,6 +3575,12 @@ CONTAINS
             rInfilt(indxElem) = rInfilt(indxElem) + RootZone%NVRVRootZone%NativeVeg%PrecipInfilt(iSoil,iRegion) + RootZone%NVRVRootZone%RiparianVeg%PrecipInfilt(iSoil,iRegion)
     END DO
     
+    !Add ag and native/riparian surface flows going into gw
+    DO indx=1,SIZE(RootZone%ElemFlowToGW)
+        iElem          = RootZone%ElemFlowToGW(indx)
+        rInfilt(iElem) = rInfilt(iElem) + AgNVRVSurfaceFlowAtElem(RootZone,iElem,iElemRegion(iElem))
+    END DO
+
     !Add urban surface flows going into gw
     IF (.NOT. RootZone%Flags%lUrban_Defined) RETURN
     DO indx=1,SIZE(RootZone%UrbanRootZone%ElemToGW)
@@ -4060,7 +4066,13 @@ CONTAINS
                                                                         + (pNVRV%RiparianVeg%Perc(iSoil,iRegion) + pNVRV%RiparianVeg%PercCh(iSoil,iRegion)) * pNVRV%ElementalArea_RV(indxElem) 
 
         END DO
-        
+
+        !Include ag and native/riparian surface flows in perc if they go to groundwater
+        DO indx=1,SIZE(RootZone%ElemFlowToGW)
+            iElem        = RootZone%ElemFlowToGW(indx)
+            rPerc(iElem) = rPerc(iElem) + AgNVRVSurfaceFlowAtElem(RootZone,iElem,iElemRegions(iElem))
+        END DO
+
         !Include urban surface runoff in perc if it goes to groundwater
         IF (pFlags%lUrban_Defined) THEN
             DO indx=1,SIZE(pUrbElemToGW)
@@ -4117,8 +4129,11 @@ CONTAINS
 
     !Native and riparian vegetation areas
     IF (RootZone%Flags%lNVRV_Defined) Perc = Perc + (RootZone%NVRVRootZone%NativeVeg%Perc(iSoil,iRegion)   + RootZone%NVRVRootZone%NativeVeg%PercCh(iSoil,iRegion)) * RootZone%NVRVRootZone%ElementalArea_NV(iElem)   &
-                                                  + (RootZone%NVRVRootZone%RiparianVeg%Perc(iSoil,iRegion) + RootZone%NVRVRootZone%RiparianVeg%PercCh(iSoil,iRegion)) * RootZone%NVRVRootZone%ElementalArea_RV(iElem) 
-    
+                                                  + (RootZone%NVRVRootZone%RiparianVeg%Perc(iSoil,iRegion) + RootZone%NVRVRootZone%RiparianVeg%PercCh(iSoil,iRegion)) * RootZone%NVRVRootZone%ElementalArea_RV(iElem)
+
+    !Include ag and native/riparian surface flows in perc if they go to groundwater
+    IF (LocateInList(iElem,RootZone%ElemFlowToGW) .GT. 0) Perc = Perc + AgNVRVSurfaceFlowAtElem(RootZone,iElem,iRegion)
+
     !Include urban surface runoff in perc if it goes to groundwater
     IF (RootZone%Flags%lUrban_Defined) THEN
         IF (RootZone%UrbanRootZone%ElementalArea(iElem) .EQ. 0.0) RETURN
@@ -5339,6 +5354,19 @@ CONTAINS
         END IF
     END DO
     
+    !Update ag and native/riparian infiltration and perc for those elements that surface flows go into groundwater
+    DO indxElem=1,SIZE(RootZone%ElemFlowToGW)
+        iElem = RootZone%ElemFlowToGW(indxElem)
+        IF (RootZone%Flags%lAg_Defined) THEN
+            rAgInfilt(iElem,1) = rAgInfilt(iElem,1) + rAgRunoff(iElem,1) + rAgReturn(iElem,1)
+            rAgDP(iElem,1)     = rAgDP(iElem,1) + rAgRunoff(iElem,1) + rAgReturn(iElem,1)
+        END IF
+        IF (RootZone%Flags%lNVRV_Defined) THEN
+            rNVRVInfilt(iElem,1) = rNVRVInfilt(iElem,1) + rNVRVRunoff(iElem,1)
+            rNVRVDP(iElem,1)     = rNVRVDP(iElem,1) + rNVRVRunoff(iElem,1)
+        END IF
+    END DO
+
     !Update urban infiltration and perc for those elements that surface flows go into groundwater
     IF (RootZone%Flags%lUrban_Defined) THEN
         DO indxElem=1,SIZE(RootZone%UrbanRootZone%ElemToGW)
@@ -6163,6 +6191,9 @@ CONTAINS
       
     END SELECT
     
+    !Ag and native/riparian surface flows that go into groundwater are percolation
+    CALL AddAgNVRVSurfaceFlowToGW(AppGrid,RootZone,LUIndex,1d0,.TRUE.,.TRUE.,RPerc)
+    
     !Model-wide percolation
     RPerc(NRegions+1) = SUM(RPerc(1:NRegions))
 
@@ -6222,6 +6253,9 @@ CONTAINS
           END IF
       
     END SELECT
+    
+    !Ag and native/riparian surface flows that go into groundwater infiltrate
+    CALL AddAgNVRVSurfaceFlowToGW(AppGrid,RootZone,LUIndex,1d0,.TRUE.,.TRUE.,RInfilt)
     
     !Model-wide infiltration
     RInfilt(NRegions+1) = SUM(RInfilt(1:NRegions))
@@ -6367,6 +6401,9 @@ CONTAINS
       
     END SELECT
           
+    !Ag and native/riparian runoff that goes into groundwater is not runoff
+    CALL AddAgNVRVSurfaceFlowToGW(AppGrid,RootZone,LUIndex,-1d0,.TRUE.,.FALSE.,RRunoff)
+          
     !Accumulate to entire domain
     RRunoff(NRegions+1) = SUM(RRunoff(1:NRegions))
     
@@ -6423,10 +6460,80 @@ CONTAINS
         
     END SELECT
           
+    !Ag return flow that goes into groundwater is not return flow
+    CALL AddAgNVRVSurfaceFlowToGW(AppGrid,RootZone,LUIndex,-1d0,.FALSE.,.TRUE.,RReturn)
+          
     !Accumulate to entire domain
     RReturn(NRegions+1) = SUM(RReturn(1:NRegions))
     
   END FUNCTION RegionalReturn
+  
+  ! -------------------------------------------------------------
+  ! --- AG AND NATIVE/RIPARIAN SURFACE FLOW AT AN ELEMENT
+  ! --- (ag runoff and return flow, native and riparian runoff; for elements
+  ! ---  whose surface flow goes into groundwater)
+  ! -------------------------------------------------------------
+  FUNCTION AgNVRVSurfaceFlowAtElem(RootZone,iElem,iRegion) RESULT(rFlow)
+    CLASS(RootZone_v50_Type),INTENT(IN) :: RootZone
+    INTEGER,INTENT(IN)                  :: iElem,iRegion
+    REAL(8)                             :: rFlow
+    
+    !Local variables
+    INTEGER :: iSoil
+    
+    rFlow = 0.0
+    iSoil = RootZone%ElemSoilType(iElem)
+    
+    IF (RootZone%Flags%lAg_Defined) &
+        rFlow = (RootZone%AgRootZone%AgData%Runoff(iSoil,iRegion) + RootZone%AgRootZone%AgData%ReturnFlow(iSoil,iRegion)) * RootZone%AgRootZone%ElementalArea(iElem)
+    
+    IF (RootZone%Flags%lNVRV_Defined) &
+        rFlow = rFlow + RootZone%NVRVRootZone%NativeVeg%Runoff(iSoil,iRegion)   * RootZone%NVRVRootZone%ElementalArea_NV(iElem)  &
+                      + RootZone%NVRVRootZone%RiparianVeg%Runoff(iSoil,iRegion) * RootZone%NVRVRootZone%ElementalArea_RV(iElem)
+    
+  END FUNCTION AgNVRVSurfaceFlowAtElem
+  
+  
+  ! -------------------------------------------------------------
+  ! --- ADD rFact TIMES THE AG OR NATIVE/RIPARIAN SURFACE FLOWS THAT GO INTO 
+  ! --- GROUNDWATER TO SUBREGIONAL VALUES OF A LAND USE
+  ! --- (runoff with lRunoff, return flow with lReturn; urban surface flows into
+  ! ---  groundwater are handled with the urban lands' own destinations)
+  ! -------------------------------------------------------------
+  SUBROUTINE AddAgNVRVSurfaceFlowToGW(AppGrid,RootZone,LUIndex,rFact,lRunoff,lReturn,RValue)
+    TYPE(AppGridType),INTENT(IN)       :: AppGrid
+    TYPE(RootZone_v50_Type),INTENT(IN) :: RootZone
+    INTEGER,INTENT(IN)                 :: LUIndex
+    REAL(8),INTENT(IN)                 :: rFact
+    LOGICAL,INTENT(IN)                 :: lRunoff,lReturn
+    REAL(8),INTENT(INOUT)              :: RValue(:)
+    
+    !Local variables
+    INTEGER :: indx,iElem,iSoil,iRegion
+    REAL(8) :: rFlow
+    
+    DO indx=1,SIZE(RootZone%ElemFlowToGW)
+        iElem   = RootZone%ElemFlowToGW(indx)
+        iSoil   = RootZone%ElemSoilType(iElem)
+        iRegion = AppGrid%AppElement(iElem)%Subregion
+        rFlow   = 0.0
+        SELECT CASE (LUIndex)
+            CASE (f_iLandUse_Ag)
+                IF (.NOT. RootZone%Flags%lAg_Defined) RETURN
+                IF (lRunoff) rFlow = RootZone%AgRootZone%AgData%Runoff(iSoil,iRegion)
+                IF (lReturn) rFlow = rFlow + RootZone%AgRootZone%AgData%ReturnFlow(iSoil,iRegion)
+                rFlow = rFlow * RootZone%AgRootZone%ElementalArea(iElem)
+            CASE (f_iLandUse_NVRV)
+                IF (.NOT. RootZone%Flags%lNVRV_Defined) RETURN
+                IF (lRunoff) rFlow = RootZone%NVRVRootZone%NativeVeg%Runoff(iSoil,iRegion)   * RootZone%NVRVRootZone%ElementalArea_NV(iElem)  &
+                                   + RootZone%NVRVRootZone%RiparianVeg%Runoff(iSoil,iRegion) * RootZone%NVRVRootZone%ElementalArea_RV(iElem)
+            CASE DEFAULT
+                RETURN
+        END SELECT
+        RValue(iRegion) = RValue(iRegion) + rFact * rFlow
+    END DO
+    
+  END SUBROUTINE AddAgNVRVSurfaceFlowToGW
 
 
   ! -------------------------------------------------------------

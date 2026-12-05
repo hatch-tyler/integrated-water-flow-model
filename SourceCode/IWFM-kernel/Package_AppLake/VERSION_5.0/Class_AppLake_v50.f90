@@ -146,7 +146,7 @@ CONTAINS
     CHARACTER(LEN=ModNameLen+30) :: ThisProcedure = ModName // 'AppLake_v50_SetStaticComponent'
     INTEGER                      :: NLakes,ErrorCode,indxLake,DummyArray(5),ID,iDestType,NElements, &
                                     indxElem,iDestID,iElem,indxLake1,iElemIDs(AppGrid%NElements),   &
-                                    iDest
+                                    iDest,iNode
     INTEGER,ALLOCATABLE          :: iElems_Work(:),iLakeIDs(:)
     INTEGER,PARAMETER            :: f_iDestTypes(3) = [f_iFlowDest_Outside , f_iFlowDest_StrmNode , f_iFlowDest_Lake]
     CHARACTER(:),ALLOCATABLE     :: cVersion
@@ -255,6 +255,16 @@ CONTAINS
        
         !Lake node areas
         CALL AppLake%Lakes(indxLake)%ComputeLakeNodeAreas(AppGrid)
+        
+        !Every lake node needs an active aquifer layer to exchange water with
+        DO indxElem=1,SIZE(AppLake%Lakes(indxLake)%Nodes)
+            iNode = AppLake%Lakes(indxLake)%Nodes(indxElem)
+            IF (Stratigraphy%TopActiveLayer(iNode) .LT. 1) THEN
+                CALL AppLake%Logger%SetLastMessage('Groundwater node '//TRIM(IntToText(AppGrid%AppNode(iNode)%ID))//' under lake '//TRIM(IntToText(AppLake%Lakes(indxLake)%ID))//' has no active aquifer layer!',f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
+        END DO
         
         !Add GW nodes to LakeGWConnector
         CALL LakeGWConnector%AddGWNodes(indxLake,AppLake%Lakes(indxLake)%Elements,AppGrid,Stratigraphy)

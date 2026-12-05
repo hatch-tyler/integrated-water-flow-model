@@ -682,6 +682,11 @@ CONTAINS
                     RETURN
                 END IF
                 iLayers(1) = Stratigraphy%TopActiveLayer(iGWNodes(1))
+                IF (iLayers(1) .LT. 1) THEN
+                    CALL AppStream%Logger%SetLastMessage('Groundwater node '//TRIM(IntToText(iGWNodeIDs(iGWNodes(1))))//' listed in stream reach '//TRIM(IntToText(pReach%ID))//' ('//TRIM(pReach%cName)//') for stream node '//TRIM(IntToText(iStrmNodeID))//' has no active aquifer layer!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 
                 !Figure out the number of gw nodes associated with the stream node
                 ALineWork = ADJUSTL(ALine)
@@ -727,6 +732,11 @@ CONTAINS
                             RETURN
                         END IF
                         iLayers(indx) = Stratigraphy%TopActiveLayer(iGWNodes(indx))
+                        IF (iLayers(indx) .LT. 1) THEN
+                            CALL AppStream%Logger%SetLastMessage('Groundwater node '//TRIM(IntToText(iGWNodeIDs(iGWNodes(indx))))//' listed in stream reach '//TRIM(IntToText(pReach%ID))//' ('//TRIM(pReach%cName)//') for stream node '//TRIM(IntToText(iStrmNodeID))//' has no active aquifer layer!',f_iFatal,ThisProcedure)
+                            iStat = -1
+                            RETURN
+                        END IF
                     END DO
                     
                     !Make sure that gw nodes follow element edges and calculate lengths associated with each gw node along the cross-section

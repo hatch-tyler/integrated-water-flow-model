@@ -572,17 +572,19 @@ CASES.update({
                           "General head boundary node 262 in layer 2 is an inactive node!"),
     "cghb_inactive_node": (_seq(INACTIVE, _cghb([(262, 2) + CGHB_ROW[2:]])),
                            "Constrained general head boundary node 262 in layer 2 is an inactive node!"),
-    "elem_pump_all_nodes_inactive": (_inactive([76, 77, 97, 98], layers=(1, 2)),
+    # element 134 (nodes 140, 141, 161, 162) has pumping and no stream or lake node
+    "elem_pump_all_nodes_inactive": (_inactive([140, 141, 161, 162], layers=(1, 2)),
                                      "Above elements for pumping have all their surrounding nodes inactive!"),
+    # a node with no active layer under a stream or lake node had its layer
+    # looked up as -1 and read out of bounds (a crash with one OpenMP thread)
+    "strm_node_no_active_layer": (_inactive([97], layers=(1, 2)),
+                                  "for stream node 19 has no active aquifer layer!"),
+    "lake_node_no_active_layer": (_inactive([178], layers=(1, 2)),
+                                  "Groundwater node 178 under lake 1 has no active aquifer layer!"),
 })
 
 
-XFAIL = {
-    "elem_pump_all_nodes_inactive": pytest.mark.xfail(
-        strict=True, reason="bug: a node whose layers all have zero thickness crashes the model load "
-                            "(access violation after the lake component is registered with the matrix) "
-                            "instead of the message about pumping at elements with only inactive nodes"),
-}
+XFAIL = {}
 
 
 @pytest.mark.parametrize("case", [pytest.param(c, marks=XFAIL[c]) if c in XFAIL else c

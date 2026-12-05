@@ -951,6 +951,11 @@ CONTAINS
                     RETURN
                 END IF
                 iLayers(1) = Stratigraphy%TopActiveLayer(iGWNodes(1))
+                IF (iLayers(1) .LT. 1) THEN
+                    CALL AppStream%Logger%SetLastMessage('Groundwater node '//TRIM(IntToText(iGWNodeIDs(iGWNodes(1))))//' listed in stream reach '//TRIM(IntToText(pReach%ID))//' ('//TRIM(pReach%cName)//') for stream node '//TRIM(IntToText(iStrmNodeID))//' has no active aquifer layer!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 
                 !Read the rest of the gw nodes and compile layer information
                 DO indx=1,99
@@ -965,6 +970,11 @@ CONTAINS
                         RETURN
                     END IF
                     iLayers(nGWNodes)  = Stratigraphy%TopActiveLayer(iGWNodes(nGWNodes))
+                    IF (iLayers(nGWNodes) .LT. 1) THEN
+                        CALL AppStream%Logger%SetLastMessage('Groundwater node '//TRIM(IntToText(iGWNodeIDs(iGWNodes(nGWNodes))))//' listed in stream reach '//TRIM(IntToText(pReach%ID))//' ('//TRIM(pReach%cName)//') for stream node '//TRIM(IntToText(iStrmNodeID))//' has no active aquifer layer!',f_iFatal,ThisProcedure)
+                        iStat = -1
+                        RETURN
+                    END IF
                 END DO
                           
                 !Store gw nodes and layers 

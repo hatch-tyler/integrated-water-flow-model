@@ -931,6 +931,11 @@ CONTAINS
                 
                 !Top active aquifer layer at stream node
                 iLayers(indxStrmNode) = Stratigraphy%TopActiveLayer(iGWNodes(indxStrmNode))
+                IF (iLayers(indxStrmNode) .LT. 1) THEN
+                    CALL AppStream%Logger%SetLastMessage('Groundwater node '//TRIM(IntToText(iGWNodeIDs(iGWNodes(indxStrmNode))))//' listed in stream reach '//TRIM(IntToText(pReach%ID))//' ('//TRIM(pReach%cName)//') for stream node '//TRIM(IntToText(iStrmNodeID))//' has no active aquifer layer!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
             END DO
         END ASSOCIATE
     END DO

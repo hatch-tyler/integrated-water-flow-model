@@ -153,9 +153,6 @@ def test_urban_surface_flow_into_groundwater(into_gw):
     _assert_balanced(m)
 
 
-@pytest.mark.xfail(strict=True, reason="root zone v5.0 accepts surface flow destination type 5 (groundwater) for "
-                                       "elements but routes only the urban surface flow into groundwater: the ag "
-                                       "and native/riparian runoff of those elements goes nowhere")
 def test_all_surface_flow_into_groundwater_is_kept(into_gw):
     """With every element's surface flow sent into groundwater, the water the
     root zone loses as runoff and return flow must reach groundwater: the
