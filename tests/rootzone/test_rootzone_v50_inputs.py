@@ -13,7 +13,7 @@ must hold:
   and return flow are the root zone's, the streams get none;
 - urban runoff and return flow go where the urban file sends them, other
   land uses' where the root zone file sends them (each once); runoff sent to
-  a subregion with a lake loses the lake's share (xfail);
+  a subregion with a lake is received in full by its land uses;
 - surface flow sent into groundwater (type 5) leaves the soil as percolation:
   urban runoff and return flow are zero and infiltrate; the ag and
   native/riparian runoff of such elements too;
@@ -147,11 +147,10 @@ def test_urban_runoff_into_another_subregion_in_the_zone_budget(urban_to_sub1):
         assert _zone_surface_inflow(m, name, 1).min() > 0, name
 
 
-@pytest.mark.xfail(strict=True, reason="bug: runoff sent to a subregion is spread as a depth over the "
-                   "subregion's whole grid area (InRunoff = UpstrmRunoff / AppSubregion%Area), lake elements "
-                   "included, so its soils receive only the land-use share (97% in subregion 1) and the rest "
-                   "is lost; the subregional budget reports all of it as received")
 def test_runoff_sent_to_a_subregion_with_a_lake_reaches_its_soils(urban_to_sub1):
+    """Runoff sent to a subregion with a lake is received by the subregion's
+    land uses in full: none of it falls on the lake elements, which have no
+    land use. The Z-Budget's inflow is what the soils received."""
     m = urban_to_sub1
     sent = _tables(m, "RootZone.hdf")[1]["Urban Runoff"]
     got = _zone_surface_inflow(m, "RootZone_ZBud.hdf", 1)
