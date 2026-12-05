@@ -24,16 +24,26 @@ module Coarray_Debugging
     contains
     
     subroutine Enable_Coarray_Debugging ()
+#ifdef _WIN32
     use kernel32
     use psapi
     use ifport, only: SLEEPQQ
     implicit none
-    
+
     ! Local variables
     integer(DWORD) :: pid
     character(MAX_PATH) :: base_file_name
     integer(DWORD) :: base_name_len
     logical :: Local_Debug_Flag
+#else
+    ! kernel32 and psapi are Windows only: elsewhere show the process ID alone
+    use ifport, only: SLEEPQQ, GETPID
+    implicit none
+
+    ! Local variables
+    integer :: pid
+    logical :: Local_Debug_Flag
+#endif
     
     ! On image 1, initialize Global_Debug_Flag. All images will
     ! wait until this becomes .TRUE.
@@ -45,10 +55,15 @@ module Coarray_Debugging
     ! Display image number, image name and process ID on standard
     ! output (will be viewable in the Output pane of the debugger
     Local_Debug_Flag = .false.
+#ifdef _WIN32
     pid = GetCurrentProcessId()
     base_name_len = len(base_file_name)
     base_name_len = GetModuleBaseName(GetCurrentProcess(),NULL,base_file_name,base_name_len)
     write(*,'("Image ",I0,": ",A,"(",I0,")")') THIS_IMAGE(),base_file_name(1:base_name_len),pid
+#else
+    pid = GETPID()
+    write(*,'("Image ",I0,": (",I0,")")') THIS_IMAGE(),pid
+#endif
     
     ! Wait until the global flag has been set to .TRUE. This will happen when
     ! the user sets Local_Debug_Flag in any image to .TRUE.

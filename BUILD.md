@@ -742,7 +742,7 @@ cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | grep -E "(HDF5|heclib|zlib|I
 | `Bin/Simulation_x64.exe` | Main simulation |
 | `Bin/Simulation_x64_D.exe` | Debug simulation |
 | `Bin/Simulation_PLL_x64.exe` | OpenMP parallel simulation (with `-Parallel`) |
-| `Bin/Simulation_MM_x64.exe` | Coarray multi-model (with `-Coarray`) |
+| `Bin/Simulation_MM_x64.exe` | Coarray multi-model (with `-Coarray`); runs with Intel's coarray runtime `libicaf.dll` and Intel MPI (`impi.dll`), which are not bundled |
 | `Bin/PreProcessor_x64.exe` | Pre-processor |
 | `Bin/Budget_x64.exe` | Budget post-processor |
 | `Bin/ZBudget_x64.exe` | Zone budget post-processor |
@@ -756,7 +756,7 @@ cmake .. -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | grep -E "(HDF5|heclib|zlib|I
 | `Bin/Simulation` | Main simulation |
 | `Bin/Simulation_d` | Debug simulation |
 | `Bin/Simulation_PLL` | OpenMP parallel simulation (with `-DIWFM_BUILD_PARALLEL=ON`) |
-| `Bin/Simulation_MM` | Coarray multi-model (with `-DIWFM_BUILD_COARRAY=ON`) |
+| `Bin/Simulation_MM` | Coarray multi-model (with `-DIWFM_BUILD_COARRAY=ON`); runs with Intel's coarray runtime `libicaf.so` and Intel MPI (`libmpi.so.12`, e.g. the `impi-rt` package), which are not bundled |
 | `Bin/PreProcessor` | Pre-processor |
 | `Bin/Budget` | Budget post-processor |
 | `Bin/ZBudget` | Zone budget post-processor |

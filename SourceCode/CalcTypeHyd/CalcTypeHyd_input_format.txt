@@ -70,6 +70,18 @@ Subsequent lines: WELL_NAME  WT_1  WT_2  ...  WT_NCLUS
 Output Files
 ------------
 
-For each requested cluster, two files are created:
+For each requested cluster, one file is created in the working directory:
   sim_{weightsbasename}_cls{N}.out  - Type hydrograph values
-  sim_{weightsbasename}_cls{N}.ins  - PEST instruction file
+
+{weightsbasename} is the cluster weights file name without its directory
+and its last extension (sim_cls{N}.out if that leaves nothing). The file has
+a header line, then one line per averaged value (averaging period of a
+year) for which the wells with data have weights in the cluster that do not
+sum to zero: PEST name ({PEST_PARAM_BASE}{N}_{index}, A14), date (A12) and
+the type hydrograph value (F20.6), the weighted average of the wells'
+departures from their means.
+
+No PEST instruction (.ins) file is written; make one for the .out layout
+above if PEST needs it.
+
+Messages go to CalcTypeHyd_Messages.out.
