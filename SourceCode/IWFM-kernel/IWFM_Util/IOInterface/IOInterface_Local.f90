@@ -1609,6 +1609,7 @@ CONTAINS
             
         CLASS DEFAULT
             CALL ThisFile%Logger%SetLastMessage('ReadData_OneColumn_OneLocation_SeveralTimeSteps method is not defined for file '//ThisFile%Me%Name//'!',f_iFatal,ThisProcedure)
+            Stat  = -1   !Data not read
             iStat = -1
             
     END SELECT

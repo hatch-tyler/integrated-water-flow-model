@@ -411,9 +411,9 @@ CONTAINS
         CALL InFile%ReadData(ALine,iStat)  ;  IF (iStat .EQ. -1) RETURN  ;  ALine = StripTextUntilCharacter(ALine,f_cInlineCommentChar)  ;  CALL CleanSpecialCharacters(ALine)  
         ALine = ADJUSTL(ALine)
         DO indx1=1,4
-            READ (ALine,*) iDummyArray(indx1)
+            READ (ALine,*,IOSTAT=ErrorCode) iDummyArray(indx1)
             iLoc = FirstLocation(' ',ALine)
-            IF (iLoc .EQ. 0) THEN
+            IF (iLoc.EQ.0  .OR.  ErrorCode.NE.0) THEN
                 CALL Logger%SetLastMessage('Error in data entry for face flow hydrograph specification '//TRIM(IntToText(indx))//'!',f_iFatal,ThisProcedure)
                 iStat = -1
                 RETURN
@@ -1251,7 +1251,7 @@ CONTAINS
     !Local variables
     INTEGER                                      :: indxLayer,indxElem,NVertex,Vertex(4),NElements
     REAL(8)                                      :: Coeff(4)
-    CHARACTER                                    :: Text*2000
+    CHARACTER                                    :: Text*2000,cTime*16
     REAL(8),DIMENSION(NLayers,AppGrid%NElements) :: Vx,Vy,Vz
     
     !Initialize
@@ -1282,8 +1282,13 @@ CONTAINS
         END DO
     END IF
     
-    !First line
-    WRITE (Text,'(A16,I9,2X,*(G16.4E2,2X))') TimeStep%CurrentDateAndTime,AppGrid%AppElement(1)%ID,(Vx(indxLayer,1),Vy(indxLayer,1),Vz(indxLayer,1),indxLayer=1,NLayers)
+    !First line; the date, or the time when dates are not tracked (16 wide, as in budget tables)
+    IF (TimeStep%TrackTime) THEN
+        cTime = TimeStep%CurrentDateAndTime
+    ELSE
+        WRITE (cTime,'(F16.2)') TimeStep%CurrentTime
+    END IF
+    WRITE (Text,'(A16,I9,2X,*(G16.4E2,2X))') cTime,AppGrid%AppElement(1)%ID,(Vx(indxLayer,1),Vy(indxLayer,1),Vz(indxLayer,1),indxLayer=1,NLayers)
     CALL CellVelocityFile%WriteData(TRIM(Text))
     
     !Rest of the lines
@@ -1309,7 +1314,7 @@ CONTAINS
     !Local variables
     INTEGER   :: indx,iLayer,iFace,indx1
     REAL(8)   :: DummyArray(FaceFlowOutput%NHyd),rBndFaceFlow
-    CHARACTER :: SimulationTime*16
+    CHARACTER :: SimulationTime*21   !Room for the time without dates (F10.2,1X,A10)
     
     !Compile data
     DO indx=1,FaceFlowOutput%NHyd
@@ -1454,8 +1459,8 @@ CONTAINS
     cFormatSpec = '(A21,'//TRIM(Text)//'(2X,F14.2))'
     DO indx=1,NHyd
       iFace                = HydList(indx)%iFace
-      iElem1               = ElementIDs(AppFace%Element(1,iFace))
-      iElem2               = ElementIDs(AppFace%Element(2,iFace))
+      iElem1               = 0  ;  IF (AppFace%Element(1,iFace) .GT. 0) iElem1 = ElementIDs(AppFace%Element(1,iFace))   !0 outside the model at a boundary face
+      iElem2               = 0  ;  IF (AppFace%Element(2,iFace) .GT. 0) iElem2 = ElementIDs(AppFace%Element(2,iFace))
       DummyCharArray(indx) = 'E'//TRIM(IntToText(iElem1))//'-E'//TRIM(IntToText(iElem2))
     END DO
     WorkArray(1) = ArrangeText('ELEMENT FACE FLOW',37)

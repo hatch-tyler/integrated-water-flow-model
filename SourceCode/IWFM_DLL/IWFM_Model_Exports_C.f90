@@ -2300,6 +2300,16 @@ CONTAINS
         RETURN
     END IF
     
+    !Make sure the inflows are simulated (the inflows are picked by index from the model's list)
+    IF (iNInflows .GT. 0) THEN
+        IF (ANY(iInflows.LT.1)  .OR.  ANY(iInflows.GT.pMdl%GetStrmNInflows())) THEN
+            CALL DefaultLogger%SetLastMessage_ThreadSafe('Stream inflow index is not in the model!',f_iFatal,cModName)
+            rInflows = 0.0
+            iStat    = -1
+            RETURN
+        END IF
+    END IF
+    
     iStat = 0
     CALL pMdl%GetStrmInflows_AtSomeInflows(iInflows,rInflows) 
     rInflows = rInflows * rConvFactor
@@ -4932,8 +4942,7 @@ CONTAINS
         RETURN
     END IF
     
-    iStat = 0
-    CALL pMdl%GetTileDrainIDs(IDs)
+    CALL pMdl%GetTileDrainIDs(IDs,iStat)
     
   END SUBROUTINE IW_Model_GetTileDrainIDs
   
@@ -5233,6 +5242,13 @@ CONTAINS
     
     iStat = 0
     CALL pMdl%GetLocationIDs(iLocationType,iIDs)
+    
+    !Make sure the IDs fit in the return argument (writing past it corrupts the caller's memory)
+    IF (SIZE(iIDs) .NE. iNLocations) THEN
+        CALL DefaultLogger%SetLastMessage_ThreadSafe('Number of locations does not match the model!',f_iFatal,cModName)
+        iStat = -1
+        RETURN
+    END IF
     iLocationIDs = iIDs
     
     DEALLOCATE (iIDs , STAT=ErrorCode)

@@ -137,7 +137,7 @@ CONTAINS
         RETURN
     END IF
     IF (ANY(RootDepthFracDataFile%rValues .GT. 1.0))  THEN
-        CALL RootDepthFracDataFile%Logger%SetLastMessage('Root depth fractions cannot be greater than zero!',f_iFatal,ThisProcedure)
+        CALL RootDepthFracDataFile%Logger%SetLastMessage('Root depth fractions cannot be greater than one!',f_iFatal,ThisProcedure)
         iStat = -1
         RETURN
     END IF

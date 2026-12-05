@@ -146,6 +146,19 @@ CASES = {
     "no_head_unit": (lambda m: (saved_flow(m), (m.dir / "Results" / "GWHeadAll.out").write_text(
                          "*  GROUNDWATER HEAD AT ALL NODES\n", encoding="latin-1")),
                      "The unit of the saved heads () is not recognized"),
+    # parameter and saved flow files must be text files (here the simulation's HEC-DSS file)
+    "porosity_file_not_text": (lambda m: h.set_tagged_value(solute(m) / "TransportCommonData.dat", "AQPORFL",
+                                                            "TSDATA_IN.DSS"),
+                               "Transport aquifer porosity file must be a text file!"),
+    "dispersivity_file_not_text": (lambda m: h.set_tagged_value(solute(m) / "SoluteTransportMain.dat", "DISPFL",
+                                                                "TSDATA_IN.DSS"),
+                                   "Solute transport dispersivity file must be a text file!"),
+    "initial_conc_file_not_text": (lambda m: h.set_tagged_value(solute(m) / "SoluteTransportMain.dat", "INICONC",
+                                                                "TSDATA_IN.DSS"),
+                                   "Solute transport initial concentration file must be a text file!"),
+    "velocity_file_not_text": (lambda m: h.set_tagged_value(saved_flow(m) / "TransportCommonData.dat", "VELFL",
+                                                            "TSDATA_IN.DSS"),
+                               "Saved velocity file must be a text file!"),
     # dispersivity ratios (0 is accepted: test_solute_transport.py)
     "horizontal_ratio": (lambda m: h.set_tagged_value(solute(m) / "Dispersivity.dat", "HTRLNGDSPR", -0.1),
                          "Horizontal transverse to longitudinal dispersivity ratio (HTRLNGDSPR) cannot be negative"),

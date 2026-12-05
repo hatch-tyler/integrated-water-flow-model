@@ -54,7 +54,8 @@ MODULE Package_AppStream
                                           SupplyToDestinationType                          , &
                                           SupplyDestinationConnectorType                   , &
                                           Supply_GetDestination                            
-  USE StrmHydrograph              , ONLY: iHydFlow
+  USE StrmHydrograph              , ONLY: iHydFlow  , &
+                                          iHydBoth
   USE Class_BaseAppStream         , ONLY: BaseAppStreamType                                , &
                                           RoutingOrderedReachIndex_To_IDOrderedReachIndex  , &
                                           f_iBudgetType_StrmNode                           , &
@@ -883,7 +884,20 @@ CONTAINS
     REAL(8),INTENT(OUT)             :: rDivers(:)
     INTEGER,INTENT(OUT)             :: iStat
     
-    CALL AppStream%Me%GetActualDiversions_AtSomeDiversions(iDivers,rDivers,iStat)
+    !Local variables
+    CHARACTER(LEN=ModNameLen+36),PARAMETER :: ThisProcedure = ModName // 'GetActualDiversions_AtSomeDiversions'
+    
+    IF (AppStream%lDefined) THEN
+        CALL AppStream%Me%GetActualDiversions_AtSomeDiversions(iDivers,rDivers,iStat)
+    ELSE
+        !No streams, so no diversions
+        rDivers = 0.0
+        iStat   = 0
+        IF (SIZE(iDivers) .GT. 0) THEN
+            CALL AppStream%Logger%SetLastMessage('Diversion '//TRIM(IntToText(iDivers(1)))//' is not simulated!',f_iFatal,ThisProcedure)
+            iStat = -1
+        END IF
+    END IF
     
   END SUBROUTINE GetActualDiversions_AtSomeDiversions
   
@@ -897,7 +911,20 @@ CONTAINS
     REAL(8),INTENT(OUT)             :: rDivers(:)
     INTEGER,INTENT(OUT)             :: iStat
     
-    CALL AppStream%Me%GetRequiredDiversions_AtSomeDiversions(iDivers,rDivers,iStat)
+    !Local variables
+    CHARACTER(LEN=ModNameLen+38),PARAMETER :: ThisProcedure = ModName // 'GetRequiredDiversions_AtSomeDiversions'
+    
+    IF (AppStream%lDefined) THEN
+        CALL AppStream%Me%GetRequiredDiversions_AtSomeDiversions(iDivers,rDivers,iStat)
+    ELSE
+        !No streams, so no diversions
+        rDivers = 0.0
+        iStat   = 0
+        IF (SIZE(iDivers) .GT. 0) THEN
+            CALL AppStream%Logger%SetLastMessage('Diversion '//TRIM(IntToText(iDivers(1)))//' is not simulated!',f_iFatal,ThisProcedure)
+            iStat = -1
+        END IF
+    END IF
     
   END SUBROUTINE GetRequiredDiversions_AtSomeDiversions
 
@@ -1081,8 +1108,8 @@ CONTAINS
     !Read hydrograph type (flow or stream surface elevation?)
     CALL InFile%ReadAttribute('/Stream_Hydrographs','HydrographType',ScalarAttrData=iHydType,iStat=iStat)
     
-    !Data type and conversion factor
-    IF (iHydType .EQ. iHydFlow) THEN
+    !Data type and conversion factor (with flows and depths printed, hydrograph iHydIndex is a flow column)
+    IF (iHydType.EQ.iHydFlow  .OR.  iHydType.EQ.iHydBoth) THEN
         iDataUnitType = f_iDataUnitType_Volume
         rFactor       = rFact_VL
     ELSE
@@ -1966,7 +1993,8 @@ CONTAINS
     
     !Local variables
     CHARACTER(LEN=ModNameLen+19),PARAMETER :: ThisProcedure = ModName // 'GetBottomElevations'
-    
+
+    iStat = 0
     IF (AppStream%lDefined)  THEN
         IF (lModel_ForInquiry_Defined) THEN
             SELECT TYPE (p => AppStream%Me)
@@ -2140,7 +2168,8 @@ CONTAINS
     CHARACTER(LEN=ModNameLen+9),PARAMETER :: ThisProcedure = ModName // 'GetStages'
     INTEGER                               :: NStrmNodes
     REAL(8),ALLOCATABLE                   :: Heads(:),BottomElev(:)
-    
+
+    iStat = 0
     IF (AppStream%lDefined) THEN
         IF (lModel_ForInquiry_Defined) THEN
             SELECT TYPE (p => AppStream%Me)
@@ -2149,6 +2178,13 @@ CONTAINS
                     Stages = 0.0
                     iStat  = -1
                 CLASS DEFAULT
+                    !Stream heads are not part of a model built from the inquiry data file
+                    IF (.NOT. ALLOCATED(AppStream%Me%State)) THEN
+                        CALL AppStream%Logger%SetLastMessage('Model is instantiated only partially. Stream stages cannot be retrieved from a partially instantiated model.',f_iWarn,ThisProcedure)
+                        Stages = 0.0
+                        iStat  = -1
+                        RETURN
+                    END IF
                     NStrmNodes = AppStream%GetNStrmNodes()
                     ALLOCATE (Heads(NStrmNodes) , BottomElev(NStrmNodes))
                     CALL AppStream%GetHeads(Heads)

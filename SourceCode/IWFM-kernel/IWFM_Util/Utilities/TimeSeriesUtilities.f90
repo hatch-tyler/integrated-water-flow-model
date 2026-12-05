@@ -397,6 +397,7 @@ MODULE TimeSeriesUtilities
 
     !Local variables
     CHARACTER(LEN=f_iTimeStampLength) :: TimeStamp
+    INTEGER                           :: iJulianDate,iStat
 
     !Initialize
     TimeStamp         = StripTimeStamp(ALine)
@@ -416,6 +417,10 @@ MODULE TimeSeriesUtilities
 
     !Check that everything else is a digit (a letter used to be skipped when converting to numbers)
     IF (VERIFY(TRIM(ADJUSTL(TimeStamp)),'0123456789/_:') .NE. 0) RETURN
+
+    !Check that the date is on the calendar (month 1-12, a day the month has; 02/30 would stop the program when converted)
+    CALL DayMonthYearToJulianDate(ExtractDay(TimeStamp),ExtractMonth(TimeStamp),ExtractYear(TimeStamp),iJulianDate,iStat)
+    IF (iStat .NE. 0) RETURN
 
     !If made it all the way here, the time stamp is valid
     TimeStampValidity = .TRUE.
@@ -1280,8 +1285,16 @@ MODULE TimeSeriesUtilities
     REAL(8),INTENT(IN)::DELTAT,BeginTime,EndTime
     INTEGER::NPeriod
 
-    !Compute number of periods between two times
-    NPeriod=INT((EndTime-BeginTime)/DELTAT)
+    !Local variables
+    REAL(8) :: rNPeriod
+
+    !Compute number of periods between two times; a whole number but for round-off counts as that number (0.3/0.1 = 2.9999999999999996 is 3)
+    rNPeriod = (EndTime-BeginTime) / DELTAT
+    IF (ABS(rNPeriod-ANINT(rNPeriod)) .LT. 1D-6) THEN
+        NPeriod = NINT(rNPeriod)
+    ELSE
+        NPeriod = INT(rNPeriod)
+    END IF
 
   END FUNCTION NPeriodsBetweenTimes
 

@@ -515,7 +515,7 @@ CONTAINS
     !Crop/habitat coefficients, if requested
     IF (PRESENT(iColCropCoeff)) THEN
         ALLOCATE (iColCropCoeff(iNCrops,iNElements))
-        CALL InitColumnPointerData_ForElements(RiceRefugeDataFile,'crop coefficient column pointers for ponded crops',iNCrops,iElemIDs,iColCropCoeff,iStat)
+        CALL InitColumnPointerData_ForElements(RiceRefugeDataFile,'crop coefficient column pointers for ponded crops',iNCrops,iElemIDs,iColCropCoeff,iStat,PondLand%Logger)
         IF (iStat .NE. 0) RETURN
     END IF
     
@@ -587,7 +587,7 @@ CONTAINS
     !Either non-flooded decomposition application depths or application water depth for any reason
     !Depends on the value of lReadNCrops
     IF (lReadNCrops) THEN
-        CALL InitColumnPointerData_ForElements(RiceRefugeDataFile,'application water (for any reason) column pointers for ponded crops',iNCrops,iElemIDs,PondLand%iColApplicationH2O,iStat)
+        CALL InitColumnPointerData_ForElements(RiceRefugeDataFile,'application water (for any reason) column pointers for ponded crops',iNCrops,iElemIDs,PondLand%iColApplicationH2O,iStat,PondLand%Logger)
         IF (iStat .NE. 0) RETURN
     ELSE
         CALL ReadPointerData(RiceRefugeDataFile,'non-flooded rice decomposition water column pointers for ponded crops','elements',iNElements,2,iElemIDs,iDummyIntArray,iStat)  ;  IF (iStat .EQ. -1) RETURN

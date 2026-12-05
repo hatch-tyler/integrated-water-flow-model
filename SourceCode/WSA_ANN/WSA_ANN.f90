@@ -394,6 +394,13 @@ CONTAINS
                 iStat = -1
                 RETURN
             END IF
+            IF (WSA%StrmFlowTSInFile%iStrmFlowCols(indx) .GT. SIZE(WSA%StrmFlowTSInFile%rValues)) THEN
+                MessageArray(1) = 'Historical stream flow column number (IFWCOL) '//TRIM(IntToText(WSA%StrmFlowTSInFile%iStrmFlowCols(indx)))//' for WSA ID '//TRIM(IntToText(ID))
+                MessageArray(2) = ' is greater than the number of columns ('//TRIM(IntToText(SIZE(WSA%StrmFlowTSInFile%rValues)))//') in the historical stream flow file!'
+                CALL WSA%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
         END IF
     END DO
 
@@ -415,8 +422,9 @@ CONTAINS
             WSA%iRunMode = f_iHistoricalRun
         END IF
     ELSE
-        IF (LEN_TRIM(cANNParamFile) .GT. 0)  &
-            WSA%iRunMode = f_iANNRun
+        !Without historical stream flows WSAs come from ANNs; if those are not defined either, WSAs are zero
+        !  (only the ANN input variables are computed) and stream flows are simulated as usual
+        WSA%iRunMode = f_iANNRun
     END IF
 
     !Generic timeseries variable input file 
@@ -455,7 +463,12 @@ CONTAINS
         CALL CleanSpecialCharacters(ALine)
         ALine = ADJUSTL(StripTextUntilCharacter(ALine,f_cInlineCommentChar))
         CALL ReplaceString(ALine,',',' ',iStat)  ;  IF (iStat .NE. 0) RETURN
-        READ (ALine,*) WSA%iVarIDs(indx),WSA%iVarTypes(indx)
+        READ (ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) WSA%iVarIDs(indx),WSA%iVarTypes(indx)
+        IF (ErrorCode .NE. 0) THEN
+            CALL WSA%Logger%SetLastMessage('Error in reading variable ID and variable type for WSA calculations!'//f_cLineFeed//TRIM(cErrorMsg),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
         iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
         iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
         
@@ -465,7 +478,14 @@ CONTAINS
             iStat = -1
             RETURN
         END IF
-        
+
+        !Make sure variable type is recognized
+        IF (LocateInList(WSA%iVarTypes(indx),f_iVarTypeList) .EQ. 0) THEN
+            CALL WSA%Logger%SetLastMessage('Variable type '//TRIM(IntToText(WSA%iVarTypes(indx)))//' listed for the calculation of WSA is not recognized!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+
         SELECT CASE (WSA%iVarTypes(indx))
             CASE (f_iVarType_GenericTS)
                 !Try to read 2 inputs first
@@ -502,20 +522,18 @@ CONTAINS
                 
                 
             CASE DEFAULT
-                READ(ALine,*) WSA%rVarFactors(indx)
+                READ(ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) WSA%rVarFactors(indx)
+                IF (ErrorCode .NE. 0) THEN
+                    CALL WSA%Logger%SetLastMessage('Error in reading the conversion factor for variable ID '//TRIM(IntToText(WSA%iVarIDs(indx)))//' for WSA calculations!'//f_cLineFeed//TRIM(cErrorMsg),f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
                 WSA%cVarUnits(indx)     = TRIM(ALine)
                 WSA%iGenericTSCol(indx) = 0
-                
+
         END SELECT
 
-        !Make sure variable type is recognized
-        IF (LocateInList(WSA%iVarTypes(indx),f_iVarTypeList) .EQ. 0) THEN
-            CALL WSA%Logger%SetLastMessage('Variable type '//TRIM(IntToText(WSA%iVarTypes(indx)))//' listed for the calculation of WSA is not recognized!',f_iFatal,ThisProcedure)
-            iStat = -1
-            RETURN
-        END IF
-        
     END DO
     
     !Make sure that generic variable timeseries input file is defined if such variable type is used
@@ -525,8 +543,19 @@ CONTAINS
             iStat = -1
             RETURN
         END IF
+        !Make sure column numbers are in the file
+        DO indx=1,iNVars
+            IF (WSA%iVarTypes(indx) .NE. f_iVarType_GenericTS) CYCLE
+            IF (WSA%iGenericTSCol(indx).LT.1  .OR.  WSA%iGenericTSCol(indx).GT.SIZE(WSA%GenericVarTSInFile%rValues)) THEN
+                MessageArray(1) = 'Column number '//TRIM(IntToText(WSA%iGenericTSCol(indx)))//' listed for variable ID '//TRIM(IntToText(WSA%iVarIDs(indx)))//' for WSA calculations must be between 1 and'
+                MessageArray(2) = ' the number of columns ('//TRIM(IntToText(SIZE(WSA%GenericVarTSInFile%rValues)))//') in the generic timeseries input file!'
+                CALL WSA%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
+        END DO
     END IF
-    
+
     !Compile variable aggregation methods
     CALL CompileVarAggregation(MainInputFile,AppGrid,AppStream,iStrmNodeIDs,WSA,iStat)
     IF (iStat .NE. 0) RETURN
@@ -614,14 +643,14 @@ CONTAINS
             iVar               = WSA%VarAggregation(indxWSA)%iUniqueVarIndexList(indxVar)
             iVarType           = WSA%iVarTypes(iVar)
             cDataUnits(iCount) = WSA%cVarUnits(iVar)
-            CPart(iCount)      = f_cDSSCParts(iVar)
+            CPart(iCount)      = f_cDSSCParts(iVarType)
             SELECT CASE (iVarType)
                 CASE (f_iVarType_GenericTS , f_iVarType_Season)
                     cDataTypes(iCount) = 'INST-VAL'
                 CASE DEFAULT
                     cDataTypes(iCount) = 'PER-CUM'
             END SELECT
-            cMiscArray(iCount) = TRIM(WSA%cNames(indxWSA)) // ':' // 'VAR' // TRIM(IntToText(iVarType))  
+            cMiscArray(iCount) = TRIM(WSA%cNames(indxWSA)) // ':' // 'VAR' // TRIM(IntToText(WSA%iVarIDs(iVar)))   !Variable ID (unique; the type is in the C part)
         END DO
     END DO
     FPart(1) = 'WSA_INPUT_VARIABLE'
@@ -785,9 +814,9 @@ CONTAINS
     CHARACTER(LEN=ModNameLen+12),PARAMETER :: ThisProcedure = ModName // 'ANNModel_New'
     INTEGER                                :: iNWSA,indxWSA,iWSAID,iNLayers,iWSA,iVarID,indxVar,iLoc, &
                                               iNConnections,iNNeurons,iLayer,iNeuron,iNVars,iVar,     &
-                                              indxNeuron,iNWSAVars,iActCode
+                                              indxNeuron,iNWSAVars,iActCode,ErrorCode,indxLayer
     REAL(8)                                :: rDummyArray6(6),rDummyArray3(3)
-    CHARACTER                              :: ALine*1000
+    CHARACTER                              :: ALine*1000,cErrorMsg*500
     TYPE(GenericFileType)                  :: InFile
     CHARACTER(:),ALLOCATABLE               :: cAbsPathFileName
     
@@ -811,8 +840,13 @@ CONTAINS
         CALL InFile%ReadData(ALine,iStat)  ;  IF (iStat .NE. 0) RETURN
         
         !WSA ID and number of layers
-        READ(ALine,*) iWSAID,iNLayers
-        
+        READ(ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) iWSAID,iNLayers
+        IF (ErrorCode .NE. 0) THEN
+            CALL WSA%Logger%SetLastMessage('Error in reading the WSA ID and the number of hidden layers from the WSA ANN model parameter file!'//f_cLineFeed//TRIM(cErrorMsg),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+
         !Make sure WSA ID is recognized
         iWSA = LocateInList(iWSAID,WSA%IDs)
         IF (iWSA .EQ. 0) THEN
@@ -820,22 +854,41 @@ CONTAINS
             iStat = -1
             RETURN
         END IF
-        
+
+        !Make sure WSA is listed only once and number of hidden layers is legit
+        IF (ALLOCATED(WSA%ANN(iWSA)%Layers)) THEN
+            CALL WSA%Logger%SetLastMessage('WSA ID '//TRIM(IntToText(iWSAID))//' is listed more than once for ANN model parameters!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+        IF (iNLayers .LT. 0) THEN
+            CALL WSA%Logger%SetLastMessage('Number of hidden layers for the ANN model of WSA ID '//TRIM(IntToText(iWSAID))//' cannot be negative!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+
         ASSOCIATE (pANN => WSA%ANN(iWSA))
             !Store number of layers (add 1 for output layer)
-            pANN%iNLayers = iNLayers + 1 
-            
+            pANN%iNLayers = iNLayers + 1
+
             !Allocate memory for layer data (include ouput layer)
             ALLOCATE (pANN%Layers(iNLayers+1))
-            READ (ALine,*) iWSAID,iNLayers,pANN%Layers(1:iNLayers)%iNNeurons
+            READ (ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) iWSAID,iNLayers,pANN%Layers(1:iNLayers)%iNNeurons
+            IF (ErrorCode .NE. 0) THEN
+                CALL WSA%Logger%SetLastMessage('Error in reading the number of neurons in each hidden layer of the ANN model for WSA ID '//TRIM(IntToText(iWSAID))//'!'//f_cLineFeed//TRIM(cErrorMsg),f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
+            IF (ANY(pANN%Layers%iNNeurons .LT. 1)) THEN
+                CALL WSA%Logger%SetLastMessage('Each hidden layer of the ANN model for WSA ID '//TRIM(IntToText(iWSAID))//' must have at least one neuron!',f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
         END ASSOCIATE
     END DO
     
     !Min and max values for scaling and conversion factors and WSA units
     DO indxWSA=1,iNWSA
-        !Number of variables used in the ANN model for the WSA
-        iNWSAVars = SIZE(WSA%VarAggregation(indxWSA)%iUniqueVarIndexList)
-        
         !Read first line of data
         CALL InFile%ReadData(ALine,iStat)  ;  IF (iStat .NE. 0) RETURN
         CALL CleanSpecialCharacters(ALine)
@@ -843,18 +896,35 @@ CONTAINS
         CALL ReplaceString(Aline,',',' ',iStat)  ;  IF (iStat .NE. 0) RETURN
             
         !Check that WSA ID is valid
-        READ (ALine,*) iWSAID
-        iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
+        READ (ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) iWSAID
+        IF (ErrorCode .EQ. 0) THEN
+            iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
+            !Rest of the data
+            READ (ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) rDummyArray6
+        END IF
+        IF (ErrorCode .NE. 0) THEN
+            MessageArray(1) = 'Error in reading WSA ID, conversion factor, minimum and maximum output values,'
+            MessageArray(2) = 'input variable ID and its minimum and maximum values from the WSA ANN model parameter file!'
+            MessageArray(3) = TRIM(cErrorMsg)
+            CALL WSA%Logger%SetLastMessage(MessageArray(1:3),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
         iWSA = LocateInList(iWSAID,WSA%IDs)
         IF (iWSA .EQ. 0) THEN
             CALL WSA%Logger%SetLastMessage('WSA ID '//TRIM(IntToText(iWSAID))//' listed for ANN model scaling parameters is not valid!',f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
         END IF
-        
-        !Rest of the data
-        READ (ALine,*) rDummyArray6
-        
+        IF (ALLOCATED(WSA%ANN(iWSA)%rVarMin)) THEN
+            CALL WSA%Logger%SetLastMessage('WSA ID '//TRIM(IntToText(iWSAID))//' is listed more than once for ANN model scaling parameters!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+
+        !Number of variables used in the ANN model for the WSA
+        iNWSAVars = SIZE(WSA%VarAggregation(iWSA)%iUniqueVarIndexList)
+
         !Check that input variable ID is valid and used as a variable for the WSA
         iVarID = INT(rDummyArray6(4))
         iVar   = LocateInList(iVarID,WSA%iVarIDs)
@@ -928,8 +998,13 @@ CONTAINS
         IF (LEN_TRIM(ALine) .EQ. 0) EXIT
         
         !Break the line of data into pieces
-        READ (ALine,*) iWSAID,iLayer,iNeuron
-        
+        READ (ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) iWSAID,iLayer,iNeuron
+        IF (ErrorCode .NE. 0) THEN
+            CALL WSA%Logger%SetLastMessage('Error in reading WSA ID, layer and neuron numbers for ANN weights and biases!'//f_cLineFeed//TRIM(cErrorMsg),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+
         !Make sure WSA ID is valid
         iWSA = LocateInList(iWSAID,WSA%IDs)
         IF (iWSA .EQ. 0) THEN
@@ -937,7 +1012,19 @@ CONTAINS
             iStat = -1
             RETURN
         END IF
-        
+
+        !Make sure layer is valid and is listed only once
+        IF (iLayer .LT. 1  .OR.  iLayer .GT. WSA%ANN(iWSA)%iNLayers) THEN
+            CALL WSA%Logger%SetLastMessage('Layer '//TRIM(IntToText(iLayer))//' listed for ANN weights and biases of WSA ID '//TRIM(IntToText(iWSAID))//' is not valid; it must be between 1 and '//TRIM(IntToText(WSA%ANN(iWSA)%iNLayers))//' (output layer)!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+        IF (ALLOCATED(WSA%ANN(iWSA)%Layers(iLayer)%rBias)) THEN
+            CALL WSA%Logger%SetLastMessage('ANN weights and biases for layer '//TRIM(IntToText(iLayer))//' of WSA ID '//TRIM(IntToText(iWSAID))//' are listed more than once!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+
         !Process rest of data for the WSA
         ASSOCIATE (pANN => WSA%ANN(iWSA))
             iNNeurons = pANN%Layers(iLayer)%iNNeurons
@@ -954,7 +1041,15 @@ CONTAINS
                       pANN%Layers(iLayer)%rOutputValues(iNNeurons)          )
             
             !Store data in persistent arrays
-            READ (ALine,*) iWSAID,iLayer,iNeuron,pANN%Layers(iLayer)%iActivation(iNeuron),pANN%Layers(iLayer)%rBias(iNeuron),pANN%Layers(iLayer)%rWeights(:,iNeuron)
+            IF (iNeuron .LT. 1  .OR.  iNeuron .GT. iNNeurons) THEN
+                CALL InvalidNeuron()
+                RETURN
+            END IF
+            READ (ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) iWSAID,iLayer,iNeuron,pANN%Layers(iLayer)%iActivation(iNeuron),pANN%Layers(iLayer)%rBias(iNeuron),pANN%Layers(iLayer)%rWeights(:,iNeuron)
+            IF (ErrorCode .NE. 0) THEN
+                CALL WeightReadError()
+                RETURN
+            END IF
 
             !Make sure activation code is legit
             iActCode = pANN%Layers(iLayer)%iActivation(iNeuron)
@@ -972,9 +1067,21 @@ CONTAINS
             DO indxNeuron=2,iNNeurons
                 CALL InFile%ReadData(ALine,iStat)  ;  IF (iStat .NE. 0) RETURN
                 CALL CleanSpecialCharacters(ALine)
-                READ (ALine,*) iNeuron
-                READ (ALine,*) iNeuron,pANN%Layers(iLayer)%iActivation(iNeuron),pANN%Layers(iLayer)%rBias(iNeuron),pANN%Layers(iLayer)%rWeights(:,iNeuron)
-   
+                READ (ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) iNeuron
+                IF (ErrorCode .NE. 0) THEN
+                    CALL WeightReadError()
+                    RETURN
+                END IF
+                IF (iNeuron .LT. 1  .OR.  iNeuron .GT. iNNeurons) THEN
+                    CALL InvalidNeuron()
+                    RETURN
+                END IF
+                READ (ALine,*,IOSTAT=ErrorCode,IOMSG=cErrorMsg) iNeuron,pANN%Layers(iLayer)%iActivation(iNeuron),pANN%Layers(iLayer)%rBias(iNeuron),pANN%Layers(iLayer)%rWeights(:,iNeuron)
+                IF (ErrorCode .NE. 0) THEN
+                    CALL WeightReadError()
+                    RETURN
+                END IF
+
                 !Make sure activation code is legit
                 iActCode = pANN%Layers(iLayer)%iActivation(iNeuron)
                 IF (.NOT. iActCode .EQ. f_iAct_None) THEN
@@ -990,12 +1097,47 @@ CONTAINS
         END ASSOCIATE
     END DO
     
+    !Make sure weights and biases are defined for every layer of every WSA
+    DO indxWSA=1,iNWSA
+        DO indxLayer=1,WSA%ANN(indxWSA)%iNLayers
+            IF (.NOT. ALLOCATED(WSA%ANN(indxWSA)%Layers(indxLayer)%rBias)) THEN
+                CALL WSA%Logger%SetLastMessage('ANN weights and biases for layer '//TRIM(IntToText(indxLayer))//' of WSA ID '//TRIM(IntToText(WSA%IDs(indxWSA)))//' are not defined!',f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
+        END DO
+    END DO
+
     !If made this far, set the flag
     WSA%lANN_Defined = .TRUE.
-    
+
     !Close file
     CALL InFile%Kill()
-    
+
+
+  CONTAINS
+
+
+    ! #############################################################
+    ! ### NEURON NUMBER IS NOT VALID
+    ! #############################################################
+    SUBROUTINE InvalidNeuron()
+      CALL WSA%Logger%SetLastMessage('Neuron '//TRIM(IntToText(iNeuron))//' listed for ANN weights and biases of WSA ID '//TRIM(IntToText(iWSAID))//', layer '//TRIM(IntToText(iLayer))//' is not valid; it must be between 1 and '//TRIM(IntToText(iNNeurons))//'!',f_iFatal,ThisProcedure)
+      iStat = -1
+    END SUBROUTINE InvalidNeuron
+
+
+    ! #############################################################
+    ! ### ERROR IN READING WEIGHTS AND BIASES
+    ! #############################################################
+    SUBROUTINE WeightReadError()
+      MessageArray(1) = 'Error in reading activation code, bias and weights for WSA ID '//TRIM(IntToText(iWSAID))//', layer '//TRIM(IntToText(iLayer))//'!'
+      MessageArray(2) = '(Each neuron needs a weight for each of the '//TRIM(IntToText(iNConnections))//' inputs of the layer.)'
+      MessageArray(3) = TRIM(cErrorMsg)
+      CALL WSA%Logger%SetLastMessage(MessageArray(1:3),f_iFatal,ThisProcedure)
+      iStat = -1
+    END SUBROUTINE WeightReadError
+
   END SUBROUTINE ANNModel_New
 
     
@@ -1193,7 +1335,7 @@ CONTAINS
     INTEGER,INTENT(OUT)           :: iStat 
     
     !Local variables
-    INTEGER :: iFileReadCode,indx,iCol
+    INTEGER :: iFileReadCode
     
     !Initialize
     iStat = 0
@@ -1202,15 +1344,8 @@ CONTAINS
     IF (WSA%lGenericVarTSInFile_Defined) THEN
         CALL WSA%GenericVarTSInFile%ReadTSData(TimeStep,'Generic timeseries variable data for WSA calculation',iFileReadCode,iStat)
         IF (iStat .NE. 0) RETURN
-        !Apply conversion factors if data is read succesfully
-        IF (iFileReadCode .EQ. 0) THEN
-            DO indx=1,WSA%iNVars
-                IF (WSA%iVarTypes(indx) .EQ. f_iVarType_GenericTS) THEN
-                    iCol                                 = WSA%iGenericTSCol(indx)
-                    WSA%GenericVarTSInFile%rValues(iCol) = WSA%GenericVarTSInFile%rValues(iCol) * WSA%rVarFactors(indx)
-                END IF
-            END DO
-        END IF
+        !Conversion factors of the generic variables are applied where all variables are aggregated (AggregateVars);
+        !  applying them here too multiplied the values by the factor twice (and a column used by two variables by both factors)
     END IF
     
     !Read historical stream flows
@@ -1383,11 +1518,13 @@ CONTAINS
       !Next layer
       IF (iLayer .LT. ANN%iNLayers) THEN
           CALL ExecuteANNModel(ANN,iLayer+1,ANN%Layers(iLayer)%rOutputValues)
-      !If this is the output layer, unscale, apply conversion factor and limit at MIN and MAX values
+      !If this is the output layer, unscale and limit at MIN and MAX values (if scaling is on), and apply conversion factor
       ELSE
-          ANN%Layers(iLayer)%rOutputValues = ANN%Layers(iLayer)%rOutputValues * (ANN%rOutputMax - ANN%rOutputMin) + ANN%rOutputMin         
-          ANN%Layers(iLayer)%rOutputValues = MAX(MIN(ANN%Layers(iLayer)%rOutputValues , ANN%rOutputMax) , ANN%rOutputMin)         
-          ANN%Layers(iLayer)%rOutputValues = ANN%rConvFactor * ANN%Layers(iLayer)%rOutputValues         
+          IF (ANN%lScalingIsOn) THEN
+              ANN%Layers(iLayer)%rOutputValues = ANN%Layers(iLayer)%rOutputValues * (ANN%rOutputMax - ANN%rOutputMin) + ANN%rOutputMin
+              ANN%Layers(iLayer)%rOutputValues = MAX(MIN(ANN%Layers(iLayer)%rOutputValues , ANN%rOutputMax) , ANN%rOutputMin)
+          END IF
+          ANN%Layers(iLayer)%rOutputValues = ANN%rConvFactor * ANN%Layers(iLayer)%rOutputValues
       END IF  
       
     END SUBROUTINE ExecuteANNModel
@@ -1584,6 +1721,7 @@ CONTAINS
     INTEGER,ALLOCATABLE,TARGET             :: iReachIDs(:)
     
     !Initialize
+    iStat      = 0
     iNodeIDs   = AppGrid%AppNode%ID
     iElemIDs   = AppGrid%AppElement%ID
     iRegionIDS = AppGrid%AppSubregion%ID
@@ -1606,7 +1744,12 @@ CONTAINS
         IF (LEN_TRIM(ALine) .EQ. 0) EXIT
         
         !WSA and variable IDs
-        READ (ALine,*) iWSAID,iVarID
+        READ (ALine,*,IOSTAT=ErrorCode) iWSAID,iVarID
+        IF (ErrorCode .NE. 0) THEN
+            CALL WSA%Logger%SetLastMessage('Error in reading WSA ID and variable ID for variable aggregation from line: '//TRIM(ALine),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
         iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
         iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
         
@@ -1629,17 +1772,27 @@ CONTAINS
         aVarAggregation           = aDummy
         aVarAggregation%iVarIndex = iVar
         
-        !If no more data, add node to WSA info and cycle
+        !If no more data, add node to WSA info and cycle (only generic timeseries and season variables need no locations)
         IF (LEN_TRIM(ALine) .EQ. 0) THEN
+            IF (WSA%iVarTypes(iVar).NE.f_iVarType_GenericTS  .AND.  WSA%iVarTypes(iVar).NE.f_iVarType_Season) THEN
+                CALL WSA%Logger%SetLastMessage('Location type and locations must be listed for the aggregation of variable ID '//TRIM(IntToText(iVarID))//' for WSA '//TRIM(IntToText(iWSAID))//'!',f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
             CALL WSA%VarAggregation(iWSA)%AddNode(aVarAggregation,iStat)  ;  IF (iStat .NE. 0) RETURN
             CYCLE
         END IF
-        
+
         !Initialize tempory location list
         CALL LocationList%Delete()
-        
-        !Read location type and make sure it is legit 
-        READ (ALine,*) iLocationType
+
+        !Read location type and make sure it is legit
+        READ (ALine,*,IOSTAT=ErrorCode) iLocationType
+        IF (ErrorCode .NE. 0) THEN
+            CALL WSA%Logger%SetLastMessage('Error in reading location type for variable aggregation for WSA '//TRIM(IntToText(iWSAID))//' from: '//TRIM(ALine),f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
         iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
         IF (LocateInList(iLocationType,f_iLocationTypeList) .EQ. 0) THEN
             CALL WSA%Logger%SetLastMessage('Location type '//TRIM(IntToText(iLocationType))//' listed for variable aggregation for WSA '//TRIM(IntToText(iWSAID))//' is not recognized!',f_iFatal,ThisProcedure)
@@ -1668,7 +1821,12 @@ CONTAINS
         !Read location list
         DO
             !Read location ID
-            READ (ALine,*) iLocID
+            READ (ALine,*,IOSTAT=ErrorCode) iLocID
+            IF (ErrorCode .NE. 0) THEN
+                CALL WSA%Logger%SetLastMessage('Error in reading location IDs ('//TRIM(cLocation)//') for variable aggregation for WSA '//TRIM(IntToText(iWSAID))//' from: '//TRIM(ALine),f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
             iLoc = FirstLocation(' ',ALine)  ;  ALine = ADJUSTL(ALine(iLoc:))
             
             !Process location ID

@@ -359,6 +359,9 @@ CONTAINS
         MessageArray(1) = 'Check the stream network set-up!'
         MessageArray(2) = 'Upstream/downstream reaches for the following stream reach IDs cannot be identified:'
         WRITE (MessageArray(3),'(500(I6,2H, ))') iReachesUnaccounted(1:iCount)
+        CALL Logger%SetLastMessage(MessageArray(1:3),f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
     END IF
     
     !Store reverse of the ordered reaches in the return argument (i.e. reverse downstream to upstream ordering to upstream to downstream ordering)

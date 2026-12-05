@@ -10,13 +10,15 @@ hydrographs and budgets then come from the data file and the output files
 groundwater input (AppGW GetAquiferParameters_FromFile). Two code paths for
 every call, so they must agree, call by call, for every budget, zone budget,
 hydrograph and location type of the SampleModel's one-year run; and what they
-report must match the output files and the inputs.
+report must match the output files and the inputs. One exception: the data
+file keeps no hydrograph coordinates, and the model loaded from it refuses
+them (reports.without_coordinates checks the message and leaves them out).
 """
 import numpy as np
 import pytest
 
 import iwfm_harness as h
-from iwfm_harness.reports import inquiry_report, report_differences
+from iwfm_harness.reports import inquiry_report, report_differences, without_coordinates
 
 
 @pytest.fixture(scope="module")
@@ -32,7 +34,7 @@ def both(year):
     a = year.run_api(inquiry_report, inquiry=True, timeout=1200)
     written = data_file.exists()
     b = year.run_api(inquiry_report, inquiry=True, timeout=1200, keep_inquiry_data=True)
-    return written, a, b
+    return (written,) + without_coordinates(a, b)
 
 
 def test_first_inquiry_writes_the_data_file(both):

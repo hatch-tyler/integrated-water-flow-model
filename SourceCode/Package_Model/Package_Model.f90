@@ -623,11 +623,12 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- NEW MODEL (STATIC COMPONENT)
   ! -------------------------------------------------------------
-  SUBROUTINE SetStaticComponent(Model,cPPFilename,lRoutedStreams,lPrintBinFile,iStat)
+  SUBROUTINE SetStaticComponent(Model,cPPFilename,lRoutedStreams,lPrintBinFile,iStat,lWSA_Opt)
     CLASS(ModelType),TARGET,INTENT(OUT) :: Model
     CHARACTER(LEN=*),INTENT(IN)  :: cPPFileName
     LOGICAL,INTENT(IN)           :: lRoutedStreams,lPrintBinFile
     INTEGER,INTENT(OUT)          :: iStat
+    LOGICAL,OPTIONAL,INTENT(IN)  :: lWSA_Opt      !Water supply adjustments simulated (v4.2 streams with WSA); default no
     
     !Local variables
     CHARACTER(LEN=ModNameLen+18)           :: ThisProcedure = ModName // 'SetStaticComponent'
@@ -689,6 +690,7 @@ CONTAINS
    
     !Set the application streams
     lWSA = .FALSE.
+    IF (PRESENT(lWSA_Opt)) lWSA = lWSA_Opt
     Model%StrmGWConnector%Logger => Model%Logger
     Model%StrmLakeConnector%Logger => Model%Logger
     CALL Model%AppStream%New(Model%Logger,ProjectFileNames(PP_StreamDataFileID),Model%AppGrid,Model%Stratigraphy,lRoutedStreams,lWSA,Model%StrmGWConnector,Model%StrmLakeConnector,iStat)
@@ -1340,7 +1342,7 @@ CONTAINS
     REAL(8)                                          :: RELAX,STOPCSP,FACTAROU,FACTLTOU
     CHARACTER                                        :: ProjectTitles(3)*200,ProjectFileNames(nSIM_InputFiles)*1000,Text*70,cErrorMsg*300, &
                                                         PP_ProjectFileNames(nPP_InputFiles)*1000,UNITLTOU*10,UNITAROU*10
-    LOGICAL                                          :: lDiversions_Defined,lNetDeepPerc_Defined
+    LOGICAL                                          :: lDiversions_Defined,lNetDeepPerc_Defined,lWSA
     INTEGER,ALLOCATABLE                              :: LakeElems(:),iStrmNodeIDs(:),iLakeIDs(:),iHydLocationTypeList(:),iHydCompList(:), &
                                                         iBudgetTypeList(:),iBudgetCompList(:),iBudgetLocationTypeList(:),iZBudgetTypeList(:)
     CHARACTER(LEN=f_iFilePathLen),ALLOCATABLE        :: cHydFiles(:),cBudgetFiles(:),cZBudgetFiles(:)
@@ -1348,7 +1350,7 @@ CONTAINS
     CHARACTER(:),ALLOCATABLE                         :: cZBudRawFileName,cPPWorkingDirectory
     COMPLEX,ALLOCATABLE                              :: StrmConnectivity(:)
     TYPE(FlowDestinationType),ALLOCATABLE            :: SupplyDest(:)
-    
+
     !Initialize
     iStat = 0
 
@@ -1367,8 +1369,9 @@ CONTAINS
         RETURN
     END IF
     
-    !Set the static component without creating the binary file
-    CALL SetStaticComponent(Model,cPPFileName,lRoutedStreams,lPrintBinFile=.FALSE.,iStat=iStat)
+    !Set the static component without creating the binary file (v4.2 streams with WSA if a WSA file is given)
+    lWSA = LEN_TRIM(cWSAFileName) .GT. 0
+    CALL SetStaticComponent(Model,cPPFileName,lRoutedStreams,lPrintBinFile=.FALSE.,iStat=iStat,lWSA_Opt=lWSA)
     IF (iStat .EQ. -1) RETURN
     
     !SetStaticComponent's INTENT(OUT) reset the model, including the inquiry flag set above
@@ -1688,7 +1691,11 @@ CONTAINS
                                                    iStat                           )
         IF (iStat .EQ. -1) CALL Model%Model_ForInquiry%Kill()
     END IF
-       
+
+    !Initialize WSA
+    IF (lWSA  .AND.  iStat .EQ. 0)  &
+        CALL Model%WSA%New(Model%Logger,cWSAFileName,Model%cSIMWorkingDirectory,Model%TimeStep,Model%AppGrid,Model%AppStream,iStat)
+
     !Clear memory
     DEALLOCATE (StrmConnectivity , LakeElems , SupplyDest , cZBudRawFileName , iStrmNodeIDs , STAT=ErrorCode)
     
@@ -2222,12 +2229,24 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- GET TILE DRAIN IDS
   ! -------------------------------------------------------------
-  PURE SUBROUTINE GetTileDrainIDs(Model,IDs)
-    CLASS(ModelType),TARGET,INTENT(IN) :: Model
-    INTEGER,INTENT(OUT)         :: IDs(:)
-    
+  SUBROUTINE GetTileDrainIDs(Model,IDs,iStat)
+    CLASS(ModelType),TARGET :: Model
+    INTEGER,INTENT(OUT)         :: IDs(:),iStat
+
+    !Local variables
+    CHARACTER(LEN=ModNameLen+15),PARAMETER :: ThisProcedure = ModName // 'GetTileDrainIDs'
+
+    !The groundwater component (and its tile drains) is not instantiated for a model loaded from the inquiry data file
+    IF (Model%lModel_ForInquiry_Defined) THEN
+        CALL Model%Logger%SetLastMessage('Model is instantiated only partially. Tile drain IDs cannot be retrieved from a partially instantiated model.',f_iWarn,ThisProcedure)
+        IDs   = 0
+        iStat = -1
+        RETURN
+    END IF
+
+    iStat = 0
     CALL Model%AppGW%GetTileDrainIDs(IDs)
-    
+
   END SUBROUTINE GetTileDrainIDs
   
   
@@ -2405,7 +2424,7 @@ CONTAINS
                 IDs = Model%Model_ForInquiry%iTileDrainObsIDs
                 
             CASE (f_iLocationType_StrmHydObs)
-                CALL Model%AppStream%GetHydrographIDs(IDs)         
+                IDs = Model%Model_ForInquiry%iStrmHydObsIDs   !The stream component is not instantiated for a model loaded from the inquiry data file
         END SELECT 
             
     !Retrieve data from full model
@@ -2432,20 +2451,28 @@ CONTAINS
     REAL(8),INTENT(IN)              :: rFact_LT,rFact_VL
     REAL(8),ALLOCATABLE,INTENT(OUT) :: rDates(:),rValues(:)
     INTEGER,INTENT(OUT)             :: iDataUnitType,iStat
-    
+
+    !Local variables
+    CHARACTER(LEN=ModNameLen+13),PARAMETER :: ThisProcedure = ModName // 'GetHydrograph'
+
     !If inquiry model is defined
     IF (Model%lModel_ForInquiry_Defined) THEN
         CALL Model%Model_ForInquiry%GetHydrograph(Model%TimeStep,Model%AppGrid%NNodes,iLocationType,iLocationIndex,iLayer,rFact_LT,rFact_VL,cBeginDate,cEndDate,cInterval,iDataUnitType,rDates,rValues,iStat)
         RETURN
     END IF
-    
+
     !Otherwise...
     SELECT CASE (iLocationType)
         CASE (f_iLocationType_Node , f_iLocationType_GWHeadObs , f_iLocationType_SubsidenceObs , f_iLocationType_TileDrainObs)
-            CALL Model%AppGW%GetHydrograph(Model%TimeStep,Model%AppGrid%NNodes,iLocationType,iLocationIndex,iLayer,rFact_LT,rFact_VL,cBeginDate,cEndDate,cInterval,iDataUnitType,rDates,rValues,iStat)            
-            
+            CALL Model%AppGW%GetHydrograph(Model%TimeStep,Model%AppGrid%NNodes,iLocationType,iLocationIndex,iLayer,rFact_LT,rFact_VL,cBeginDate,cEndDate,cInterval,iDataUnitType,rDates,rValues,iStat)
+
         CASE (f_iLocationType_StrmHydObs)
-            CALL Model%AppStream%GetHydrograph(Model%TimeStep,iLocationIndex,rFact_LT,rFact_VL,cBeginDate,cEndDate,cInterval,iDataUnitType,rDates,rValues,iStat)            
+            CALL Model%AppStream%GetHydrograph(Model%TimeStep,iLocationIndex,rFact_LT,rFact_VL,cBeginDate,cEndDate,cInterval,iDataUnitType,rDates,rValues,iStat)
+
+        !No other location type has hydrographs (before, iStat and the hydrograph were left undefined)
+        CASE DEFAULT
+            CALL Model%Logger%SetLastMessage('Requested hydrograph data is not part of the model output!',f_iFatal,ThisProcedure)
+            iStat = -1
     END SELECT
         
   END SUBROUTINE GetHydrograph
@@ -2689,6 +2716,12 @@ CONTAINS
         CASE (f_iBudgetType_SWShed)
             CALL Model%AppSWShed%GetBudget_NColumns(iLocationIndex,iNCols,iStat)
 
+
+        !Budget types the model does not have (before, iStat and the results were left undefined)
+        CASE DEFAULT
+            iNCols = 0
+            CALL Model%Logger%SetLastMessage('Specified budget is not part of the model output!',f_iFatal,ModName//'GetBudget_NColumns')
+            iStat = -1
     END SELECT
        
   END SUBROUTINE GetBudget_NColumns
@@ -2737,6 +2770,11 @@ CONTAINS
         CASE (f_iBudgetType_SWShed)
             CALL Model%AppSWShed%GetBudget_ColumnTitles(iLocationIndex,cUnitLT,cUnitAR,cUnitVL,cColTitles,iStat)
 
+
+        !Budget types the model does not have (before, iStat and the results were left undefined)
+        CASE DEFAULT
+            CALL Model%Logger%SetLastMessage('Specified budget is not part of the model output!',f_iFatal,ModName//'GetBudget_ColumnTitles')
+            iStat = -1
     END SELECT
         
   END SUBROUTINE GetBudget_ColumnTitles
@@ -2882,6 +2920,11 @@ CONTAINS
         CASE (f_iBudgetType_SWShed)
             CALL Model%AppSWShed%GetBudget_MonthlyFlows(iSWShedBudType,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlowsWork,cFlowNames,iStat)
 
+
+        !Budget types the model does not have (before, iStat and the results were left undefined)
+        CASE DEFAULT
+            CALL Model%Logger%SetLastMessage('Specified budget is not part of the model output!',f_iFatal,ModName//'GetBudget_MonthlyAverageFlows')
+            iStat = -1
     END SELECT
     IF (iStat .NE. 0) RETURN
         
@@ -3006,6 +3049,11 @@ CONTAINS
         CASE (f_iBudgetType_SWShed)
             CALL Model%AppSWShed%GetBudget_MonthlyFlows(iSWShedBudType,iLocationIndex,cAdjustedBeginDate,cAdjustedEndDate,rFactVL,rFlowsWork,cFlowNames,iStat)
 
+
+        !Budget types the model does not have (before, iStat and the results were left undefined)
+        CASE DEFAULT
+            CALL Model%Logger%SetLastMessage('Specified budget is not part of the model output!',f_iFatal,ModName//'GetBudget_AnnualFlows')
+            iStat = -1
     END SELECT
     IF (iStat .NE. 0) RETURN
     
@@ -3087,6 +3135,12 @@ CONTAINS
         CASE (f_iBudgetType_SWShed)
             CALL Model%AppSWShed%GetBudget_TSData(iLocationIndex,iCols,cBeginDate,cEndDate,cInterval,rFactLT,rFactAR,rFactVL,rOutputDates,rOutputValues,iDataTypes,iNActualOutput,iStat)
 
+
+        !Budget types the model does not have (before, iStat and the results were left undefined)
+        CASE DEFAULT
+            inActualOutput = 0
+            CALL Model%Logger%SetLastMessage('Specified budget is not part of the model output!',f_iFatal,ModName//'GetBudget_TSData')
+            iStat = -1
     END SELECT    
     
   END SUBROUTINE GetBudget_TSData
@@ -6026,7 +6080,19 @@ CONTAINS
     CLASS(ModelType),TARGET :: Model
     INTEGER,INTENT(IN)          :: iSupplyType,iSupplies(:)
     INTEGER,INTENT(OUT)         :: iAgOrUrban(:),iStat
-    
+
+    !Local variables
+    CHARACTER(LEN=ModNameLen+16),PARAMETER :: ThisProcedure = ModName // 'GetSupplyPurpose'
+
+    !Supply specifications are not read for a model loaded from the inquiry data file
+    IF (Model%lModel_ForInquiry_Defined) THEN
+        CALL Model%Logger%SetLastMessage('Model is instantiated only partially. Supply purposes cannot be retrieved from a partially instantiated model.',f_iWarn,ThisProcedure)
+        iAgOrUrban = 0
+        iStat      = -1
+        RETURN
+    END IF
+
+    iStat = 0
     SELECT CASE (iSupplyType)
         CASE (f_iSupply_Diversion)
             CALL Model%AppStream%GetDiversionPurpose(iSupplies,iAgOrUrban,iStat)
@@ -6145,6 +6211,10 @@ CONTAINS
                   f_iLocationType_StrmNodeBud    )
                 iNLocations = Model%Model_ForInquiry%GetNLocations(iLocationType)
                 
+            CASE DEFAULT
+                !Location type that is not listed by the model
+                iNLocations = 0
+                
         END SELECT
 
     ELSE
@@ -6185,6 +6255,10 @@ CONTAINS
                 
             CASE (f_iLocationType_StrmNodeBud)
                 iNLocations = Model%AppStream%GetNStrmNodes_WithBudget()
+                
+            CASE DEFAULT
+                !Location type that is not listed by the model
+                iNLocations = 0
                 
         END SELECT
     END IF
@@ -6236,6 +6310,10 @@ CONTAINS
                   f_iLocationType_StrmNodeBud    )
                 CALL Model%Model_ForInquiry%GetLocationIDs(Model%AppStream%GetNReaches(),iLocationType,iLocationIDs)
                 
+            CASE DEFAULT
+                !Location type that is not listed by the model
+                ALLOCATE (iLocationIDs(0))
+                
         END SELECT
     
     ELSE
@@ -6286,6 +6364,10 @@ CONTAINS
                 
             CASE (f_iLocationType_StrmNodeBud)
                 CALL Model%AppStream%GetStrmNodeIDs_WithBudget(iLocationIDs)
+                
+            CASE DEFAULT
+                !Location type that is not listed by the model
+                ALLOCATE (iLocationIDs(0))
                 
         END SELECT
     END IF
@@ -6417,7 +6499,8 @@ CONTAINS
                                                          iLUType                          , &
                                                          iLU                              , &
                                                          rLUAreas                         , &
-                                                         iStat                            )
+                                                         iStat                            , &
+                                                         Model%Logger                     )
     END IF
     rLUAreas = rLUAreas * rFactArea
     
@@ -7782,7 +7865,8 @@ CONTAINS
             END IF
             MessageArray(1) = f_cLineFeed//REPEAT('-',50)//f_cLineFeed//TRIM(MessageArray(1))//f_cLineFeed//REPEAT('-',50)
                             CALL Model%Logger%LogMessage(MessageArray(1),f_iMessage,'',Destination=f_iFILE)
-            IF (Model%TimeStep%CurrentTime .EQ. Model%TimeStep%EndTime) Model%lEndOfSimulation = .TRUE.
+            !Times add up DeltaT step by step: allow for round-off (e.g. ten steps of 0.1 add up to 0.9999999999999999, not 1.0)
+            IF (Model%TimeStep%CurrentTime .GE. Model%TimeStep%EndTime - 0.5D0*Model%TimeStep%DeltaT) Model%lEndOfSimulation = .TRUE.
         
         !Time is tracked
         CASE (.TRUE.)

@@ -792,7 +792,7 @@ CONTAINS
     !Local variables
     CHARACTER(LEN=ModNameLen+46) :: ThisProcedure = ModName // 'AppStream_v50_GetBudget_MonthlyFlows_GivenFile'
     INTEGER,PARAMETER            :: iReadCols(14) = [1,2,3,4,5,6,7,8,9,10,11,12,13,14]
-    INTEGER                      :: iDimActual,iNTimeSteps,iLocationIndexOrdered
+    INTEGER                      :: iDimActual,iNTimeSteps,iLocationIndexOrdered,iNCols
     REAL(8),ALLOCATABLE          :: rValues(:,:)
     TYPE(StrmNodeBudgetType)     :: StrmNodeBudget
     
@@ -803,19 +803,29 @@ CONTAINS
             
         CASE (f_iBudgetType_DiverDetail)
             CALL Logger%SetLastMessage('Monthly budget values cannot be retrieved from Diversion Details file!',f_iWarn,ThisProcedure)
+            ALLOCATE (rFlows(0,0) , cFlowNames(0))
             iStat = -1
 
 
         CASE (f_iBudgetType_StrmReach)
-            !Get simulation time steps and allocate array to read data
-            iNTimeSteps = Budget%GetNTimeSteps()
-            ALLOCATE (rValues(SIZE(iReadCols)+1,iNTimeSteps)) !Adding 1 to the first dimension for Time column; it will be removed later
-            
             !Stream reach index, iLocationIndex, is based on the routing schedule;
             !However, reaches are odered based on their reach IDs in Budget file
             !Update the index based on the ordered reach numbers in Budget file
             iLocationIndexOrdered = RoutingOrderedReachIndex_To_IDOrderedReachIndex(iStrmReachIDs,iLocationIndex)
-        
+
+            !Budget files with GW Return Flow, Diversion Spills and Surface Evaporation columns (20 columns with Time)
+            !have the layout of the stream node budget
+            CALL Budget%GetNDataColumns(1,iNCols,iStat)
+            IF (iStat .NE. 0) RETURN
+            IF (iNCols .EQ. 20) THEN
+                CALL StrmNodeBudget%GetBudget_MonthlyFlows(Budget,iLocationIndexOrdered,cBeginDate,cEndDate,rFactVL,rFlows,cFlowNames,iStat)
+                RETURN
+            END IF
+
+            !Get simulation time steps and allocate array to read data
+            iNTimeSteps = Budget%GetNTimeSteps()
+            ALLOCATE (rValues(SIZE(iReadCols)+1,iNTimeSteps)) !Adding 1 to the first dimension for Time column; it will be removed later
+
             !Read data
             CALL Budget%ReadData(iLocationIndexOrdered,iReadCols,'1MON',cBeginDate,cEndDate,0d0,0d0,0d0,1d0,1d0,rFactVL,iDimActual,rValues,iStat)
             IF (iStat .NE. 0) RETURN
@@ -1276,7 +1286,7 @@ CONTAINS
             
             !Maximum elevation
             IF (DummyArray(6) .LT. 0.0) THEN
-                CALL AppStream%Logger%SetLastMessage('Maximum flow depth at stream node '//TRIM(IntToText(iStrmNode))//' cannot be less than zero!',f_iFatal,ThisProcedure)
+                CALL AppStream%Logger%SetLastMessage('Maximum flow depth at stream node '//TRIM(IntToText(iStrmNodeID))//' cannot be less than zero!',f_iFatal,ThisProcedure)
                 iStat = -1
                 RETURN
             END IF

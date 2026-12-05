@@ -310,6 +310,7 @@ CONTAINS
     CALL DefaultTimer%Stop()
     CALL DefaultLogger%PrintRunTime()
     CALL StandardOutputFile%Kill()
+    IF (iStat .EQ. -1) CALL EXIT(1)   !Exit status 1 after a fatal error, as the other programs, so that scripts can detect the failure
     STOP
 
   END SUBROUTINE EndExecution

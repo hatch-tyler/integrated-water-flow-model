@@ -369,21 +369,26 @@ class SampleModel:
             raise RuntimeError(f"inquiry failed (exit {proc.returncode}) in {self.dir}:\n{tail}")
         return dict(np.load(out, allow_pickle=False))
 
-    def run_api(self, func, inquiry=False, timeout=600, keep_inquiry_data=False):
+    def run_api(self, func, inquiry=False, timeout=600, keep_inquiry_data=False, wsa_file=None,
+                routed=True, use_inquiry_data_file=False):
         """Load the model through the library (own process; for inquiry if
         ``inquiry``, which needs a completed run) and call func(model) there (see
         runner_api.py). A model loaded for inquiry first deletes the inquiry data
         file and reads the input files (and writes that file); with
-        ``keep_inquiry_data`` it is loaded from the file instead. func must be a module-level function
+        ``keep_inquiry_data`` (or its alias ``use_inquiry_data_file``) the file is
+        kept and the library builds the model from it (Model_ForInquiry). func must be a module-level function
         that imports what it needs (np and pywfm are provided) and returns a dict of
-        arrays; returns that dict."""
+        arrays; returns that dict. ``wsa_file`` (relative to Simulation/) loads the model
+        with a water supply adjustment file (IW_Model_WSA_New, with non-routed streams
+        if not ``routed``; see wsa.py)."""
         import inspect
         import textwrap
         out = self.dir / "api.npz"
         out.unlink(missing_ok=True)
         spec = dict(model_dir=str(self.dir), pp_file=self.PP_FILE, sim_file=self.SIM_FILE,
                     source=textwrap.dedent(inspect.getsource(func)), name=func.__name__,
-                    inquiry=bool(inquiry), keep_inquiry_data=bool(keep_inquiry_data), out=str(out))
+                    inquiry=bool(inquiry), keep_inquiry_data=bool(keep_inquiry_data or use_inquiry_data_file),
+                    out=str(out), wsa_file=wsa_file, routed=bool(routed))
         spec_file = self.dir / "api.json"
         spec_file.write_text(json.dumps(spec), encoding="utf-8")
         proc = subprocess.run([sys.executable, str(HERE / "runner_api.py"), str(spec_file)],

@@ -44,7 +44,8 @@ MODULE Class_BaseAppStream
                                           f_iLocationType_Bypass                 , &
                                           f_iLocationType_Diversion              , &
                                           f_iLocationType_StrmNodeBud            , &
-                                          f_iAllLocationIDsListed                
+                                          f_iAllLocationIDsListed                , &
+                                          FlowDestinationType
   USE Package_Discretization      , ONLY: StratigraphyType                       , &
                                           AppGridType
   USE Package_PrecipitationET     , ONLY: ETType
@@ -1927,19 +1928,29 @@ CONTAINS
     INTEGER             :: ErrorCode
     INTEGER,ALLOCATABLE :: ElemsDiv(:),ElemsBP(:)
     
+    !Elements of diversions' and bypasses' recoverable losses (none if the pointers were not compiled, e.g. non-routed streams)
+    IF (ALLOCATED(AppStream%AppDiverBypass%ElemToDiverRecvLoss)) THEN
+        CALL ElemToRecvLoss_GetElems(AppStream%AppDiverBypass%ElemToDiverRecvLoss,ElemsDiv)
+    ELSE
+        ALLOCATE (ElemsDiv(0))
+    END IF
+    IF (ALLOCATED(AppStream%AppDiverBypass%ElemToBypassRecvLoss)) THEN
+        CALL ElemToRecvLoss_GetElems(AppStream%AppDiverBypass%ElemToBypassRecvLoss,ElemsBP)
+    ELSE
+        ALLOCATE (ElemsBP(0))
+    END IF
+    
     SELECT CASE (iSource)
         !Due to diversions
         CASE (f_iDiverRecvLoss)
-            CALL ElemToRecvLoss_GetElems(AppStream%AppDiverBypass%ElemToDiverRecvLoss,Elems)
+            CALL MOVE_ALLOC(ElemsDiv,Elems)
           
         !Due to bypasses
         CASE (f_iBypassRecvLoss)
-            CALL ElemToRecvLoss_GetElems(AppStream%AppDiverBypass%ElemToBypassRecvLoss,Elems)
+            CALL MOVE_ALLOC(ElemsBP,Elems)
           
         !Due to both bypasses and diversions
         CASE (f_iAllRecvLoss)
-            CALL ElemToRecvLoss_GetElems(AppStream%AppDiverBypass%ElemToDiverRecvLoss,ElemsDiv)
-            CALL ElemToRecvLoss_GetElems(AppStream%AppDiverBypass%ElemToBypassRecvLoss,ElemsBP)
             ALLOCATE (Elems(SIZE(ElemsDiv)+SIZE(ElemsBP)))
             Elems(1:SIZE(ElemsDiv))  = ElemsDiv
             Elems(SIZE(ElemsDiv)+1:) = ElemsBP
@@ -2896,10 +2907,24 @@ CONTAINS
     INTEGER,INTENT(OUT)                 :: iStat
     
     !Local variables
-    INTEGER :: BypassExportNode
+    CHARACTER(LEN=ModNameLen+14),PARAMETER :: ThisProcedure = ModName // 'IsUpstreamNode'
+    INTEGER                                :: BypassExportNode,iNoNodes(0)
+    TYPE(FlowDestinationType)              :: NoDests(0)
     
     !Initialize
-    iStat = 0
+    iStat     = 0
+    lUpstream = .FALSE.
+    
+    !No bypass data (also a model loaded from the inquiry data file, which keeps none)
+    IF (.NOT. ALLOCATED(AppStream%AppDiverBypass%Bypasses)) THEN
+        IF (lBypass) THEN
+            CALL AppStream%Logger%SetLastMessage('Bypass '//TRIM(IntToText(Node2))//' is not defined!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+        lUpstream = StrmReach_IsUpstreamNode(AppStream%Reaches,Node1,Node2,iNoNodes,NoDests)
+        RETURN
+    END IF
     
     IF (lBypass) THEN
         CALL AppStream%AppDiverBypass%GetBypassExportNode(Node2,BypassExportNode, iStat)

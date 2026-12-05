@@ -423,6 +423,8 @@ CONTAINS
     CHARACTER(LEN=*),OPTIONAL,INTENT(IN)    :: CharKey
     CLASS(*),POINTER                        :: pNode
     
+    pNode => NULL()   !Not found unless the key is in the tree (callers test ASSOCIATED(pNode))
+    
     IF (.NOT. ASSOCIATED(pBTree)) RETURN
     
     IF (PRESENT(IntKey)) THEN

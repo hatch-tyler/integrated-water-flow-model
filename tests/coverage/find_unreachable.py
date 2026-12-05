@@ -20,6 +20,13 @@ Only module procedures are listed (gcov names them __<module>_MOD_<name>, unique
 contained in an unreachable procedure stay counted, since gcov's names for them (name.N) are
 not unique across files.
 
+Two more kinds of procedure are left out, each with its reason in the list:
+- procedures only Simulation_MM reaches: it needs Intel coarrays, so the gfortran coverage
+  build cannot compile it and nothing it alone calls can run there;
+- CUT below: procedures a call can name but that cannot run, as checked by hand (a generic
+  specific no call's arguments match, a branch whose condition is constant). Review CUT after
+  an upstream merge too.
+
 Policy (see the 90% coverage goal): dead code the fork adds is deleted instead; this list is
 for upstream DWR code, which stays in the source so that upstream releases merge cleanly.
 """
@@ -34,6 +41,28 @@ CFG = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gcovr_unreachabl
 # PROGRAM bodies still count as roots, since they call kernel code)
 NOT_BUILT = ('SourceCode/IWFM2OBS/', 'SourceCode/CalcTypeHyd/', 'SourceCode/ResultsExtract/',
              'SourceCode/Simulation_MM/', 'SourceCode/tests/')
+
+# Programs whose procedures only count as reached for the coverage figure if another root reaches
+# them too (not compiled by the gfortran coverage build)
+NOT_COVERED_ROOTS = ('SourceCode/Simulation_MM/',)
+
+# (module, procedure) that cannot run although a call names them, checked by hand: reason
+_RZ_OPEN = ('root zone {v} always keeps its land use area files open for inquiry '
+            '(KeepsLandUseFilesOpenForInquiry is .TRUE.), so Model GetLandUseAreasForTimePeriod '
+            'never asks it to open them')
+CUT = {
+    ('package_model', 'setstaticcomponent_alldatasupplied'):
+        'specific of the generic Model%New whose arguments no call matches',
+    ('package_model', 'setallcomponents_withoutbinfile_alldatasupplied'):
+        'specific of the generic Model%New whose arguments no call matches',
+}
+for _v, _mods in (('v4.0/v4.01', ('rootzone_v40', 'class_nonpondedaglanduse_v40', 'class_pondedaglanduse_v40',
+                                  'class_urbanlanduse_v40', 'class_nativeriparianlanduse_v40')),
+                  ('v5.0', ('rootzone_v50', 'class_aglanduse_v50', 'class_urbanlanduse_v50',
+                            'class_nativeriparianlanduse_v50'))):
+    for _m in _mods:
+        _p = _m + '_getlanduseareasfortimeperiod_filenotopen' if _m.startswith('rootzone') else 'getareasfortimeperiod_filenotopen'
+        CUT[(_m, _p)] = _RZ_OPEN.format(v=_v)
 
 HDR = re.compile(r'^(?:(?:pure|elemental|recursive|impure|non_recursive|module)\s+)*'
                  r'(?:(?:integer|real|logical|character|complex|double\s+precision|type\s*\([^)]*\)|class\s*\([^)]*\))'
@@ -85,6 +114,7 @@ def parse():
     procs, byname = [], collections.defaultdict(list)
     alias = collections.defaultdict(set)      # binding / generic name -> procedure or binding names
     root_names, root_procs, root_tokens = set(), [], collections.Counter()
+    mm_tokens = collections.Counter()
     for root, _, files in os.walk(os.path.join(REPO, 'SourceCode')):
         for f in sorted(files):
             if not f.lower().endswith(('.f90', '.f')):
@@ -175,14 +205,14 @@ def parse():
                     if '=>' in l:          # module-level procedure pointer initialisation
                         root_tokens.update(TOK.findall(l.split('=>', 1)[1]))
                 elif cur[0] == 'prog':
-                    root_tokens.update(TOK.findall(l))
+                    (mm_tokens if rel.startswith(NOT_COVERED_ROOTS) else root_tokens).update(TOK.findall(l))
                 else:
                     cur[1].tokens.update(TOK.findall(l))
-    return procs, byname, alias, root_names, root_procs, root_tokens
+    return procs, byname, alias, root_names, root_procs, root_tokens, mm_tokens
 
 
 def analyse():
-    procs, byname, alias, root_names, root_procs, root_tokens = parse()
+    procs, byname, alias, root_names, root_procs, root_tokens, mm_tokens = parse()
     cache = {}
 
     def resolve(tok, seen=None):
@@ -205,17 +235,28 @@ def analyse():
             for q in resolve(t):
                 if q != id(p):
                     callers[q].add(id(p))
-    work = [id(p) for p in root_procs]
-    for t in set(root_names) | set(root_tokens):
-        work += list(resolve(t))
-    reached = set()
-    while work:
-        k = work.pop()
-        if k in reached:
-            continue
-        reached.add(k)
-        for t in byid[k].tokens:
-            work += [q for q in resolve(t) if q not in reached]
+    cut = {id(p) for p in procs if (p.module, p.name) in CUT}
+    found = {(p.module, p.name) for p in procs}
+    missing = sorted(k for k in CUT if k not in found)
+    if missing:
+        sys.exit(f'CUT names procedures that no longer exist: {missing}')
+
+    def reach(tokens):
+        work = [id(p) for p in root_procs]
+        for t in set(root_names) | set(tokens):
+            work += list(resolve(t))
+        reached = set()
+        while work:
+            k = work.pop()
+            if k in reached or k in cut:
+                continue
+            reached.add(k)
+            for t in byid[k].tokens:
+                work += [q for q in resolve(t) if q not in reached]
+        return reached
+
+    reached = reach(root_tokens)
+    reached_mm = reach(root_tokens + mm_tokens)
     bound_as = collections.defaultdict(set)
     for b, impls in alias.items():
         for i in impls:
@@ -225,7 +266,11 @@ def analyse():
     rows = []
     for p in dead:
         cs = sorted({byid[c].name for c in callers[id(p)]})
-        if cs:
+        if (p.module, p.name) in CUT:
+            why = CUT[(p.module, p.name)]
+        elif id(p) in reached_mm:
+            why = 'reached only from Simulation_MM (Intel coarrays; not built by the gfortran coverage run)'
+        elif cs:
             why = 'called only from unreachable ' + ', '.join(cs[:4]) + (' ...' if len(cs) > 4 else '')
         elif bound_as.get(p.name):
             why = 'type-bound as ' + ', '.join('%' + b for b in sorted(bound_as[p.name])) + ', never called'
@@ -237,7 +282,8 @@ def analyse():
 
 def render(rows):
     nlines = sum(p.end - p.line + 1 for p, _ in rows)
-    out = ['# Upstream procedures no program or library export can call: gcovr leaves them out of',
+    out = ['# Upstream procedures no program or library export can call (or only Simulation_MM, which the',
+           '# coverage build cannot compile): gcovr leaves them out of',
            '# the coverage figure (run_coverage.sh: --config). Generated by find_unreachable.py; do not',
            '# edit by hand, rerun it after an upstream merge and review the difference.',
            f'# {len(rows)} procedures, {nlines} source lines.',

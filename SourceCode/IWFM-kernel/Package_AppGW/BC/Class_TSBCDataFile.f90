@@ -153,9 +153,18 @@ CONTAINS
     TimeStepWork = TimeStep
     IF (TimeStepWork%CurrentTimeStep .EQ. 0) THEN
         TimeStepWork%CurrentTimeStep    = TimeStepWork%CurrentTimeStep + 1
-        TimeStepWork%CurrentDateAndTime = IncrementTimeStamp(TimeStepWork%CurrentDateAndTime,TimeStepWork%DeltaT_InMinutes,1)
+        IF (TimeStepWork%TrackTime) THEN
+            TimeStepWork%CurrentDateAndTime = IncrementTimeStamp(TimeStepWork%CurrentDateAndTime,TimeStepWork%DeltaT_InMinutes,1)
+        ELSE
+            TimeStepWork%CurrentTime        = TimeStepWork%CurrentTime + TimeStepWork%DeltaT   !Dates are not tracked (no time stamp to increment)
+        END IF
     END IF
     CALL TSBCDataFile%ReadTSData(TimeStepWork,iStat)
+    IF (iStat .EQ. -1) RETURN
+    
+    !Without dates the rows are read one per NSP time steps: go back to the first row, so that
+    !time step 1 reads it again (this read was not time step 1's; the next row would be used)
+    IF (.NOT. TimeStep%TrackTime) CALL TSBCDataFile%File%RewindFile_To_BeginningOfTSData(iStat)
     
     !Free memory
     DEALLOCATE (RateTypeDataArray , STAT=ErrorCode)

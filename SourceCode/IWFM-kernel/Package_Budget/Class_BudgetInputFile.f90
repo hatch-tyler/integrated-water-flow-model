@@ -418,7 +418,7 @@ CONTAINS
       END IF
       
       !Make sure that this is inded a Budget file
-      IF (.NOT. InputFile%DoesHDFObjectExist(cAttributesDir//'/DSSOutput%cPathNames')) THEN
+      IF (.NOT. InputFile%DoesHDFObjectExist(TRIM(cAttributesDir)//'/DSSOutput%cPathNames')) THEN
           CALL InputFile%GetName(cFileName)
           CALL Logger%SetLastMessage('File '//TRIM(cFileName)//' is not a Budget file type!',f_iFatal,ThisProcedure)
           iStat = -1
@@ -437,9 +437,9 @@ CONTAINS
       IF (Header%NAreas .GT. 0) THEN
           CALL AllocArray(Header%Areas,Header%NAreas,ThisProcedure,iStat)                     ;  IF (iStat .EQ. -1) RETURN
           !Backward compatibility: Check if the Areas is written as a dadaset or attribute
-          IF (pFile%DoesHDFObjectExist(cAttributesDir//'/Areas')) THEN
+          IF (pFile%DoesHDFObjectExist(TRIM(cAttributesDir)//'/Areas')) THEN
              !Areas exist as a dataset
-             CALL pFile%ReadData(cAttributesDir//'/Areas',Header%Areas,iStat=iStat)  
+             CALL pFile%ReadData(TRIM(cAttributesDir)//'/Areas',Header%Areas,iStat=iStat)  
           ELSE
              !Areas exist as an attribute 
              CALL pFile%ReadAttribute(cAttributesDir,'Areas',ArrayAttrData=Header%Areas,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN
@@ -459,7 +459,7 @@ CONTAINS
       !Location names
       CALL pFile%ReadAttribute(cAttributesDir,'nLocations',ScalarAttrData=Header%NLocations,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN  ;  ALLOCATE (Header%cLocationNames(Header%NLocations))
       IF (lAttributesDirExist) THEN
-          CALL pFile%ReadData(cAttributesDir//'/cLocationNames',Header%cLocationNames,iStat=iStat)  
+          CALL pFile%ReadData(TRIM(cAttributesDir)//'/cLocationNames',Header%cLocationNames,iStat=iStat)  
           IF (iStat .EQ. -1) RETURN
       ELSE
           DO indx=1,Header%NLocations
@@ -496,7 +496,7 @@ CONTAINS
       !DSS output data
       CALL pFile%ReadAttribute(cAttributesDir,'DSSOutput%NPathNames',ScalarAttrData=iSize,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN  ;  ALLOCATE (Header%DSSOutput%cPathNames(iSize))
       IF (lAttributesDirExist) THEN
-          CALL pFile%ReadData(cAttributesDir//'/DSSOutput%cPathNames',Header%DSSOutput%cPathNames,iStat=iStat)  
+          CALL pFile%ReadData(TRIM(cAttributesDir)//'/DSSOutput%cPathNames',Header%DSSOutput%cPathNames,iStat=iStat)  
           IF (iStat .EQ. -1) RETURN
       ELSE
           DO indx=1,iSize

@@ -74,7 +74,7 @@ def _column_types(path, loc):
 
 
 def _pathnames(data):
-    return set(m.decode() for m in re.findall(rb"/IWFM_[A-Z_]+/[^/]+/[A-Z]+/[0-9A-Za-z]+/[0-9A-Za-z]+/[A-Z_]+/", data))
+    return set(m.decode() for m in re.findall(rb"/IWFM_[A-Z_&]+/[^/]+/[A-Z]+/[0-9A-Za-z]+/[0-9A-Za-z]+/[A-Z_]+/", data))
 
 
 def _found(floats, values):

@@ -411,3 +411,148 @@ def reaches(model):
     stream node (any version)."""
     pp = _PPStream(model.pp / PP_FILE)
     return pp.reaches, pp.gw_node
+
+
+# ----------------------------------------------------------------------
+# options of any version
+# ----------------------------------------------------------------------
+def _main_path(model):
+    return model.sim / "Stream" / MAIN_FILE
+
+
+def bed_rows(model):
+    """Line indices of the stream bed parameter rows of a 4.0, 4.1 or 5.0 main file
+    (one row per stream node, after FACTL, or after INTRCTYPE in v5.0), and the lines."""
+    path = _main_path(model)
+    lines = _read(path)
+    d = _data_index(lines)
+    k = next(j for j, i in enumerate(d[:-1]) if _tag(lines[i]) in ("FACTL", "INTRCTYPE")
+             and _tag(lines[d[j + 1]]) == "")
+    n = len(_PPStream(model.pp / PP_FILE).gw_node)
+    return d[k + 1:k + 1 + n], lines
+
+
+def set_bed_parameter(model, stream_node, column, value):
+    """Set field ``column`` (0 = IR) of the bed parameter row of ``stream_node`` in a
+    4.0, 4.1 or 5.0 main file (4.0: IR CSTRM DSTRM WETPR; 4.1 and 5.0: IR CSTRM DSTRM)."""
+    rows, lines = bed_rows(model)
+    hits = [i for i in rows if lines[i].split()[0] == str(stream_node)]
+    if len(hits) != 1:
+        raise ValueError(f"no bed parameter row for stream node {stream_node}")
+    f = lines[hits[0]].split()
+    f[column] = str(value)
+    lines[hits[0]] = _row(f)
+    _write(_main_path(model), lines)
+
+
+def reverse_bed_rows(model):
+    """List the bed parameter rows of a 4.0, 4.1 or 5.0 main file in reverse stream
+    node order (IWFM finds each row's node by its ID)."""
+    rows, lines = bed_rows(model)
+    texts = [lines[i] for i in rows]
+    for i, t in zip(rows, reversed(texts)):
+        lines[i] = t
+    _write(_main_path(model), lines)
+
+
+def set_interaction_type(model, value):
+    """INTRCTYPE of a 4.x or 5.0 main file (1: stream and aquifer disconnect when the
+    head falls below the top of the stream bed, 2: below its bottom)."""
+    path = _main_path(model)
+    lines = _read(path)
+    i = _main_index(lines, path, "INTRCTYPE")
+    lines[i] = f"    {value!s:<30}/ INTRCTYPE\n"
+    _write(path, lines)
+
+
+def drop_interaction_type_v50(model):
+    """Remove the INTRCTYPE line of a v5.0 main file (the FACTK block then has the
+    three lines of the files written before INTRCTYPE existed)."""
+    path = _main_path(model)
+    lines = _read(path)
+    assert lines[0].startswith("#5.0"), lines[0]
+    del lines[_main_index(lines, path, "INTRCTYPE")]
+    _write(path, lines)
+
+
+def truncate_after_bed_parameters(model):
+    """Cut a 4.x main file after the stream bed parameters: no INTRCTYPE and no
+    stream evaporation section, as in the files written before these existed."""
+    rows, lines = bed_rows(model)
+    _write(_main_path(model), lines[:rows[-1] + 1])
+
+
+def set_partial_interaction(model, fractions):
+    """Stream nodes whose stream-aquifer interaction reaches their gw node only in
+    part (NSTRPINT in the preprocessor stream file, any version):
+    {stream node id: fraction}, or [(stream node id, fraction)] (values as given,
+    text or numbers)."""
+    pairs = list(fractions.items()) if isinstance(fractions, dict) else list(fractions)
+    path = model.pp / PP_FILE
+    lines = _read(path)
+    hits = [i for i in _data_index(lines) if _tag(lines[i]) == "NSTRPINT"]
+    if len(hits) != 1:
+        raise ValueError(f"{path}: no NSTRPINT line")
+    i = hits[0]
+    if any(j > i for j in _data_index(lines)):
+        raise ValueError(f"{path}: partial interaction data already given")
+    lines[i] = f"    {len(pairs):<22}/ NSTRPINT\n"
+    if not lines[-1].endswith("\n"):
+        lines[-1] += "\n"
+    lines += [_row([str(k), str(v)]) for k, v in pairs]
+    _write(path, lines)
+
+
+def add_gw_node_v421(model, stream_node, gw_node, ranks, cstrm, dstrm):
+    """Connect ``stream_node`` of a v4.21 model (convert_to_v421) to a further gw node:
+    preprocessor ``IR IGW1 IGW2 RANK1 RANK2`` (ranks: the order the gw nodes are
+    flooded in) and, after the node's ``IR IGW1 CSTRM DSTRM`` row in the main file,
+    ``IGW2 CSTRM DSTRM``. Call it after every other edit that parses the
+    preprocessor stream file."""
+    pp = _PPStream(model.pp / PP_FILE)
+    assert pp.version == "4.21", pp.version
+    i = pp.node_rows[list(pp.gw_node).index(stream_node)]
+    pp.lines[i] = pp.lines[i].rstrip() + f"   {gw_node}   {ranks[0]}   {ranks[1]}\n"
+    pp.write()
+    path = _main_path(model)
+    lines = _read(path)
+    d = _data_index(lines)
+    k = next(j for j, i in enumerate(d) if _tag(lines[i]) == "FACTL")
+    hits = [i for i in d[k + 1:] if len(lines[i].split()) == 4 and lines[i].split()[0] == str(stream_node)]
+    if len(hits) != 1:
+        raise ValueError(f"{path}: no bed parameter row for stream node {stream_node}")
+    lines.insert(hits[0] + 1, _row([str(gw_node), str(cstrm), str(dstrm)]))
+    _write(path, lines)
+
+
+def write_time_series(path, tag, columns, factor, records, comment="time series"):
+    """A 4.0 ASCII time series data file laid out as StreamInflow.dat: NCOL<tag>,
+    FACT<tag>, NSP<tag> 1, NFQ<tag> 0, no DSS file, then ``records``: [(time stamp,
+    [values])]."""
+    out = [f"C {comment}\n",
+           f"    {columns:<22}/ NCOL{tag}\n",
+           f"    {factor:<22}/ FACT{tag}\n",
+           f"    {'1':<22}/ NSP{tag}\n",
+           f"    {'0':<22}/ NFQ{tag}\n",
+           f"    {'':<22}/ DSSFL\n",
+           "C   time series\n"]
+    out += ["    " + stamp + "".join(f"   {v}" for v in vals) + "\n" for stamp, vals in records]
+    _write(path, out)
+
+
+def add_stream_evaporation_with_areas(model, et_columns, area_columns, area_file="Stream\\StrmArea.dat"):
+    """Stream evaporation with surface areas from a time series file: STARFL set to
+    ``area_file`` (relative to Simulation/; write it with write_time_series) and one
+    ``IR ICETST ICARST`` row per stream node (dicts by stream node id, missing nodes
+    0). Works on any 4.x or 5.0 main file."""
+    path = _main_path(model)
+    lines = _read(path)
+    d = _data_index(lines)
+    starfl = next(i for i in d if _tag(lines[i]) == "STARFL")
+    if any(i > starfl for i in d):
+        raise ValueError(f"{path}: stream evaporation data already given")
+    lines[starfl] = f"    {area_file:<30}/ STARFL\n"
+    nodes = _PPStream(model.pp / PP_FILE).gw_node
+    lines[starfl + 1:starfl + 1] = [_row([str(ir), str(et_columns.get(ir, 0)), str(area_columns.get(ir, 0))])
+                                    for ir in nodes]
+    _write(path, lines)

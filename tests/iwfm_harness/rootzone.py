@@ -339,8 +339,8 @@ def scale_nonponded_root_depths(model, factor):
 #          area scaling factor output (ARSCLFL), capillary rise (FACTCPRISE and the
 #          CPRISE column) and riparian ET from streams (ISTRMRV)
 # So the SampleModel's root zone can be written in each of these versions only when
-# every land use at an element drains to the same place, root water uptake from
-# groundwater is off, and (for v4.0/v4.01) capillary rise is 0 and riparian
+# every land use at an element drains to the same place, and (for v4.0/v4.01) root
+# water uptake from groundwater is off, capillary rise is 0 and riparian
 # vegetation takes no stream water; the converters check that.
 def surface_flow_destinations(model):
     """{element id: (destination type, destination id)} of the v4.12 root zone, one per
@@ -393,8 +393,8 @@ def convert_to_v4x(model, version):
     v40 = version in ("4.0", "4.01")
     zbud = version in ("4.01", "4.11")
     lines, rows = _v412_main(model)
-    if int(lines["GWUPTK"].split()[0]) != 0:
-        raise ValueError("root water uptake from groundwater is on")
+    if v40 and int(lines["GWUPTK"].split()[0]) != 0:          # v4.1x keep GWUPTK
+        raise ValueError("root water uptake from groundwater is on (v4.0x have none)")
     dest = surface_flow_destinations(model)
     rz = model.sim / "RootZone"
 
@@ -992,6 +992,57 @@ def set_v50_land_use_change(model, date, new):
         _two_record_file(path, old, date, {e: [area[e] * x for x in part(new[e])] for e in old})
 
 
+# Land use groups a v4.0/v4.01 (convert_to_v4x) or v5.0 (convert_to_v50) root zone can
+# leave out (its file name in the root zone main file blank): {group: (main file tag,
+# area file under RootZone/, number of area columns)}
+V4X_LAND_USE_GROUPS = {"nonponded": ("AGNPFL", "NonPondedAg/CropAreas.dat", 2),
+                       "ponded": ("PFL", "PondedAg/RiceAreas.dat", 5),
+                       "urban": ("URBFL", "Urban/UrbanAreas.dat", 1),
+                       "native": ("NVRVFL", "NativeVeg/NativeVegArea.dat", 2)}
+V50_LAND_USE_GROUPS = {"ag": ("AGFL", "v50/AgElemArea.dat", 1),
+                       "urban": ("URBFL", "v50/UrbanArea.dat", 1),
+                       "native": ("NVRVFL", "v50/NVRVArea.dat", 2)}
+
+
+def leave_out_land_uses(model, groups, into):
+    """Leave the land use ``groups`` (keys of V4X_LAND_USE_GROUPS or, for a v5.0 root
+    zone, V50_LAND_USE_GROUPS) out of the root zone: their file names in the main file
+    blank (and the irrigation period file's, when no ag is left in v4.x), their area
+    of each element added to column ``into[1]`` (from 0) of group ``into[0]``'s area
+    file, so every element keeps its land use area. Returns {element id: area value
+    moved} (fractions for v4.x, areas for v5.0)."""
+    rz = model.sim / "RootZone"
+    v50 = (rz / "v50" / "RootZone_MAIN.dat").exists()
+    table = V50_LAND_USE_GROUPS if v50 else V4X_LAND_USE_GROUPS
+    moved = {}
+    for g in groups:
+        for e, vals in _element_rows(rz / table[g][1]).items():
+            moved[e] = moved.get(e, 0.0) + sum(vals)
+    path = rz / table[into[0]][1]
+    rows = _element_rows(path)
+    for e in rows:
+        rows[e][into[1]] += moved.get(e, 0.0)
+    head = [l.rstrip("\r\n") for l in _read(path)
+            if not _is_comment(l) and "/" in l and "_24:00" not in l.split()[0]]
+    lines = list(head)
+    for k, e in enumerate(sorted(rows)):
+        lead = f"    {END_OF_DATA}" if k == 0 else " " * (4 + len(END_OF_DATA))
+        lines.append(f"{lead}  {e}  " + "  ".join(repr(float(v)) for v in rows[e]))
+    _write_data(path, lines)
+    main = root_zone_main(model)
+    blanks = [table[g][0] for g in groups]
+    if not v50 and {"nonponded", "ponded"} <= set(groups):
+        blanks.append("IPFL")
+    for tag in blanks:
+        lines = _read(main)
+        hits = [i for i, l in enumerate(lines) if not _is_comment(l) and l.split("/")[-1].split()[:1] == [tag]]
+        if len(hits) != 1:
+            raise ValueError(f"{main}: expected one '/ {tag}' line, found {len(hits)}")
+        lines[hits[0]] = f"                / {tag}\n"
+        _write(main, lines)
+    return moved
+
+
 def set_final_moisture_file(model, name="FinalRootZoneMoist.out"):
     """Have a v4.0, v4.01, v4.1, v4.11 or v5.0 root zone (as written by the converters)
     print its end-of-simulation soil moisture to Results/``name``; returns the path."""
@@ -1069,3 +1120,99 @@ def set_generic_moisture(model, rate):
     lines[hits[0]] = "    RootZone\\GenericMoist.dat   / MSRCFL\n"
     _write(main, lines)
     set_soil_values(model, "IMSRC", 1)
+
+
+# ----------------------------------------------------------------------
+# optional v4.1x inputs the SampleModel leaves out: ag water supply
+# requirements from a file, irrigation target soil moisture, minimum
+# percolation, the KPonded column, the FIA flag of v4.13
+# ----------------------------------------------------------------------
+def write_ts_file(path, values, factor=None, ncol_tag="NCOL"):
+    """A time series data file with one constant record of ``values`` (valid to
+    END_OF_DATA); with ``factor`` a FACT line after the column count."""
+    head = [f"    {len(values)}   / {ncol_tag}"] + ([f"    {factor!r}   / FACT"] if factor is not None else [])
+    _write_data(path, head + ["    1   / NSP", "    0   / NFQ", "        / DSSFL",
+                              f"    {END_OF_DATA}   " + "   ".join(repr(float(v)) for v in values)])
+
+
+def _nonponded_tables(model):
+    """(lines, [line index of each one-row (element ID 0) column pointer table]) of
+    the non-ponded crop file (v4.12: ET, supply requirement, irrigation period,
+    minimum soil moisture, return flow, re-use; v4.13 has the crop coefficient
+    table after ET)."""
+    path = model.sim / "RootZone" / "NonPondedAg" / "NonPondedAg_MAIN.dat"
+    lines = _read(path)
+    ncrop = int(_Data(path, 0).value())
+    rows = [i for i, l in enumerate(lines) if not _is_comment(l) and "/" not in l
+            and len(l.split()) == ncrop + 1 and l.split()[0] == "0"]
+    return path, lines, rows
+
+
+def set_ag_water_demand(model, values, columns):
+    """Read the supply requirement of some non-ponded crops from a file
+    (AGWDFL; written as RootZone/AgDemand.dat with the constant ``values``, a
+    volume per day): ``columns`` {(element id, crop index from 1): column}; the
+    other crops compute theirs. The supply requirement pointer table is
+    written element by element."""
+    write_ts_file(model.sim / "RootZone" / "AgDemand.dat", values, factor=1.0, ncol_tag="NDMAG")
+    set_main_entry(model, "AGWDFL", r"RootZone\AgDemand.dat")
+    path, lines, rows = _nonponded_tables(model)
+    ncrop = len(lines[rows[0]].split()) - 1
+    i = rows[2] if _read(model.sim / "RootZone" / "RootZone_MAIN.dat")[0].startswith("#4.13") else rows[1]
+    assert lines[i].split()[1:] == ["0"] * ncrop, lines[i]
+    n = len(model.elements()[0])
+    lines[i] = "".join(f"    {e}   " + "   ".join(str(columns.get((e, c), 0)) for c in range(1, ncrop + 1)) + "\n"
+                       for e in range(1, n + 1))
+    _write(path, lines)
+
+
+def set_nonponded_optional_file(model, tag, values, columns):
+    """Give the non-ponded crop file the optional data set ``tag``: TRGSMFL
+    (irrigation target soil moisture, a fraction of field capacity) or DPFL
+    (minimum percolation, a fraction of infiltrated irrigation water), as a file
+    RootZone/NonPondedAg/<tag>.dat with the constant ``values`` and one column
+    pointer row for all elements, ``columns`` (one per crop)."""
+    write_ts_file(model.sim / "RootZone" / "NonPondedAg" / f"{tag}.dat", values)
+    path = model.sim / "RootZone" / "NonPondedAg" / "NonPondedAg_MAIN.dat"
+    lines = _read(path)
+    hits = [i for i, l in enumerate(lines) if not _is_comment(l) and l.split("/")[-1].split()[:1] == [tag]]
+    assert len(hits) == 1, (tag, hits)
+    lines[hits[0]:hits[0] + 1] = [f"    RootZone\\NonPondedAg\\{tag}.dat   / {tag}\n",
+                                  "    0   " + "   ".join(str(c) for c in columns) + "\n"]
+    _write(path, lines)
+
+
+def remove_main_entry(model, tag):
+    """Delete the line '/ TAG' of the root zone main file (the files of older
+    versions do not have the ARSCLFL line)."""
+    path = root_zone_main(model)
+    lines = _read(path)
+    hits = [i for i, l in enumerate(lines) if not _is_comment(l) and l.split("/")[-1].split()[:1] == [tag]]
+    assert len(hits) == 1, (tag, hits)
+    del lines[hits[0]]
+    _write(path, lines)
+
+
+def drop_v4x_kponded(model):
+    """Delete the KPonded column (the last) of the element rows of a v4.1 or v4.11
+    main file written by convert_to_v4x: the earlier form of the file, where the
+    ponded crops use the soil's conductivity."""
+    path = model.sim / "RootZone" / "RootZone_MAIN.dat"
+    lines, rows = _main_element_rows(path)
+    for i in rows.values():
+        f = lines[i].split()
+        assert len(f) == 14 and float(f[13]) == -1.0, f
+        lines[i] = "   " + "   ".join(f[:13]) + "\n"
+    _write(path, lines)
+
+
+def remove_fia(model):
+    """Delete the FIA lines (FIA 0) of the v4.13 ag files written by
+    convert_to_v413: the earlier v4.13 form without initial abstraction data."""
+    for rel in ("NonPondedAg/NonPondedAg_MAIN.dat", "PondedAg/PondedAg_MAIN.dat"):
+        path = model.sim / "RootZone" / rel
+        lines = _read(path)
+        hits = [i for i, l in enumerate(lines) if not _is_comment(l) and l.split("/")[-1].split()[:1] == ["FIA"]]
+        assert len(hits) == 1 and lines[hits[0]].split()[0] == "0", (rel, hits)
+        del lines[hits[0]]
+        _write(path, lines)

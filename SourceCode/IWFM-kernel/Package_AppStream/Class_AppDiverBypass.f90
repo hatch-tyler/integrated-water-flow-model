@@ -744,8 +744,20 @@ CONTAINS
     
     !Local variables
     CHARACTER(ModNameLen+36),PARAMETER :: ThisProcedure = ModName // 'GetActualDiversions_AtSomeDiversions'
+    INTEGER                            :: indx
     
     iStat   = 0    
+    rDivers = 0.0
+    
+    !Make sure diversions are simulated
+    DO indx=1,SIZE(iDivers)
+        IF (iDivers(indx).LT.1  .OR.  iDivers(indx).GT.AppDiverBypass%NDiver) THEN
+            CALL AppDiverBypass%Logger%SetLastMessage('Diversion '//TRIM(IntToText(iDivers(indx)))//' is not simulated!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+    END DO
+    
     rDivers = AppDiverBypass%Diver(iDivers)%DiverActual
     
   END SUBROUTINE GetActualDiversions_AtSomeDiversions
@@ -762,8 +774,20 @@ CONTAINS
     
     !Local variables
     CHARACTER(ModNameLen+38),PARAMETER :: ThisProcedure = ModName // 'GetRequiredDiversions_AtSomeDiversions'
+    INTEGER                            :: indx
     
     iStat   = 0    
+    rDivers = 0.0
+    
+    !Make sure diversions are simulated
+    DO indx=1,SIZE(iDivers)
+        IF (iDivers(indx).LT.1  .OR.  iDivers(indx).GT.AppDiverBypass%NDiver) THEN
+            CALL AppDiverBypass%Logger%SetLastMessage('Diversion '//TRIM(IntToText(iDivers(indx)))//' is not simulated!',f_iFatal,ThisProcedure)
+            iStat = -1
+            RETURN
+        END IF
+    END DO
+    
     rDivers = AppDiverBypass%Diver(iDivers)%DiverRequired
     
   END SUBROUTINE GetRequiredDiversions_AtSomeDiversions
@@ -1864,7 +1888,7 @@ CONTAINS
           iCount                                = ElemToRecvLoss(iElem)%nElemToRecvLoss + 1
           ElemToRecvLoss(iElem)%nElemToRecvLoss = iCount
           ALLOCATE (iTemp(iCount))
-          iTemp(1:iCount-1)                     = ElemToRecvLoss(iElem)%iElemToRecvLoss
+          IF (iCount .GT. 1) iTemp(1:iCount-1)  = ElemToRecvLoss(iElem)%iElemToRecvLoss   !Not yet allocated for the first zone
           iTemp(iCount)                         = indxZone
           CALL MOVE_ALLOC(iTemp,ElemToRecvLoss(iElem)%iElemToRecvLoss)
         END DO

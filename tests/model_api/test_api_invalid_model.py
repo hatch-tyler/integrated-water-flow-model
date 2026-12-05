@@ -33,10 +33,15 @@ def model_exports():
     text = SOURCE.read_text(errors="replace")
     text = re.sub(r"&\s*\n\s*&?", " ", text)                      # join continuation lines
     exports = {}
-    for m in re.finditer(r"^\s*SUBROUTINE\s+(\w+)\s*\(([^)]*)\)\s*BIND\s*\(\s*C\s*,\s*NAME\s*=\s*'(\w+)'",
+    for m in re.finditer(r"^\s*SUBROUTINE\s+(\w+)\s*\(([^)]*)\)\s*BIND\s*\(\s*C\s*,\s*NAME\s*=\s*['\"](\w+)['\"]",
                          text, re.I | re.M):
         args = [a.strip() for a in m.group(2).split(",") if a.strip()]
         body = text[m.end():text.index("END SUBROUTINE", m.end())]
+        # an export may look the model up in a shared helper (GetPumping_C)
+        shared = re.search(r"CALL\s+(GetPumping_C)\s*\(\s*iModelID", body, re.I)
+        if shared:
+            helper = re.search(r"^\s*SUBROUTINE\s+" + shared.group(1) + r"\b", text, re.I | re.M)
+            body += text[helper.end():text.index("END SUBROUTINE", helper.end())]
         if "iModelID" in args and MESSAGE in body and "iStat" in args:
             exports[m.group(3)] = args
     return exports
@@ -69,6 +74,10 @@ def test_exports_found():
     exports = model_exports()
     assert len(exports) > 140
     assert exports["IW_Model_GetNNodes"] == ["iModelID", "NNodes", "iStat"]
+    # named in double quotes, and checking the ID in a shared helper
+    for name in ("IW_Model_GetBudget_TSData", "IW_Model_GetZBudget_TSData", "IW_Model_GetPumpingActual",
+                 "IW_Model_GetPumpingRequired"):
+        assert name in exports, name
 
 
 @pytest.mark.parametrize("model_id", [1, 99])

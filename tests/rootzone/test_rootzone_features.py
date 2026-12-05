@@ -14,6 +14,7 @@ import pytest
 
 import iwfm_harness as h
 from iwfm_harness import rootzone
+from iwfm_harness import stream as strm
 
 END = "03/31/1991_24:00"         # the shared SampleModel run (test_rootzone_v4*.py)
 END_SHORT = "12/31/1990_24:00"
@@ -152,6 +153,30 @@ def test_riparian_et_from_streams_adds_to_et_only(riparian_pair):
         _assert_close(tb["Native&Riparian Veg. Actual ET (-)"] - ta["Native&Riparian Veg. Actual ET (-)"], inflow,
                       scale, f"location {loc} ET gained")
     _assert_balanced(b)
+
+
+STREAM_VERSIONS = {"4.1": strm.convert_to_v41, "4.2": strm.convert_to_v42, "4.21": strm.convert_to_v421,
+                   "5.0": strm.convert_to_v50}
+
+
+@pytest.mark.parametrize("version", list(STREAM_VERSIONS))
+def test_riparian_et_from_streams_in_every_stream_version(scenarios, riparian_pair, native_elements, version):
+    """The dry riparian setup with stream nodes, the streams written in another
+    version (each version's Simulate gives riparian ET what the node has): the
+    stream budget's riparian ET is the root zone's stream inflow for ET, and not
+    zero; v4.1 reproduces v4.0 (riparian_pair) exactly."""
+    def setup(m):
+        rootzone.set_land_use_fractions(m, "NativeVeg/NativeVegArea.dat", _half_riparian(native_elements))
+        rootzone.scale_et_columns(m, (5,), 10.0)
+        rootzone.set_riparian_stream_nodes(m, {e: STREAM_NODE[r] for e, r in native_elements.items()})
+        STREAM_VERSIONS[version](m)
+    m = _run(scenarios, f"rz_rv_dry_streams_v{version}", setup, END_SHORT)
+    rz, stream = _totals(m, "RootZone.hdf"), _totals(m, "StrmBud.hdf")
+    inflow = rz["Native&Riparian Veg. Stream Inflow for ET (+)"]
+    assert np.count_nonzero(inflow) > len(inflow) // 2, "riparian vegetation took no stream water"
+    _assert_close(stream["Riparian ET (-)"], inflow, np.abs(inflow).max(), "stream riparian ET")
+    if version == "4.1":
+        _assert_same(riparian_pair[1], m)
 
 
 def _v413_riparian(native_elements, streams, split):

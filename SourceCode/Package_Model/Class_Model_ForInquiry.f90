@@ -588,6 +588,9 @@ CONTAINS
     INTEGER,INTENT(IN)                      :: iDiv
     INTEGER                                 :: iNElems
     
+    iNElems = 0   !A diversion that is not in the model (e.g. without streams) serves no elements
+    IF (.NOT. ALLOCATED(Model%lstElemsServedByDivers)) RETURN
+    IF (iDiv.LT.1  .OR.  iDiv.GT.SIZE(Model%lstElemsServedByDivers)) RETURN
     iNElems = Model%lstElemsServedByDivers(iDiv)%NElems
     
   END FUNCTION GetStrmDiversionNElems
@@ -601,6 +604,10 @@ CONTAINS
     INTEGER,INTENT(IN)                      :: iDiv
     INTEGER,ALLOCATABLE,INTENT(OUT)         :: iElems(:)
     
+    IF (Model%GetStrmDiversionNElems(iDiv) .EQ. 0) THEN
+        ALLOCATE (iElems(0))
+        RETURN
+    END IF
     ALLOCATE (iElems(Model%lstElemsServedByDivers(iDiv)%NElems))
     iElems = Model%lstElemsServedByDivers(iDiv)%iElems
     
@@ -1730,6 +1737,9 @@ CONTAINS
     INTEGER,INTENT(IN)                      :: iWell
     INTEGER                                 :: iNElems
     
+    iNElems = 0   !A well that is not in the model serves no elements
+    IF (.NOT. ALLOCATED(Model%lstElemsServedByWells)) RETURN
+    IF (iWell.LT.1  .OR.  iWell.GT.SIZE(Model%lstElemsServedByWells)) RETURN
     iNElems = Model%lstElemsServedByWells(iWell)%NElems
     
   END FUNCTION GetWellNElems
@@ -1743,6 +1753,10 @@ CONTAINS
     INTEGER,INTENT(IN)                      :: iWell
     INTEGER,ALLOCATABLE,INTENT(OUT)         :: iElems(:)
     
+    IF (Model%GetWellNElems(iWell) .EQ. 0) THEN
+        ALLOCATE (iElems(0))
+        RETURN
+    END IF
     ALLOCATE (iElems(Model%lstElemsServedByWells(iWell)%NElems))
     iElems = Model%lstElemsServedByWells(iWell)%iElems(1:SIZE(iElems))
     

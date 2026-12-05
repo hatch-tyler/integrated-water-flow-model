@@ -2486,6 +2486,11 @@ CONTAINS
         SELECT CASE (iLocationTypeID)
             CASE (f_iFlowDest_Element)
                 CALL ConvertID_To_Index(iLocationIDList,AppGrid%AppElement%ID,iLocationList) 
+                IF (ANY(iLocationList .EQ. 0)) THEN
+                    CALL RootZone%Logger%SetLastMessage('One or more elements listed to retrieve water demand are not in the model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 DO indxElem=1,SIZE(iLocationList)
                     iElem = iLocationList(indxElem)
                     IF (RootZone%Flags%lNonPondedAg_Defined) rDemand(indxElem) = rDemand(indxElem)+ SUM(RootZone%NonPondedAgRootZone%Crops%Demand(:,iElem) , DIM=1)
@@ -2493,6 +2498,11 @@ CONTAINS
                 END DO
             CASE (f_iFlowDest_Subregion)
                 CALL ConvertID_To_Index(iLocationIDList,AppGrid%AppSubregion%ID,iLocationList)
+                IF (ANY(iLocationList .EQ. 0)) THEN
+                    CALL RootZone%Logger%SetLastMessage('One or more subregions listed to retrieve water demand are not in the model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 DO indxRegion=1,SIZE(iLocationList)
                     iRegion = iLocationList(indxRegion)
                     DO indxElem=1,AppGrid%AppSubregion(iRegion)%NRegionElements
@@ -2528,10 +2538,20 @@ CONTAINS
         SELECT CASE (iLocationTypeID)
             CASE (f_iFlowDest_Element)
                 CALL ConvertID_To_Index(iLocationIDList,AppGrid%AppElement%ID,iLocationList) 
+                IF (ANY(iLocationList .EQ. 0)) THEN
+                    CALL RootZone%Logger%SetLastMessage('One or more elements listed to retrieve water demand are not in the model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 rDemand = RootZone%UrbanRootZone%UrbData%Demand(iLocationList,1)
             CASE (f_iFlowDest_Subregion)
                 rDemand = 0.0
                 CALL ConvertID_To_Index(iLocationIDList,AppGrid%AppSubregion%ID,iLocationList)
+                IF (ANY(iLocationList .EQ. 0)) THEN
+                    CALL RootZone%Logger%SetLastMessage('One or more subregions listed to retrieve water demand are not in the model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 DO indxRegion=1,SIZE(iLocationList)
                     iRegion               = iLocationList(indxRegion)
                     rDemand(indxRegion) = SUM(RootZone%UrbanRootZone%UrbData%Demand(AppGrid%AppSubregion(iRegion)%RegionElements,1))
@@ -3964,21 +3984,29 @@ CONTAINS
     END IF
     
     !Make sure that soil moisture at the end of previous timestep is saved, in case it is updated due to chnage in land use area
-    RootZone%NonPondedAgRootZone%Crops%SoilM_Precip_P_BeforeUpdate = RootZone%NonPondedAgRootZone%Crops%SoilM_Precip_P
-    RootZone%NonPondedAgRootZone%Crops%SoilM_AW_P_BeforeUpdate     = RootZone%NonPondedAgRootZone%Crops%SoilM_AW_P
-    RootZone%NonPondedAgRootZone%Crops%SoilM_Oth_P_BeforeUpdate    = RootZone%NonPondedAgRootZone%Crops%SoilM_Oth_P
-    RootZone%PondedAgRootZone%Crops%SoilM_Precip_P_BeforeUpdate    = RootZone%PondedAgRootZone%Crops%SoilM_Precip_P
-    RootZone%PondedAgRootZone%Crops%SoilM_AW_P_BeforeUpdate        = RootZone%PondedAgRootZone%Crops%SoilM_AW_P
-    RootZone%PondedAgRootZone%Crops%SoilM_Oth_P_BeforeUpdate       = RootZone%PondedAgRootZone%Crops%SoilM_Oth_P
-    RootZone%UrbanRootZone%UrbData%SoilM_Precip_P_BeforeUpdate     = RootZone%UrbanRootZone%UrbData%SoilM_Precip_P
-    RootZone%UrbanRootZone%UrbData%SoilM_AW_P_BeforeUpdate         = RootZone%UrbanRootZone%UrbData%SoilM_AW_P
-    RootZone%UrbanRootZone%UrbData%SoilM_Oth_P_BeforeUpdate        = RootZone%UrbanRootZone%UrbData%SoilM_Oth_P
-    RootZone%NVRVRootZone%NativeVeg%SoilM_Precip_P_BeforeUpdate    = RootZone%NVRVRootZone%NativeVeg%SoilM_Precip_P
-    RootZone%NVRVRootZone%NativeVeg%SoilM_AW_P_BeforeUpdate        = RootZone%NVRVRootZone%NativeVeg%SoilM_AW_P
-    RootZone%NVRVRootZone%NativeVeg%SoilM_Oth_P_BeforeUpdate       = RootZone%NVRVRootZone%NativeVeg%SoilM_Oth_P
-    RootZone%NVRVRootZone%RiparianVeg%SoilM_Precip_P_BeforeUpdate  = RootZone%NVRVRootZone%RiparianVeg%SoilM_Precip_P
-    RootZone%NVRVRootZone%RiparianVeg%SoilM_AW_P_BeforeUpdate      = RootZone%NVRVRootZone%RiparianVeg%SoilM_AW_P
-    RootZone%NVRVRootZone%RiparianVeg%SoilM_Oth_P_BeforeUpdate     = RootZone%NVRVRootZone%RiparianVeg%SoilM_Oth_P
+    IF (RootZone%Flags%lNonPondedAg_Defined) THEN
+        RootZone%NonPondedAgRootZone%Crops%SoilM_Precip_P_BeforeUpdate = RootZone%NonPondedAgRootZone%Crops%SoilM_Precip_P
+        RootZone%NonPondedAgRootZone%Crops%SoilM_AW_P_BeforeUpdate     = RootZone%NonPondedAgRootZone%Crops%SoilM_AW_P
+        RootZone%NonPondedAgRootZone%Crops%SoilM_Oth_P_BeforeUpdate    = RootZone%NonPondedAgRootZone%Crops%SoilM_Oth_P
+    END IF
+    IF (RootZone%Flags%lPondedAg_Defined) THEN
+        RootZone%PondedAgRootZone%Crops%SoilM_Precip_P_BeforeUpdate    = RootZone%PondedAgRootZone%Crops%SoilM_Precip_P
+        RootZone%PondedAgRootZone%Crops%SoilM_AW_P_BeforeUpdate        = RootZone%PondedAgRootZone%Crops%SoilM_AW_P
+        RootZone%PondedAgRootZone%Crops%SoilM_Oth_P_BeforeUpdate       = RootZone%PondedAgRootZone%Crops%SoilM_Oth_P
+    END IF
+    IF (RootZone%Flags%lUrban_Defined) THEN
+        RootZone%UrbanRootZone%UrbData%SoilM_Precip_P_BeforeUpdate     = RootZone%UrbanRootZone%UrbData%SoilM_Precip_P
+        RootZone%UrbanRootZone%UrbData%SoilM_AW_P_BeforeUpdate         = RootZone%UrbanRootZone%UrbData%SoilM_AW_P
+        RootZone%UrbanRootZone%UrbData%SoilM_Oth_P_BeforeUpdate        = RootZone%UrbanRootZone%UrbData%SoilM_Oth_P
+    END IF
+    IF (RootZone%Flags%lNVRV_Defined) THEN
+        RootZone%NVRVRootZone%NativeVeg%SoilM_Precip_P_BeforeUpdate    = RootZone%NVRVRootZone%NativeVeg%SoilM_Precip_P
+        RootZone%NVRVRootZone%NativeVeg%SoilM_AW_P_BeforeUpdate        = RootZone%NVRVRootZone%NativeVeg%SoilM_AW_P
+        RootZone%NVRVRootZone%NativeVeg%SoilM_Oth_P_BeforeUpdate       = RootZone%NVRVRootZone%NativeVeg%SoilM_Oth_P
+        RootZone%NVRVRootZone%RiparianVeg%SoilM_Precip_P_BeforeUpdate  = RootZone%NVRVRootZone%RiparianVeg%SoilM_Precip_P
+        RootZone%NVRVRootZone%RiparianVeg%SoilM_AW_P_BeforeUpdate      = RootZone%NVRVRootZone%RiparianVeg%SoilM_AW_P
+        RootZone%NVRVRootZone%RiparianVeg%SoilM_Oth_P_BeforeUpdate     = RootZone%NVRVRootZone%RiparianVeg%SoilM_Oth_P
+    END IF
     
     !Initial regional moisture storage
     RootZone%RSoilM_P = RegionalMoistStorage(AppGrid,RootZone)
@@ -6332,9 +6360,13 @@ CONTAINS
     
     !Local variables
     INTEGER :: indxElem,NElements,iNCrops,indxRegion,iElem,iNPondedCrops
-    REAL(8) :: ElemDemand_Ag(AppGrid%NElements),ElemDemandFrac(RootZone%NLands-2),              &
-               RegionDemandArea,RegionArea,ElemDemand,RegionalDemand_Ag(AppGrid%NSubregions+1), &
-               RegionalDemand_Urb(AppGrid%NSubregions+1),rElemAgArea(RootZone%NLands-3),        &
+    !(ElemDemandFrac: each crop and urban; rElemAgArea: each crop. Sized for every ag
+    ! land use, whether simulated or not, so that they hold the crops and urban lands
+    ! when some land uses are not simulated)
+    REAL(8) :: ElemDemand_Ag(AppGrid%NElements),                                                                     &
+               ElemDemandFrac(RootZone%NonPondedAgRootZone%NCrops+f_iNPondedCrops+1),                               &
+               RegionDemandArea,RegionArea,ElemDemand,RegionalDemand_Ag(AppGrid%NSubregions+1),                     &
+               RegionalDemand_Urb(AppGrid%NSubregions+1),rElemAgArea(RootZone%NonPondedAgRootZone%NCrops+f_iNPondedCrops), &
                ElemDemandFrac_Ag
    
     !Initialize
@@ -7077,9 +7109,9 @@ CONTAINS
       IF (RootZone%Flags%lNonPondedAg_Defined) LUArea(1:NNonPondCrops,indxElem)           = RootZone%NonPondedAgRootZone%Crops%Area(:,indxElem)
       IF (RootZone%Flags%lPondedAg_Defined)    LUArea(NNonPondCrops+1:NAllCrops,indxElem) = RootZone%PondedAgRootZone%Crops%Area(:,indxElem)
       IF (RootZone%Flags%lUrban_Defined)       LUArea(NAllCrops+1,indxElem)               = RootZone%UrbanRootZone%UrbData%Area(indxElem,1)
-      IF (RootZone%Flags%lNVRV_Defined) THEN
-          LUArea(NAllCrops+2,indxElem) = RootZone%NVRVRootZone%NativeVeg%Area(indxElem,1)
-          LUArea(NAllCrops+3,indxElem) = RootZone%NVRVRootZone%RiparianVeg%Area(indxElem,1)
+      IF (RootZone%Flags%lNVRV_Defined) THEN     !The last two rows (there is no urban row when urban lands are not simulated)
+          LUArea(RootZone%NLands-1,indxElem) = RootZone%NVRVRootZone%NativeVeg%Area(indxElem,1)
+          LUArea(RootZone%NLands,indxElem)   = RootZone%NVRVRootZone%RiparianVeg%Area(indxElem,1)
       END IF
       
       !Check for zero area
@@ -7107,18 +7139,19 @@ CONTAINS
                pUrban       => RootZone%UrbanRootZone        , &
                pNVRV        => RootZone%NVRVRootZone         )
                
-      !Store the areas in persistent objects
-      CALL pNonPondedAg%SetAreas(LUArea(1:NNonPondCrops,:))
-      CALL pPondedAg%SetAreas(LUArea(NNonPondCrops+1:NAllCrops,:)) 
-      CALL pUrban%SetAreas(LUArea(NAllCrops+1,:)) 
-      CALL pNVRV%SetAreas(LUArea(NAllCrops+2:NAllCrops+3,:))
-    
+      !Store the areas in persistent objects (of the land uses that are simulated: the
+      !others have no data, and the rows of LUArea are only those of the simulated ones)
+      IF (RootZone%Flags%lNonPondedAg_Defined) CALL pNonPondedAg%SetAreas(LUArea(1:NNonPondCrops,:))
+      IF (RootZone%Flags%lPondedAg_Defined)    CALL pPondedAg%SetAreas(LUArea(NNonPondCrops+1:NAllCrops,:))
+      IF (RootZone%Flags%lUrban_Defined)       CALL pUrban%SetAreas(LUArea(NAllCrops+1,:))
+      IF (RootZone%Flags%lNVRV_Defined)        CALL pNVRV%SetAreas(LUArea(RootZone%NLands-1:RootZone%NLands,:))
+
       !If first time step, do the advancement of land use areas in time again since previous one had no effect
       IF (TimeStep%CurrentTimeStep .EQ. 1) THEN
-        CALL pNonPondedAg%AdvanceAreas()
-        CALL pPondedAg%AdvanceAreas() 
-        CALL pUrban%AdvanceAreas() 
-        CALL pNVRV%AdvanceAreas() 
+        IF (RootZone%Flags%lNonPondedAg_Defined) CALL pNonPondedAg%AdvanceAreas()
+        IF (RootZone%Flags%lPondedAg_Defined)    CALL pPondedAg%AdvanceAreas()
+        IF (RootZone%Flags%lUrban_Defined)       CALL pUrban%AdvanceAreas()
+        IF (RootZone%Flags%lNVRV_Defined)        CALL pNVRV%AdvanceAreas()
  
       !Otherwise redistribute soil moisture based on the decreased/increased land use area
       ELSE
@@ -7126,9 +7159,10 @@ CONTAINS
       END IF
       
       !Compute developed areas in each element
+      RootZone%ElemDevelopedArea = 0.0
       IF (RootZone%Flags%lNonPondedAg_Defined) RootZone%ElemDevelopedArea = SUM(RootZone%NonPondedAgRootZone%Crops%Area , DIM=1)
       IF (RootZone%Flags%lPondedAg_Defined)    RootZone%ElemDevelopedArea = RootZone%ElemDevelopedArea + SUM(RootZone%PondedAgRootZone%Crops%Area , DIM=1)
-      IF (RootZone%Flags%lUrban_Defined)       RootZone%ElemDevelopedArea = RootZone%ElemDevelopedArea + SUM(RootZone%UrbanRootZone%UrbData%Area)
+      IF (RootZone%Flags%lUrban_Defined)       RootZone%ElemDevelopedArea = RootZone%ElemDevelopedArea + RootZone%UrbanRootZone%UrbData%Area(:,1)
       
     END ASSOCIATE
     

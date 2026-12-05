@@ -732,11 +732,15 @@ CONTAINS
     !BACKWARD COMPATIBILITY: Check if data for gw return flow is provided by trying to read both gw return flow and initial conditions
     iLineNumberToRewindTo = AppGWParamFile%GetLineNumber()
     !Try reading gw return flow data (assume it is gw return flow data)
-    CALL AppGWParamFile%ReadData(iGWReturnFlowDataFlag,iErrorCode1)       
-    IF (iGWReturnFlowDataFlag .EQ. 1) CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)  
-    !Now, try to read initial conditions
-    CALL AppGWParamFile%ReadData(rFactor,iErrorCode1)  
-    CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
+    iErrorCode2 = 0
+    CALL AppGWParamFile%ReadData(iGWReturnFlowDataFlag,iErrorCode1)
+    IF (iErrorCode1 .EQ. 0) THEN
+        IF (iGWReturnFlowDataFlag .EQ. 1) CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
+        !Now, try to read initial conditions
+        CALL AppGWParamFile%ReadData(rFactor,iErrorCode1)
+        CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
+    END IF
+    !A first entry that is not an integer (e.g. FACTHP written as 1.0) is not the flag: some compilers read 1.0 as 1, others refuse it
     IF (iErrorCode1+iErrorCode2 .NE. 0) THEN
         lGWReturnData_Provided      = .FALSE.
         AppGW%lSimulateGWReturnFlow = .FALSE.
@@ -1675,10 +1679,13 @@ CONTAINS
     !detected as in New: older files go straight to the initial conditions
     iNNodes               = SIZE(iNodeIDs)
     iLineNumberToRewindTo = vGWMainFile%GetLineNumber()
+    iErrorCode2 = 0
     CALL vGWMainFile%ReadData(iGWReturnFlowDataFlag,iErrorCode1)
-    IF (iGWReturnFlowDataFlag .EQ. 1) CALL vGWMainFile%ReadData(cCountLines,iErrorCode2)
-    CALL vGWMainFile%ReadData(rFactor,iErrorCode1)
-    CALL vGWMainFile%ReadData(cCountLines,iErrorCode2)
+    IF (iErrorCode1 .EQ. 0) THEN
+        IF (iGWReturnFlowDataFlag .EQ. 1) CALL vGWMainFile%ReadData(cCountLines,iErrorCode2)
+        CALL vGWMainFile%ReadData(rFactor,iErrorCode1)
+        CALL vGWMainFile%ReadData(cCountLines,iErrorCode2)
+    END IF
     CALL vGWMainFile%GotoLine(iLineNumberToRewindTo,iStat)  ;  IF (iStat .NE. 0) RETURN
     IF (iErrorCode1+iErrorCode2 .EQ. 0) THEN
         CALL vGWMainFile%ReadData(iGWReturnFlowDataFlag,iStat)  ;  IF (iStat .NE. 0) RETURN
@@ -1721,7 +1728,7 @@ CONTAINS
     IF (AppGW%GWHyd%IsAllHeadOutputDefined()) THEN
         !Get the name of the text output file and convert it to the same name but HDF version
         CALL AppGW%GWHyd%GetAllHeadOutputFileName(cFileName)
-        cFileName(LEN_TRIM(cFileName)-2:) = 'hdf'
+        cFileName = TRIM(StripTextUntilCharacter(ADJUSTL(cFileName),'.',Back=.TRUE.)) // '.hdf'   !As GWHydrograph.f90 TransferAllHeadOut_To_HDF names it (an extension of 2 or 4 letters, e.g. .in or .text, too)
         
         !The hdf file should already have been created by now but still check that it exists
         IF (DoesFileExist(cFileName)) THEN
@@ -5008,6 +5015,15 @@ CONTAINS
                     RETURN
                 END IF
                 
+                !Make sure specific yield is not negative
+                IF (GWNodes%Sy(indxNode,indxLayer) .LT. 0.0) THEN
+                    MessageArray(1) = 'Specific yield is less than zero '
+                    WRITE (MessageArray(2),'(5A,F9.3,A)') 'at node ',TRIM(IntToText(ID)),', layer ',TRIM(IntToText(indxLayer)),' (',GWNodes%Sy(indxNode,indxLayer),')'
+                    CALL Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
+
                 !Make sure storage coeff. is not negative
                 IF (GWNodes%Ss(indxNode,indxLayer) .LT. 0.0) THEN
                     MessageArray(1) = 'Specific storage is less than zero '
@@ -5017,14 +5033,6 @@ CONTAINS
                     RETURN
                 END IF
                 
-                !Make sure specific yield is not negative
-                IF (GWNodes%Sy(indxNode,indxLayer) .LT. 0.0) THEN
-                    MessageArray(1) = 'Specific yield is less than zero '
-                    WRITE (MessageArray(2),'(5A,F9.3,A)') 'at node ',TRIM(IntToText(ID)),', layer ',TRIM(IntToText(indxLayer)),' (',GWNodes%Sy(indxNode,indxLayer),')'
-                    CALL Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
-                    iStat = -1
-                    RETURN
-                END IF
 
                 !Make sure vertical leakage is not negative
                 IF (GWNodes%LeakageV(indxNode,indxLayer) .LT. 0.0) THEN
@@ -5126,6 +5134,11 @@ CONTAINS
               CYCLE
           END IF
           iLayer = INT(rDummyArraySubs(2))
+          IF (iLayer.LT.1  .OR.  iLayer.GT.SIZE(GWNodes%Kh,DIM=2)) THEN
+              CALL Logger%SetLastMessage('Layer '//TRIM(IntToText(iLayer))//' listed for aquifer parameter overwrite at node '//TRIM(IntToText(iNode))//' is out of range!',f_iFatal,ThisProcedure)
+              iStat = -1
+              RETURN
+          END IF
           IF (rDummyArraySubs(3) .GE. 0.0)  GWNodes%Kh(index,iLayer)         = rDummyArraySubs(3) * rFactors(1) 
           IF (rDummyArraySubs(4) .GE. 0.0)  GWNodes%Ss(index,iLayer)         = rDummyArraySubs(4) * rFactors(2) 
           IF (rDummyArraySubs(5) .GE. 0.0)  GWNodes%Sy(index,iLayer)         = rDummyArraySubs(5) * rFactors(3) 
@@ -5145,6 +5158,11 @@ CONTAINS
               CYCLE
           END IF
           iLayer = INT(rDummyArrayNoSubs(2))
+          IF (iLayer.LT.1  .OR.  iLayer.GT.SIZE(GWNodes%Kh,DIM=2)) THEN
+              CALL Logger%SetLastMessage('Layer '//TRIM(IntToText(iLayer))//' listed for aquifer parameter overwrite at node '//TRIM(IntToText(iNode))//' is out of range!',f_iFatal,ThisProcedure)
+              iStat = -1
+              RETURN
+          END IF
           IF (rDummyArrayNoSubs(3) .GE. 0.0)  GWNodes%Kh(index,iLayer)         = rDummyArrayNoSubs(3) * rFactors(1)   
           IF (rDummyArrayNoSubs(4) .GE. 0.0)  GWNodes%Ss(index,iLayer)         = rDummyArrayNoSubs(4) * rFactors(2)   
           IF (rDummyArrayNoSubs(5) .GE. 0.0)  GWNodes%Sy(index,iLayer)         = rDummyArrayNoSubs(5) * rFactors(3)   

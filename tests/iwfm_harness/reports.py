@@ -150,6 +150,25 @@ def inquiry_report(model):
     return query(model)
 
 
+PARTIAL_MODEL_REFUSAL = ("Model is instantiated only partially. Hydrograph print-out coordinates "
+                         "cannot be retrieved from a partially instantiated model.")
+
+
+def without_coordinates(a, b):
+    """Reports a (loaded for inquiry from the inputs) and b (from the inquiry data
+    file) without the hydrograph coordinates. The data file keeps none, so every
+    'hydxy|' call of b must fail with PARTIAL_MODEL_REFUSAL (checked here) where
+    a's succeeds."""
+    xy = sorted({k.split("#")[0] for k in a if k.startswith("hydxy|")})
+    refused = sorted(k[len("error|"):] for k in b if k.startswith("error|hydxy|"))
+    assert xy and xy == refused, (xy, refused)
+    assert not any(k.startswith("hydxy|") for k in b)
+    for k in refused:
+        assert PARTIAL_MODEL_REFUSAL in " ".join(str(b["error|" + k]).split()), (k, str(b["error|" + k]))
+    return ({k: v for k, v in a.items() if not k.startswith("hydxy|")},
+            {k: v for k, v in b.items() if not k.startswith("error|hydxy|")})
+
+
 def report_differences(a, b, keys):
     """Descriptions of the keys whose values differ between reports a and b:
     integers, names and titles exactly, numbers to round-off."""

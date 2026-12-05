@@ -2581,6 +2581,11 @@ CONTAINS
         SELECT CASE (iLocationTypeID)
             CASE (f_iFlowDest_Element)
                 CALL ConvertID_To_Index(iLocationIDList,AppGrid%AppElement%ID,iLocationList)
+                IF (ANY(iLocationList .EQ. 0)) THEN
+                    CALL RootZone%Logger%SetLastMessage('One or more elements listed to retrieve water demand are not in the model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 DO indxElem=1,SIZE(iLocationList)
                     iElem = iLocationList(indxElem)
                     IF (RootZone%Flags%lNonPondedAg_Defined) rDemand(indxElem) = rDemand(indxElem) + SUM(RootZone%NonPondedAgRootZone%Crops%Demand(:,iElem) , DIM=1)
@@ -2588,6 +2593,11 @@ CONTAINS
                 END DO
             CASE (f_iFlowDest_Subregion)
                 CALL ConvertID_To_Index(iLocationIDList,AppGrid%AppSubregion%ID,iLocationList)
+                IF (ANY(iLocationList .EQ. 0)) THEN
+                    CALL RootZone%Logger%SetLastMessage('One or more subregions listed to retrieve water demand are not in the model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 DO indxRegion=1,SIZE(iLocationList)
                     iRegion = iLocationList(indxRegion)
                     DO indxElem=1,AppGrid%AppSubregion(iRegion)%NRegionElements
@@ -2623,10 +2633,20 @@ CONTAINS
         SELECT CASE (iLocationTypeID)
             CASE (f_iFlowDest_Element)
                 CALL ConvertID_To_Index(iLocationIDList,AppGrid%AppElement%ID,iLocationList) 
+                IF (ANY(iLocationList .EQ. 0)) THEN
+                    CALL RootZone%Logger%SetLastMessage('One or more elements listed to retrieve water demand are not in the model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 rDemand = RootZone%UrbanRootZone%UrbData%Demand(iLocationList,1)
             CASE (f_iFlowDest_Subregion)
                 rDemand = 0.0
                 CALL ConvertID_To_Index(iLocationIDList,AppGrid%AppSubregion%ID,iLocationList)
+                IF (ANY(iLocationList .EQ. 0)) THEN
+                    CALL RootZone%Logger%SetLastMessage('One or more subregions listed to retrieve water demand are not in the model!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
                 DO indxRegion=1,SIZE(iLocationList)
                     iRegion             = iLocationList(indxRegion)
                     rDemand(indxRegion) = SUM(RootZone%UrbanRootZone%UrbData%Demand(AppGrid%AppSubregion(iRegion)%RegionElements,1))
@@ -2783,7 +2803,11 @@ CONTAINS
         CASE DEFAULT
             MessageArray(1) = 'Land use type for which element areas are being retrieved is not recognized!'
             MessageArray(2) = 'Land use type identifier must be one of the flags that describe non-ponded ag, ponded ag, urban or native&riparian vegetation.'
-            CALL DefaultLogger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+            IF (ASSOCIATED(RootZone%Logger)) THEN
+                CALL RootZone%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+            ELSE
+                CALL DefaultLogger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+            END IF
             iStat = -1
     END SELECT
 
@@ -2940,7 +2964,11 @@ CONTAINS
         CASE DEFAULT
             MessageArray(1) = 'Land use type for which element areas are being retrieved is not recognized!'
             MessageArray(2) = 'Land use type identifier must be one of the flags that describe non-ponded ag, ponded ag, urban or native&riparian vegetation.'
-            CALL DefaultLogger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+            IF (ASSOCIATED(RootZone%Logger)) THEN
+                CALL RootZone%Logger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+            ELSE
+                CALL DefaultLogger%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+            END IF
             iStat = -1
     END SELECT
 
@@ -3913,7 +3941,7 @@ CONTAINS
             IF (RootZone%Flags%lUrban_Defined) THEN
                 DO indxElem=1,NElements
                     IF (pReturnFrac(pUrban%iColReturnFrac(indxElem,1)) .LT. pReuseFrac(pUrban%iColReuseFrac(indxElem,1))) THEN
-                        MessageArray(1) = 'Urban re-use fraction at element '//TRIM(IntToText(iElemIDs(iElemIDs(indxElem))))//' is greater than return flow fraction!'
+                        MessageArray(1) = 'Urban re-use fraction at element '//TRIM(IntToText(iElemIDs(indxElem)))//' is greater than return flow fraction!'
                         WRITE (MessageArray(2),'(A,F5.3)') 'Re-use fraction      = ',pReuseFrac(pUrban%iColReuseFrac(indxElem,1))
                         WRITE (MessageArray(3),'(A,F5.3)') 'Return flow fraction = ',pReturnFrac(pUrban%iColReturnFrac(indxElem,1))
                         IF (ASSOCIATED(RootZone%Logger)) THEN
@@ -7296,9 +7324,10 @@ CONTAINS
       END IF
       
       !Compute developed areas in each element
+      RootZone%ElemDevelopedArea = 0.0
       IF (RootZone%Flags%lNonPondedAg_Defined) RootZone%ElemDevelopedArea = SUM(RootZone%NonPondedAgRootZone%Crops%Area , DIM=1)
       IF (RootZone%Flags%lPondedAg_Defined)    RootZone%ElemDevelopedArea = RootZone%ElemDevelopedArea + SUM(RootZone%PondedAgRootZone%Crops%Area , DIM=1)
-      IF (RootZone%Flags%lUrban_Defined)       RootZone%ElemDevelopedArea = RootZone%ElemDevelopedArea + SUM(RootZone%UrbanRootZone%UrbData%Area)
+      IF (RootZone%Flags%lUrban_Defined)       RootZone%ElemDevelopedArea = RootZone%ElemDevelopedArea + RootZone%UrbanRootZone%UrbData%Area(:,1)
       
     END ASSOCIATE
     

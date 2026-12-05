@@ -28,8 +28,10 @@ MODULE IWFM_Budget_Exports
                                          IncrementTimeStamp                      , & 
                                          f_iTimeStampLength                      
   USE GeneralUtilities           , ONLY: String_Copy_C_F                         , &
-                                         String_Copy_F_C
-  USE MessageLogger              , ONLY: DefaultLogger
+                                         String_Copy_F_C                         , &
+                                         IntToText
+  USE MessageLogger              , ONLY: DefaultLogger                           , &
+                                         f_iFatal
   USE Package_Budget             , ONLY: BudgetType                              , &
                                          f_iMaxLocationNameLen                   , &
                                          f_iColumnHeaderLen
@@ -300,6 +302,13 @@ CONTAINS
     CALL String_Copy_C_F(VolumeUnit,VolumeUnit_F)
     CALL String_Copy_C_F(cAltLocName,cAltLocName_F)
     
+    !The location must be in the file (its name and area are looked up)
+    IF (iLocation.LT.1  .OR.  iLocation.GT.Budget%GetNLocations()) THEN
+        CALL DefaultLogger%SetLastMessage_ThreadSafe('Location '//TRIM(IntToText(iLocation))//' is not in the budget file (locations 1 to '//TRIM(IntToText(Budget%GetNLocations()))//')!',f_iFatal,'IW_Budget_GetTitleLines')
+        iStat = -1
+        RETURN
+    END IF
+
     !Get titles
     cTitles_Work = Budget%GetPersistentTitles(NTitles)
     

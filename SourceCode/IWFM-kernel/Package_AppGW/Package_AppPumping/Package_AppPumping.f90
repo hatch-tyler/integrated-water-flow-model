@@ -359,7 +359,7 @@ CONTAINS
         CALL CleanSpecialCharacters(ALine)
         IF (ALine .NE. '') THEN
             CALL EstablishAbsolutePathFileName(TRIM(ALine),cWorkingDirectory,cAbsPathFileName)
-            CALL InitElemWellPumpingOutFile(Logger,lIsForInquiry,cAbsPathFileName,TimeStep%Unit,AppPumping%rPumpFactor,AppGrid%AppElement%ID,AppPumping%Wells%ID,AppPumping%ElemWellPumpingOutFile,iStat)
+            CALL InitElemWellPumpingOutFile(Logger,lIsForInquiry,cAbsPathFileName,TimeStep%Unit,TimeStep%TrackTime,AppPumping%rPumpFactor,AppGrid%AppElement%ID,AppPumping%Wells%ID,AppPumping%ElemWellPumpingOutFile,iStat)
             IF (iStat .EQ. -1) RETURN
             AppPumping%lElemWellPumpingOutFile_Defined = .TRUE.
         END IF
@@ -404,9 +404,9 @@ CONTAINS
   ! -------------------------------------------------------------
   ! ---INSTANTIATE PUMPING OUTPUT FILE
   ! -------------------------------------------------------------
-  SUBROUTINE InitElemWellPumpingOutFile(Logger,lIsForInquiry,cFileName,cUnitT,rPumpFactor,iElemIDs,iWellIDs,OutFile,iStat)
+  SUBROUTINE InitElemWellPumpingOutFile(Logger,lIsForInquiry,cFileName,cUnitT,lTrackTime,rPumpFactor,iElemIDs,iWellIDs,OutFile,iStat)
     TYPE(MessageLoggerType),POINTER,INTENT(IN) :: Logger
-    LOGICAL,INTENT(IN)           :: lIsForInquiry
+    LOGICAL,INTENT(IN)           :: lIsForInquiry,lTrackTime   !lTrackTime: dates are tracked (time column 16 wide; 21 for time and unit otherwise)
     CHARACTER(LEN=*),INTENT(IN)  :: cFileName,cUnitT
     REAL(8),INTENT(IN)           :: rPumpFactor
     INTEGER,INTENT(IN)           :: iElemIDs(:),iWellIDs(:)
@@ -415,7 +415,8 @@ CONTAINS
     
     !Local variables
     CHARACTER(LEN=ModNameLen+26),PARAMETER :: ThisProcedure = ModName // 'InitElemWellPumpingOutFile'
-    INTEGER                                :: iNCol,indxS,indxL,indxSO,indxLO,indx,iNElements,iNWells
+    INTEGER                                :: iNCol,indxS,indxL,indxSO,indxLO,indx,iNElements,iNWells,iTimeWidth
+    CHARACTER                              :: cTimeWidth*2
     CHARACTER                              :: cFormatSpec*30,cTitleLines(1)*800,cHeaderFormat(5)*75,FPart(1)*32,   &
                                               cDataUnit(1)*10,cDataType(1)*10
     CHARACTER,ALLOCATABLE                  :: cHeaders(:,:)*50,CPart(:)*32,BPart(:)*32 
@@ -442,8 +443,10 @@ CONTAINS
         IF (iStat .EQ. -1) RETURN
     END IF
     
-    !Print-out format
-    cFormatSpec = '(A16,'//TRIM(IntToText(iNCol))//'F14.3)'
+    !Print-out format; the time column fits a date (16) or, when dates are not tracked, the time and its unit (21)
+    iTimeWidth = MERGE(16,21,lTrackTime)
+    cTimeWidth = TRIM(IntToText(iTimeWidth))
+    cFormatSpec = '(A'//cTimeWidth//','//TRIM(IntToText(iNCol))//'F14.3)'
     
     !Title lines
     cTitleLines(1) = 'C' // REPEAT('-',100)
@@ -473,13 +476,13 @@ CONTAINS
       cHeaders(3,2:) = [CHARACTER(LEN=LEN(cHeaders(3,2:))) :: (TRIM(IntTotext(indx)),indx=1,iNCol)]
     cHeaders(4,1) = 'C      TIME'
       cHeaders(4,2:) = ''
-    cHeaders(5,1) = 'C' // REPEAT('-',15)
+    cHeaders(5,1) = 'C' // REPEAT('-',iTimeWidth-1)
       cHeaders(5,2:) = REPEAT('-',50)
-    cHeaderFormat(1) = '(A8,8X,' // TRIM(IntToText(iNCol)) // 'A14)' 
-    cHeaderFormat(2) = '(A16,' // TRIM(IntTotext(iNCol)) // 'A14)'
-    cHeaderFormat(3) = '(A10,6X,' // TRIM(INTToText(iNCol)) // 'A14)'
+    cHeaderFormat(1) = '(A8,' // TRIM(IntToText(iTimeWidth-8)) // 'X,' // TRIM(IntToText(iNCol)) // 'A14)' 
+    cHeaderFormat(2) = '(A' // cTimeWidth // ',' // TRIM(IntTotext(iNCol)) // 'A14)'
+    cHeaderFormat(3) = '(A10,' // TRIM(IntToText(iTimeWidth-10)) // 'X,' // TRIM(INTToText(iNCol)) // 'A14)'
     cHeaderFormat(4) = '(' // TRIM(IntToText(iNCol+1)) // 'A)'
-    cHeaderFormat(5) = '(A16,' // TRIM(IntToText(iNCol)) // 'A14)'
+    cHeaderFormat(5) = '(A' // cTimeWidth // ',' // TRIM(IntToText(iNCol)) // 'A14)'
     
     !Data unit and type for DSS files
     cDataUnit = ''
@@ -1570,7 +1573,7 @@ CONTAINS
     INTEGER,INTENT(OUT)                 :: iStat
     
     !Local variables
-    CHARACTER(LEN=ModNameLen+13),PARAMETER :: ThisProcedure = ModName // 'CheckActiveLayers'
+    CHARACTER(LEN=ModNameLen+17),PARAMETER :: ThisProcedure = ModName // 'CheckActiveLayers'
     INTEGER                                :: indx,indxElem,ErrorCode,NVertex,Vertex(4),iElemID,iWellID
     
     !Initialize

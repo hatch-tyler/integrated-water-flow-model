@@ -286,9 +286,9 @@ CONTAINS
                
     END SELECT
         
-    !Allocate and return data
+    !Allocate and return data (the connection list is not allocated when there are no connections)
     ALLOCATE (iDestinationIDs(pNConnections))
-    iDestinationIDs = pConnections%iDestination
+    IF (pNConnections .GT. 0) iDestinationIDs = pConnections%iDestination
     
   END SUBROUTINE GetDestinationIDs
   
@@ -321,9 +321,9 @@ CONTAINS
                
     END SELECT
         
-    !Allocate and return data
+    !Allocate and return data (the connection list is not allocated when there are no connections)
     ALLOCATE (iSourceIDs(pNConnections))
-    iSourceIDs = pConnections%iSource
+    IF (pNConnections .GT. 0) iSourceIDs = pConnections%iSource
     
   END SUBROUTINE GetSourceIDs
   
@@ -339,16 +339,19 @@ CONTAINS
     !Local variables
     TYPE(SingleStrmLakeConnectorType),POINTER :: pConnections(:)
     
-    !Initialize
+    !Initialize (a connection list is not allocated when there are no connections of its type)
     Flow = 0.0
     SELECT CASE (iConnectionType)
         CASE (f_iStrmToLakeFlow)
+            IF (Connector%NStrmToLake .EQ. 0) RETURN
             pConnections => Connector%StrmToLake
         
         CASE (f_iBypassToLakeFlow)
+            IF (Connector%NBypassToLake .EQ. 0) RETURN
             pConnections => Connector%BypassToLake
             
         CASE (f_iLakeToStrmFlow)
+            IF (Connector%NLakeToStrm .EQ. 0) RETURN
             pConnections => Connector%LakeToStrm
                
     END SELECT

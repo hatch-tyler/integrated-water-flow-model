@@ -312,7 +312,8 @@ CONTAINS
     ALLOCATE (ElemGroups(iNGroup))
     DO indxGroup=1,iNGroup
         CALL InFile%ReadData(ALine,iStat)  ;  IF (iStat .EQ. -1) RETURN
-        READ (ALine,*) ID,NElem,iElem
+        READ (ALine,*) ID,NElem
+        IF (NElem .GT. 0) READ (ALine,*) ID,NElem,iElem      !A group without elements lists no first element
         ElemGroups(indxGroup)%ID = ID
         
         !Make sure same element group ID is not used more than once

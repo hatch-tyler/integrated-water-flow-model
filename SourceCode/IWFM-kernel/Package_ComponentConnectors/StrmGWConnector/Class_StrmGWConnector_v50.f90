@@ -193,7 +193,7 @@ CONTAINS
                 END IF
             END IF
         END IF
-        Conductivity(iNode) = Conductivity(iNode) * rLength(indxNode) / BedThick(iNode) !does not include wetted perimeter since it changes with stage dynamically
+        Conductivity(iNode) = Conductivity(iNode) * rLength(iNode) / BedThick(iNode) !does not include wetted perimeter since it changes with stage dynamically
     END DO
 
     !Allocate memory

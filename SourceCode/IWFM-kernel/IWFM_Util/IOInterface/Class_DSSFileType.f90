@@ -1293,6 +1293,12 @@ CONTAINS
       ThisFile%JulianOfLastDataRead = TimeStampToJulian(cLastDataDateAndTime) 
      
       rSlice = ThisFile%rMatrixCacheData(:,:,ThisFile%iMatrixCachePointer)
+
+      !HEC-DSS missing values (-901, -902): a pathname holds no data for this time (e.g. the simulation goes past the end of its records)
+      IF (ANY(rSlice.EQ.-901d0 .OR. rSlice.EQ.-902d0)) THEN
+          iFileReadCode = f_IO_TSData_DssReadError
+          RETURN
+      END IF
      
       
       !Apply rate-type adjustment at the timestep level 

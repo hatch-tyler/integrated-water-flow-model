@@ -595,6 +595,16 @@ CONTAINS
     INTEGER,INTENT(IN)                               :: iSupply
     INTEGER,ALLOCATABLE,INTENT(OUT)                  :: iElemList(:)
     
+    !A supply that is not in the list (e.g. any diversion of a model without streams) serves no elements
+    IF (.NOT. ALLOCATED(Connector%SupplyToDestination)) THEN
+        ALLOCATE (iElemList(0))
+        RETURN
+    END IF
+    IF (iSupply.LT.1  .OR.  iSupply.GT.SIZE(Connector%SupplyToDestination)) THEN
+        ALLOCATE (iElemList(0))
+        RETURN
+    END IF
+
     ASSOCIATE (pDest => Connector%SupplyToDestination(iSupply))
         SELECT CASE (pDest%iDestType)
             CASE DEFAULT

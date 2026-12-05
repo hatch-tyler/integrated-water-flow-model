@@ -304,7 +304,17 @@ CONTAINS
     ALLOCATE (ElemGroups(iNGroup))
     DO indxGroup=1,iNGroup
         CALL WellDataFile%ReadData(ALine,iStat)  ;  IF (iStat .EQ. -1) RETURN
-        READ (ALine,*) ID,NElem,iElem
+        READ (ALine,*,IOSTAT=ErrorCode) ID,NElem,iElem
+        IF (ErrorCode .NE. 0) THEN
+            !A group without elements may be given without an element number
+            iElem = 0
+            READ (ALine,*,IOSTAT=ErrorCode) ID,NElem
+            IF (ErrorCode.NE.0  .OR.  NElem.GT.0) THEN
+                CALL Logger%SetLastMessage('Error in reading the element group data for well pumping destinations: '//TRIM(ALine),f_iFatal,ThisProcedure)
+                iStat = -1
+                RETURN
+            END IF
+        END IF
         ElemGroups(indxGroup)%ID = ID
         
         !Make sure same element group ID is not used more than once

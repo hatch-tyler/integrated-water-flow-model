@@ -30,7 +30,8 @@ MODULE Class_Budget
                                       ArrangeText              , &
                                       FindSubstringInString    , &
                                       GetArrayData             , &
-                                      ShellSort
+                                      ShellSort                , &
+                                      IntToText
   USE TimeSeriesUtilities     , ONLY: TimeStepType             , &
                                       f_iTimeStampLength       , &
                                       NPeriods                 , &
@@ -409,10 +410,31 @@ CONTAINS
     CHARACTER(LEN=ModNameLen+22) :: ThisProcedure = ModName // 'Budget_GetNDataColumns'
     INTEGER                      :: iDummyArray(Budget%Header%NLocations)
     
+    NColumns = 0
+    CALL CheckLocation(Budget,iLoc,ThisProcedure,iStat)  ;  IF (iStat .EQ. -1) RETURN
     CALL GetArrayData(Budget%Header%Locations%NDataColumns,iDummyArray,ThisProcedure,iStat)
     NColumns = iDummyArray(iLoc) + 1  !+1 is for the Time column which NDataColumns excludes
-    
+
   END SUBROUTINE GetNDataColumns
+
+
+  ! -------------------------------------------------------------
+  ! --- CHECK THAT A LOCATION IS IN THE BUDGET FILE (a location number from a library
+  ! --- caller indexes the location arrays)
+  ! -------------------------------------------------------------
+  SUBROUTINE CheckLocation(Budget,iLoc,cProcedure,iStat)
+    CLASS(BudgetType),INTENT(IN) :: Budget
+    INTEGER,INTENT(IN)           :: iLoc
+    CHARACTER(LEN=*),INTENT(IN)  :: cProcedure
+    INTEGER,INTENT(OUT)          :: iStat
+
+    iStat = 0
+    IF (iLoc.LT.1  .OR.  iLoc.GT.Budget%Header%NLocations) THEN
+        CALL Budget%Logger%SetLastMessage('Location '//TRIM(IntToText(iLoc))//' is not in the budget file (locations 1 to '//TRIM(IntToText(Budget%Header%NLocations))//')!',f_iFatal,cProcedure)
+        iStat = -1
+    END IF
+
+  END SUBROUTINE CheckLocation
   
   
   ! -------------------------------------------------------------
@@ -787,6 +809,7 @@ CONTAINS
             END IF
         ELSE
             CALL OutputFile%WriteData(cTime,rValues,FinalPrint=lFinalPrint)
+            rValues          = 0.0    !Each time step is printed on its own; flows must not accumulate over the print-outs
             lFirstAfterPrint = .TRUE.
         END IF
         
@@ -1133,6 +1156,7 @@ CONTAINS
           END IF
         ELSE
           CALL OutputFile%WriteData(OutputTime,rValues,FinalPrint=lFinalPrint)
+          rValues          = 0.0    !Each time step is printed on its own; flows must not accumulate over the print-outs
           lFirstAfterPrint = .TRUE.
         END IF
         
@@ -1205,6 +1229,9 @@ CONTAINS
     rAgShortPrevious = 0.0
     DataTimeStep     = Budget%Header%TimeStep
     TrackTime        = DataTimeStep%TrackTime
+    nPopulatedValues = 0
+    iDataUnitType    = 0
+    CALL CheckLocation(Budget,iLocation,ThisProcedure,iStat)  ;  IF (iStat .EQ. -1) RETURN
     
     !Number of intervals over which the budget data is to be accumulated
     IF (TrackTime) THEN
@@ -1424,7 +1451,10 @@ CONTAINS
     INTEGER,INTENT(OUT)          :: nPopulatedValues
     REAL(8),INTENT(OUT)          :: rValues(:,:)
     INTEGER,INTENT(OUT)          :: iStat
-    
+
+    nPopulatedValues = 0
+    CALL CheckLocation(Budget,iLocation,ModName//'ReadData_SelectedColumns',iStat)  ;  IF (iStat .EQ. -1) RETURN
+
     IF (Budget%InputFile%iGetFileType() .EQ. f_iHDF) THEN
         CALL ReadData_SelectedColumns_FromHDFFile(Budget,iLocation,iReadCols,cOutputInterval,cOutputBeginDateAndTime,cOutputEndDateAndTime,rOutputInterval,rOutputBeginTime,rOutputEndTime,rFact_LT,rFact_AR,rFact_VL,nPopulatedValues,rValues,iStat)
     ELSE

@@ -1779,7 +1779,7 @@ CONTAINS
     INTEGER,INTENT(OUT) :: iStat
 
     !Local variables
-    INTEGER :: indx,iLoc
+    INTEGER :: indx,iLoc,ErrorCode
     
     !Initialize
     iStat = 0
@@ -1792,9 +1792,9 @@ CONTAINS
   
     !Read array
     DO indx=1,SIZE(rArray)
-      READ (SourceString,*) rArray(indx)
+      READ (SourceString,*,IOSTAT=ErrorCode) rArray(indx)   !Not a number, or too few numbers: an input error, not a run-time error
       iLoc         = FirstLocation(' ',SourceString)
-      IF (iLoc .EQ. 0) THEN
+      IF (ErrorCode.NE.0  .OR.  iLoc.EQ.0) THEN
           CALL DefaultLogger%SetLastMessage('Error in data entry for '//TRIM(cProcess)//'!',f_iFatal,ThisProcedure)
           iStat = -1
           RETURN
@@ -1814,7 +1814,7 @@ CONTAINS
     INTEGER,INTENT(OUT) :: iStat
 
     !Local variables
-    INTEGER :: indx,iLoc
+    INTEGER :: indx,iLoc,ErrorCode
     
     !Initialize
     iStat = 0
@@ -1826,9 +1826,9 @@ CONTAINS
     IF (iStat .EQ. -1) RETURN
 
     DO indx=1,SIZE(iArray)
-      READ (SourceString,*) iArray(indx)
+      READ (SourceString,*,IOSTAT=ErrorCode) iArray(indx)   !Not a number, or too few numbers: an input error, not a run-time error
       iLoc         = FirstLocation(' ',SourceString)
-      IF (iLoc .EQ. 0) THEN
+      IF (ErrorCode.NE.0  .OR.  iLoc.EQ.0) THEN
           CALL DefaultLogger%SetLastMessage('Error in data entry for '//TRIM(cProcess)//'!',f_iFatal,ThisProcedure)
           iStat = -1
           RETURN

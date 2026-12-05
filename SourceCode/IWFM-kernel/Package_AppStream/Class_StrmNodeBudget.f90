@@ -490,9 +490,47 @@ CONTAINS
         cFlowNames(13) = 'Diversion'          
         cFlowNames(14) = 'Bypass Flow'
         
+    ! Stream component v5.0: Change in Storage column after Downstream Outflow
+    ELSE IF (iNCols .EQ. 20) THEN
+        rFlows(1,:)  =  rValues(2,1:iDimActual)                             !Upstream Inflow
+        rFlows(2,:)  = -rValues(3,1:iDimActual)                             !Downstream Outflow
+        rFlows(3,:)  = -rValues(4,1:iDimActual)                             !Change in Storage
+        rFlows(4,:)  =  rValues(5,1:iDimActual)                             !Tributary Inflow
+        rFlows(5,:)  =  rValues(6,1:iDimActual)                             !Tile Drain
+        rFlows(6,:)  =  rValues(7,1:iDimActual)                             !GW Return Flow
+        rFlows(7,:)  =  rValues(8,1:iDimActual)                             !Runoff
+        rFlows(8,:)  =  rValues(9,1:iDimActual)                             !Return Flow
+        rFlows(9,:)  =  rValues(10,1:iDimActual)                            !Diversion spills
+        rFlows(10,:) =  rValues(11,1:iDimActual)                            !Pond drain
+        rFlows(11,:) =  rValues(12,1:iDimActual) + rValues(13,1:iDimActual) !Gain from GW
+        rFlows(12,:) =  rValues(14,1:iDimActual)                            !Gain from Lake
+        rFlows(13,:) = -rValues(15,1:iDimActual)                            !Riparian ET
+        rFlows(14,:) = -rValues(16,1:iDimActual)                            !Surface evaporation
+        rFlows(15,:) = -rValues(17,1:iDimActual)                            !Diversion
+        rFlows(16,:) = -rValues(18,1:iDimActual)                            !By-pass Flow
+
+        !Flow names
+        cFlowNames     = ''
+        cFlowNames(1)  = 'Upstream Inflow'
+        cFlowNames(2)  = 'Downstream Outflow'
+        cFlowNames(3)  = 'Change in Storage'
+        cFlowNames(4)  = 'Tributary Inflow'
+        cFlowNames(5)  = 'Tile Drain'
+        cFlowNames(6)  = 'Groundwater Return Flow'
+        cFlowNames(7)  = 'Runoff'
+        cFlowNames(8)  = 'Return Flow'
+        cFlowNames(9)  = 'Diversion Spills'
+        cFlowNames(10) = 'Pond Drain'
+        cFlowNames(11) = 'Gain from GW'
+        cFlowNames(12) = 'Gain from Lake'
+        cFlowNames(13) = 'Riparian ET'
+        cFlowNames(14) = 'Surface Evaporation'
+        cFlowNames(15) = 'Diversion'
+        cFlowNames(16) = 'Bypass Flow'
+
     ! Diversion Spills and GW Return columns are included
     ELSE
-        rFlows(1,:)  =  rValues(2,1:iDimActual)                             !Upstream Inflow              
+        rFlows(1,:)  =  rValues(2,1:iDimActual)                             !Upstream Inflow
         rFlows(2,:)  = -rValues(3,1:iDimActual)                             !Downstream Outflow          
         rFlows(3,:)  =  rValues(4,1:iDimActual)                             !Tributary Inflow            
         rFlows(4,:)  =  rValues(5,1:iDimActual)                             !Tile Drain  

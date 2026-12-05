@@ -503,6 +503,7 @@ CONTAINS
             ID = iElemIDs(iElem)
             CALL AgLand%Logger%SetLastMessage('Evapotranspration column pointers for non-ponded crops at element '//TRIM(IntToText(ID))//' are defined more than once!',f_iFatal,ThisProcedure)
             iStat = -1
+            RETURN
         END IF
         lProcessed(iElem)             = .TRUE.
         AgLand%Crops%iColETc(:,iElem) = iDummyIntArray(indxElem,2:)    
@@ -511,7 +512,7 @@ CONTAINS
     !If requested, read crop coefficient data pointer
     IF (PRESENT(iColCropCoeff)) THEN
         ALLOCATE (iColCropCoeff(iNCrops,iNElements))
-        CALL InitColumnPointerData_ForElements(CropDataFile,'crop coefficient column pointers for non-ponded crops',iNCrops,iElemIDs,iColCropCoeff,iStat)
+        CALL InitColumnPointerData_ForElements(CropDataFile,'crop coefficient column pointers for non-ponded crops',iNCrops,iElemIDs,iColCropCoeff,iStat,AgLand%Logger)
         IF (iStat .NE. 0) RETURN
     END IF
     
@@ -1258,7 +1259,7 @@ CONTAINS
             TAW = FieldCapacity(indxElem) - WiltingPoint(indxElem)
             WP  = WiltingPoint(indxElem)
             DO indxCrop=1,NCrops
-                TargetSoilM = AgLand%TargetSoilMFile%rValues(AgLand%Crops%iColTargetSoilM(indxCrop,indxElem))
+                TargetSoilM = AgLand%TargetSoilMFile%rValues(AgLand%Crops%iColTargetSoilM(indxCrop,indxElem)) * FieldCapacity(indxElem)   !Target is a fraction of field capacity
                 rFrac       = AgLand%MinSoilMFile%rValues(AgLand%Crops%iColMinSoilM(indxCrop,indxElem))
                 MinSoilM    = WP + rFrac * TAW
                 IF (TargetSoilM .LT. MinSoilM) THEN

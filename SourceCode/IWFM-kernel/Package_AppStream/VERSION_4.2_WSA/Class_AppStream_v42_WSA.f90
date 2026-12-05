@@ -349,6 +349,10 @@ CONTAINS
     CALL StrmGWConnector%CompileConductance(MainFile,AppGrid,Stratigraphy,iNStrmNodes,iStrmNodeIDs,AppStream%Nodes%BottomElev,AppStream%Nodes%rLength,iStat,AppStream%rWetPerimeter)
     IF (iStat .EQ. -1) RETURN
     
+    !Allocate memory for WSAs (zero unless WSAs are simulated; queried for non-routed streams too)
+    ALLOCATE (AppStream%rWSAs(AppStream%NStrmNodes))
+    AppStream%rWSAs = 0.0
+
     !If non-routed streams, return at this point
     IF (.NOT. AppStream%lRouted) THEN
         CALL MainFile%Kill()
@@ -366,11 +370,7 @@ CONTAINS
     END DO
     
     !Close main file
-    CALL MainFile%Kill() 
-
-    !Allocate memory for WSAs
-    ALLOCATE (AppStream%rWSAs(AppStream%NStrmNodes))
-    AppStream%rWSAs = 0.0
+    CALL MainFile%Kill()
 
   END SUBROUTINE SetDynamicComponent
   

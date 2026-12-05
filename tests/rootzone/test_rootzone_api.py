@@ -554,6 +554,41 @@ def flows_two_ways(model):
                         out[f"{prefix}r_{key}_{lut}_{what}_msg"] = np.array("")
                     except Exception as e:
                         out[f"{prefix}r_{key}_{lut}_{what}_msg"] = np.array(str(e)[:300])
+        # a land use type that does not exist (budgets), and the Z-Budget flows of a
+        # land use the v4.x Z-Budgets don't keep (general ag), monthly and annual apart
+        for key in ("rootzone", "lwu"):
+            z = (zt[key], 1, "horizontal", elems, layers, zones)
+            for what, call in (("monthly", lambda: mdl.get_budget_monthly_average_flows(bt[key], 1, 99)),
+                               ("annual", lambda: mdl.get_budget_annual_flows(bt[key], 1, 99)),
+                               ("zmonthly", lambda: mdl.get_zbudget_monthly_average_flows(
+                                   *z, land_use_type_id=lu["general_ag"])),
+                               ("zannual", lambda: mdl.get_zbudget_annual_flows(*z, land_use_type_id=lu["general_ag"]))):
+                try:
+                    call()
+                    out[f"{prefix}x_{key}_{what}_msg"] = np.array("")
+                except Exception as e:
+                    out[f"{prefix}x_{key}_{what}_msg"] = np.array(str(e)[:300])
+        # land use types none of the budgets and Z-Budgets keep (ponded ag as a whole, urban
+        # indoors and outdoors; native vegetation in the land and water use Z-Budget)
+        for key in ("rootzone", "lwu"):
+            for kind in ("b", "z"):
+                luts = ("ponded_ag", "urban_indoor", "urban_outdoor") if kind == "b" else ("ponded_ag", "urban_indoor")
+                if (kind, key) == ("z", "lwu"):
+                    luts += ("native_riparian",)
+                for lut in luts:
+                    for what in ("monthly", "annual"):
+                        try:
+                            if kind == "b":
+                                call = (mdl.get_budget_monthly_average_flows if what == "monthly"
+                                        else mdl.get_budget_annual_flows)
+                                call(bt[key], 1, lu[lut])
+                            else:
+                                call = (mdl.get_zbudget_monthly_average_flows if what == "monthly"
+                                        else mdl.get_zbudget_annual_flows)
+                                call(zt[key], 1, "horizontal", elems, layers, zones, land_use_type_id=lu[lut])
+                            out[f"{prefix}u_{kind}_{key}_{lut}_{what}_msg"] = np.array("")
+                        except Exception as e:
+                            out[f"{prefix}u_{kind}_{key}_{lut}_{what}_msg"] = np.array(str(e)[:300])
 
     calls(model, "obj_")
     model.kill()                    # it keeps the budget files open
@@ -656,6 +691,24 @@ def test_budgets_refuse_what_they_do_not_keep(flows, version):
                 assert msg in got, (prefix, key, lut, what, got)
 
 
+@pytest.mark.parametrize("version", VERSIONS)
+def test_land_use_types_no_budget_keeps_are_refused(flows, version):
+    """Ponded ag as a whole and urban indoors or outdoors have no flows in any
+    root zone or land and water use budget or Z-Budget, nor native vegetation in
+    the land and water use Z-Budget: their monthly average and annual flows are
+    refused with a message, by the root zone object and from the files (v4.0
+    writes no Z-Budget: test_v40_zone_budget_requests_are_refused)."""
+    r = flows(version)
+    keys = [k for k in r if k.startswith(("obj_u_", "file_u_"))]
+    assert len(keys) == 2 * 22, len(keys)
+    for k in keys:
+        msg = str(r[k])
+        if version == "4.0" and "_u_z_" in k:
+            assert "is not found as part of the model output" in msg, (k, msg)
+        else:
+            assert "is not available for the selected land use type!" in msg, (k, msg)
+
+
 @pytest.mark.parametrize("version", ZBUDGET_VERSIONS)
 def test_zone_budgets_refuse_what_they_do_not_keep(flows, version):
     """The v4.x Z-Budgets keep non-ponded crops, rice and refuges apart and have
@@ -674,6 +727,25 @@ def test_zone_budgets_refuse_what_they_do_not_keep(flows, version):
                 else:
                     assert f"{what} is not available for the selected land use type!" in str(r[f"{tag}_err"]), \
                         str(r.get(f"{tag}_err"))
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_unknown_land_use_types_are_refused(flows, version):
+    """Budget flows of a land use type that does not exist (99) are refused,
+    monthly and annual, from the root zone object and from the files; so are
+    the annual Z-Budget flows of general ag, which the v4.x Z-Budgets don't
+    keep (asked for apart from the monthly ones)."""
+    r = flows(version)
+    for prefix in ("obj_", "file_"):
+        for key, what in (("rootzone", "Root Zone Budget"), ("lwu", "Land & Water Use Budget")):
+            for kind in ("monthly", "annual"):
+                msg = str(r[f"{prefix}x_{key}_{kind}_msg"])
+                assert f"{what} is not available for the selected land use type!" in msg, (prefix, key, kind, msg)
+        if version in ZBUDGET_VERSIONS and version != "5.0":
+            for key, what in (("rootzone", "Root Zone ZBudget"), ("lwu", "Land&Water Use ZBudget")):
+                for kind in ("zmonthly", "zannual"):
+                    msg = str(r[f"{prefix}x_{key}_{kind}_msg"])
+                    assert f"{what} is not available for the selected land use type!" in msg,                         (prefix, key, kind, msg)
 
 
 # names of the Z-Budget flows in the budget calls

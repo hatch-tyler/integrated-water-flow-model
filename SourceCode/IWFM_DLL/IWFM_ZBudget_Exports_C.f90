@@ -403,6 +403,11 @@ CONTAINS
     
     !Number of columns
     NColumns = SIZE(cHeaders_Work) 
+    IF (NColumns .GT. NColumnsMax) THEN
+        CALL DefaultLogger%SetLastMessage_ThreadSafe('Z-Budget column headers do not fit in the arrays provided!',f_iFatal,ModName//'GetColumnHeaders')
+        iStat = -1
+        RETURN
+    END IF
     
     !Compile column headers into return variable
     DO indx=1,NColumns
@@ -447,6 +452,11 @@ CONTAINS
     
     !Number of columns
     NColumns = SIZE(cHeaders_Work) 
+    IF (NColumns .GT. NColumnsMax) THEN
+        CALL DefaultLogger%SetLastMessage_ThreadSafe('Z-Budget column headers do not fit in the arrays provided!',f_iFatal,ModName//'GetColumnHeaders')
+        iStat = -1
+        RETURN
+    END IF
     
     !List of diversified column indices
     iColumnsListDiversified(1:NColumns) = iColumnsDiversfd_Local
@@ -608,6 +618,11 @@ CONTAINS
     
     !Get the titles
     pZone => ZoneList%GetPointerToNode(iZone)
+    IF (.NOT. ASSOCIATED(pZone)) THEN
+        CALL DefaultLogger%SetLastMessage_ThreadSafe(TRIM(IntToText(iZone)) // ' cannot be located in the zone list!',f_iFatal,ThisProcedure)
+        iStat = -1
+        RETURN
+    END IF
     SELECT TYPE (pZone)
         TYPE IS (ZoneType)
             CALL ZBudget%GetTitleLines(iZone,pZone%Area*rFact_AR,pZone%cName,ZBudget%Header%ASCIIOutput%iLenTitles,cUnit_AR_F,cUnit_VL_F,cTitles_Work)

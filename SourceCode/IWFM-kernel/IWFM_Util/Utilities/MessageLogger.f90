@@ -338,6 +338,8 @@ CONTAINS
         MessageArray(1) = 'Error in opening the log file!'
         MessageArray(2) = TRIM(cErrorMsg)
         CALL this%SetLastMessage(MessageArray(1:2),f_iFatal,ThisProcedure)
+        this%iUnitN = f_iLogFile_NOT_Defined   !No log file: later messages must not be written to the unconnected unit (a file fort.8)
+        DEALLOCATE (this%cName)
         iStat = -1
     END IF
 
@@ -703,7 +705,11 @@ CONTAINS
         IF (this%iUnitN .EQ. f_iLogFile_NOT_Defined) CALL this%Init('',iStat)
     END IF
 
-    IF (this%iUnitN .NE. f_iLogFile_NOT_Defined) iUnitN = this%iUnitN
+    IF (this%iUnitN .NE. f_iLogFile_NOT_Defined) THEN
+        iUnitN = this%iUnitN
+    ELSE
+        lWillPrintToFile = .FALSE.   !No log file could be opened: screen only
+    END IF
 
     !Evaluate error severity and print out message
     SELECT CASE (iErrorLevel)

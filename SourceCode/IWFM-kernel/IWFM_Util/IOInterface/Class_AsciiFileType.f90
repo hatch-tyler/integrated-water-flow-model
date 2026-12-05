@@ -1849,7 +1849,7 @@ CONTAINS
 
       !Extract the TimeStamp from data line and check if extraction was succesful
       TimeStamp = StripTimeStamp(ALine,Location)
-      IF (Location.EQ.0)  THEN  !Extraction was not succesful; generate error
+      IF (Location.EQ.0  .OR.  .NOT.IsTimeStampValid(ALine))  THEN  !Extraction was not succesful or the date is not on the calendar; generate error
           CALL ThisFile%Logger%SetLastMessage('Error in time stamp in file '                                     //  &
                               TRIM(ThisFile%Name) //  &
                               ' at or around line '                                              //  &
@@ -2137,7 +2137,8 @@ CONTAINS
     CHARACTER(10)                 :: ReadFormat
     CHARACTER(1)                  :: Dummy
     CHARACTER(f_iTimeStampLength) :: TimeStamp
-    INTEGER                       :: TimeStampLocation,EndOfTimeColumn
+    CHARACTER(LEN=ModNameLen+28)  :: ThisProcedure = ModName // 'PlacePointerBehindTimeColumn'
+    INTEGER                       :: TimeStampLocation,EndOfTimeColumn,ErrorCode
     LOGICAL                       :: IsPreviousBlank,IsCurrentBlank,DummyLogical
 
     !Initialize
@@ -2162,7 +2163,12 @@ CONTAINS
         !Make a direct read from the file
         IsPreviousBlank = .TRUE.
         DO
-          READ (UNIT=ThisFile%UnitN,FMT='(A)',ADVANCE='NO') Dummy
+          READ (UNIT=ThisFile%UnitN,FMT='(A)',ADVANCE='NO',IOSTAT=ErrorCode) Dummy
+          IF (ErrorCode .NE. 0) THEN   !A blank line, or the end of the file, instead of a data row
+              CALL ThisFile%Logger%SetLastMessage('Error in reading time series data from file '//TRIM(ThisFile%Name)//' at or around line '//TRIM(IntToText(ThisFile%AtLine))//'!',f_iFatal,ThisProcedure)
+              iStat = -1
+              RETURN
+          END IF
           IF (Dummy.EQ.' ' .OR. Dummy.EQ.ACHAR(9)) THEN
             IsCurrentBlank = .TRUE.
           ELSE
@@ -2193,6 +2199,9 @@ CONTAINS
     SELECT TYPE (ThisFile)
         TYPE IS (AsciiTSDInFileType)
             CALL GoToBeginningOfTSData(ThisFile,iStat)  ;  IF (iStat .EQ. -1) RETURN
+            !Read the file as if just opened: undated data are read at the next time step and counted from the first row
+            ThisFile%NumberOfReads           = 0
+            ThisFile%NumberOfTimeStepsPassed = ThisFile%NSP
         CLASS DEFAULT
             CALL ThisFile%Rewind()
             CALL ThisFile%SkipDataBlocks(ThisFile%NumberOfBlocksToSkip,iStat=iStat)  ;  IF (iStat .EQ. -1) RETURN

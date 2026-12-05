@@ -1514,7 +1514,10 @@ CONTAINS
     iStat     = 0
     Iter      = 0
     iNThreads = 1
-    !$ iNThreads = OMP_GET_NUM_THREADS()
+    !$ iNThreads = OMP_GET_MAX_THREADS()      !Threads of the parallel loop below (OMP_GET_NUM_THREADS is 1 outside a parallel region)
+    IF (ALLOCATED(Matrix%DIFF_L2_Thread)) THEN
+        IF (SIZE(Matrix%DIFF_L2_Thread) .LT. iNThreads) DEALLOCATE (Matrix%DIFF_L2_Thread , Matrix%ADIFFMAX_Thread , Matrix%NODEMAX_Thread)
+    END IF
     IF (.NOT. ALLOCATED(Matrix%DIFF_L2_Thread)) THEN
         ALLOCATE(Matrix%DIFF_L2_Thread(iNThreads) , Matrix%ADIFFMAX_Thread(iNThreads) , Matrix%NODEMAX_Thread(iNThreads))
         Matrix%iSOR_ChunkSize = NRow / iNThreads

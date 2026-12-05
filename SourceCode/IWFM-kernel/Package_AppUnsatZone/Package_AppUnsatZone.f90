@@ -376,7 +376,11 @@ CONTAINS
     
     !Time step received shows the timestamp at t=0; advance time to show that Z-Budget output is at t = 1
     TimeStepLocal                    = TimeStep
-    TimeStepLocal%CurrentDateAndTime = IncrementTimeStamp(TimeStepLocal%CurrentDateAndTime,TimeStepLocal%DeltaT_InMinutes,1)
+    IF (TimeStepLocal%TrackTime) THEN
+        TimeStepLocal%CurrentDateAndTime = IncrementTimeStamp(TimeStepLocal%CurrentDateAndTime,TimeStepLocal%DeltaT_InMinutes,1)
+    ELSE
+        TimeStepLocal%CurrentTime        = TimeStepLocal%CurrentTime + TimeStepLocal%DeltaT   !Dates are not tracked
+    END IF
     TimeStepLocal%CurrentTimeStep    = 1
     
     !Compile system data

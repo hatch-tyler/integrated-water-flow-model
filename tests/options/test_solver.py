@@ -15,11 +15,13 @@ Invalid solver settings (an unknown MSOLVE, RELAX outside 1 to 2) and a
 solver that does not converge must stop the run with a fatal message, through
 the library as through the Simulation program, without a crash.
 """
+import re
+
 import numpy as np
 import pytest
 
 import iwfm_harness as h
-from iwfm_harness import outputs as out
+from iwfm_harness import groundwater as gw, outputs as out
 
 END = "11/30/1990_24:00"
 TIGHT = "1e-8"
@@ -128,3 +130,59 @@ def test_solver_failure_is_reported_by_the_simulation_program(scenarios):
     text = sim.stdout + sim.stderr
     assert sim.returncode == 1, text[-2000:]
     assert "Convergence problem" in text and "PGMRES" in text, text[-2000:]
+
+
+def test_sor_failure_is_reported(scenarios):
+    """With MXITER 2 SOR cannot converge on the first time step either: the run
+    stops with the 'Convergence problem ... Succesive Over-Relaxation' message."""
+    _, msg = _failed_run(scenarios, "opt_mxiter_sor", MSOLVE=1, RELAX="1.0", MXITER=2)
+    assert "Convergence problem" in msg and "Over-Relaxation" in msg, msg[-500:]
+
+
+def test_parallel_sor_reaches_the_same_solution(scenarios, pgmres, monkeypatch):
+    """SOR with four OpenMP threads (each thread relaxes its block of rows and
+    the convergence test needs the changes of all of them) converges tightly to
+    the solution PGMRES finds: final heads within 1e-5 ft. The rows are relaxed
+    in an order that depends on the threads, so the result is compared to a
+    tolerance rather than to the printed digits."""
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    m = scenarios.model("opt_sor_omp4")
+    m.set_end(END)
+    _solver(MSOLVE=1, RELAX="1.0", STOPC=TIGHT)(m)
+    m.run()
+    for name in ("FinalGWHeads.out", "FinalLakeElev.out"):
+        np.testing.assert_allclose(out.final_state(m.dir / "Results" / name),
+                                   out.final_state(pgmres.dir / "Results" / name), rtol=0, atol=1e-5,
+                                   err_msg=name)
+
+
+def _zero_aquifer_parameters(m):
+    """Every node's aquifer parameters zero (NGROUP 0), and no pumping."""
+    gw.set_entry(m.sim / gw.PUMP_MAIN, "ELEMPUMPFL", "")
+    path = m.sim / "GW" / "GW_MAIN.dat"
+    lines = h._read(path)
+    data = [i for i, l in enumerate(lines) if l.strip() and not h._is_comment(l)]
+    i_group = next(i for i in data if re.search(r"/\s*NGROUP\b", lines[i]))
+    i_tunitl = next(i for i in data if re.search(r"/\s*TUNITL\b", lines[i]))
+    i_nebk = next(i for i in data if re.search(r"/\s*NEBK\b", lines[i]))
+    lines[i_group] = "     0                          / NGROUP\n"
+    ids, _, _ = m.nodes()
+    rows = []
+    for n in ids:
+        rows += [f"  {int(n):5d}   0.0   0.0   0.0   0.0   0.0\n", "          0.0   0.0   0.0   0.0   0.0\n"]
+    keep = [l for j, l in enumerate(lines[i_tunitl + 1:i_nebk], start=i_tunitl + 1) if j not in data]
+    h._write(path, lines[:i_tunitl + 1] + keep + rows + lines[i_nebk:])
+
+
+def test_zero_matrix_row_is_reported(scenarios):
+    """With no conductivity and no storage anywhere, a groundwater node away from
+    streams, lakes and boundary conditions has nothing in its matrix row: PGMRES
+    (its ILUT preconditioner) must stop with a message naming the node and layer."""
+    m = scenarios.model("opt_zero_row")
+    m.set_end("10/02/1990_24:00")
+    m.set_main("MSOLVE", 2)
+    _zero_aquifer_parameters(m)
+    with pytest.raises(RuntimeError) as err:
+        m.run()
+    msg = str(err.value)
+    assert re.search(r"All matrix entries for groundwater node \d+ at layer \d are zero!", msg), msg[-800:]

@@ -407,7 +407,7 @@ CONTAINS
         iRegion = DummyIntArray(indxRegion,1)
         IF (lProcessed(iRegion)) THEN
             ID = iSubregionIDs(iRegion)
-            CALL AgLand%Logger%SetLastMessage('Irrigation period column pointers for agricultural crops at subregion '//TRIM(IntToText(ID))//' are defined more than once!',f_iFatal,ThisProcedure)
+            CALL AgLand%Logger%SetLastMessage('Minimum soil moisture column pointers for agricultural crops at subregion '//TRIM(IntToText(ID))//' are defined more than once!',f_iFatal,ThisProcedure)
             iStat = -1
             RETURN
         END IF
@@ -732,7 +732,7 @@ CONTAINS
     INTEGER,INTENT(OUT)                      :: iStat
            
     !Retrieve areas
-    CALL ReadLandUseAreasForTimePeriod(AgLand%SubregionCropAreaDataFile,'Agricultural crop area file',cBeginDate,cEndDate,TimeStep,AppGrid,1,rAreas,iStat)
+    CALL ReadLandUseAreasForTimePeriod(AgLand%ElemAgAreaDataFile,'Elemental agricultural area file',cBeginDate,cEndDate,TimeStep,AppGrid,1,rAreas,iStat)
 
   END SUBROUTINE GetAreasForTimePeriod_FileOpen
   
@@ -891,7 +891,7 @@ CONTAINS
                 WP  = WiltingPoint(indxSoil,indxRegion)
                 TAW = FieldCapacity(indxSoil,indxRegion) - WP
                 DO indxCrop=1,AgLand%NCrops
-                    TargetSoilM = AgLand%TargetSoilMFile%rValues(AgLand%iColTargetSoilM(indxCrop,indxRegion))
+                    TargetSoilM = AgLand%TargetSoilMFile%rValues(AgLand%iColTargetSoilM(indxCrop,indxRegion)) * FieldCapacity(indxSoil,indxRegion)   !Target is a fraction of field capacity
                     rFrac       = AgLand%MinSoilMFile%rValues(AgLand%iColMinSoilM(indxCrop,indxRegion))
                     MinSoilM    = WP + rFrac * TAW
                     IF (TargetSoilM .LT. MinSoilM) THEN
@@ -1405,9 +1405,14 @@ CONTAINS
             END DO            
         END DO
     
-        !Compute subregional water demands
-        AgLand%SubregionalDemand = SUM(pAgData%Demand , DIM=1)
-        
+        !Compute subregional water demands (a demand read from the supply requirement file is kept)
+        DO indxRegion=1,iNSubregions
+            IF (AgLand%lWaterDemand_Defined) THEN
+                IF (AgLand%iColWaterDemand(indxRegion) .GT. 0) CYCLE
+            END IF
+            AgLand%SubregionalDemand(indxRegion) = SUM(pAgData%Demand(:,indxRegion))
+        END DO
+
     END ASSOCIATE
 
   END SUBROUTINE ComputeWaterDemand

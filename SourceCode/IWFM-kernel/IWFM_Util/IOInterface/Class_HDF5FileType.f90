@@ -1512,7 +1512,11 @@ CONTAINS
             
             !Set chunk size so that there are NColumns and one year worth of timesesteps or as many as that fits into max cache size, whicever is smaller
             HDims(1) = MAX(1 , pDataset%nColumns)
-            HDims(2) = MIN(MAX(1 , 525600/TimeStep%DeltaT_InMinutes)  , NTime)   !525600 = one year in minutes
+            IF (TimeStep%TrackTime) THEN
+                HDims(2) = MIN(MAX(1 , 525600/TimeStep%DeltaT_InMinutes)  , NTime)   !525600 = one year in minutes
+            ELSE
+                HDims(2) = MAX(1 , NTime)                                           !Time steps without dates (DeltaT_InMinutes is 0): all of them
+            END IF
             IF (PRODUCT(HDims)*iBytes .GT. f_iMaxCacheSize) THEN
                 HDims(2) = MAX(1 , f_iMaxCacheSize/(HDims(1)*iBytes))
             END IF

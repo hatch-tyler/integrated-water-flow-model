@@ -55,6 +55,27 @@ Layout:
   (storage routing in rectangular channels whose Manning flow reproduces the
   SampleModel's rating tables); `stream/test_stream_v50.py` checks budgets,
   storage, Manning's equation with the bed slope and agreement with v4.0.
+- `stream/test_stream_legacy_budgets.py` rewrites the stream budget files in the
+  column layouts and with the version titles of earlier IWFM versions
+  (`iwfm_harness/budget_legacy.py`) and reads their monthly flows through a model
+  loaded from the inquiry data file; `stream/test_no_streams.py` runs the
+  SampleModel without streams and makes every stream call of the library on it
+  (and asks for diversions that are not simulated); `test_diversion_spills.py`
+  spills a diversion into a stream node; `test_diversions_read_zero.py` has
+  diversions that read zero or have all fractions zero;
+  `test_stream_budgets_not_output.py` asks for stream budgets the model does not
+  print; `test_supply_destinations_v50.py` delivers a diversion and a pump to one
+  element when root zone v5.0 computes demands by subregion.
+- `iwfm_harness/wsa.py` writes water supply adjustment (WSA) inputs (main file,
+  ANN parameters, generic and historical flow time series; the format, which has
+  no DWR template, is in its docstring) and evaluates the networks in Python;
+  `SampleModel.run_api(..., wsa_file=...)` loads the model with IW_Model_WSA_New.
+  `wsa/test_wsa.py` runs the v4.2 WSA stream: printed ANN inputs are the model
+  quantities, printed WSAs the network's output, the stream applies them (budget
+  column, balance), a zero network is plain v4.2, a historical run imposes the
+  historical flows, and the Simulation program (WSA file as second argument,
+  HEC-DSS output) matches the library; `input_errors/test_wsa_inputs.py` breaks
+  the WSA inputs.
 - `iwfm_harness/lake.py` rewrites the lake component as v5.0 (outflow rating
   table); with zero outflow and the same maximum elevation it matches v4.0
   (`lake/`).
@@ -91,13 +112,40 @@ Layout:
   in one row with element ID 0) against halved root depths, and blank lines
   before these data sets; `test_crop_coefficients_year4000.py` runs v4.12 and
   v4.13 with a year-4000 crop/habitat coefficient file for two water years.
+- `rootzone/test_rootzone_v40_inputs.py` and `test_rootzone_v50_inputs.py` give
+  root zone v4.0/v4.01 and v5.0 the optional inputs the SampleModel leaves out
+  (`iwfm_harness/rootzone_inputs.py`): surface flow into the lake, out of the
+  model or into groundwater, an ag supply requirement file, target soil
+  moisture, minimum percolation, generic moisture (v5.0), urban runoff to
+  another subregion (v5.0); `test_rootzone_v40_v50_api.py` restarts, computes
+  future demands, reads v4.0 crop budgets and v5.0 land use areas through the
+  library; `test_unsat_zone_inputs.py` writes the unsaturated zone parameters
+  as a parametric grid (`iwfm_harness/unsatzone.py`); their input errors are in
+  `input_errors/test_rootzone_v40_v50_options_inputs.py` and
+  `test_unsatzone_inputs.py`.
+- `rootzone/test_rootzone_absent_land_uses.py` leaves land use groups out of
+  root zones v4.0, v4.01 and v5.0 (`rootzone.leave_out_land_uses`, their area
+  given to another group): no flows for them, the kept ones cover the land,
+  requirements, land use areas of a period and Z-Budgets through the library;
+  `test_rootzone_v40_v50_wsa.py` checks the WSA network's root zone inputs
+  from v4.0 and v5.0, `test_rootzone_v40_v50_undated.py` their budgets in a
+  run without dates, `test_rootzone_v40_v50_future.py` future demands with
+  the optional time series files and `test_rootzone_v40_v50_urban.py` urban
+  demand split by area (v4.0 FRACDM -1) and urban lands without indoors or
+  outdoors (v5.0); the matching input errors are in
+  `input_errors/test_rootzone_v40_v50_land_use_inputs.py`.
 - `input_errors/` breaks one line of a SampleModel input at a time and requires
   the run (library, PreProcessor or Simulation) to stop with a fatal message
   naming the problem: never a crash, a hang or a silent run.
 - `options/` checks simulation options against equivalent runs: SOR and PGMRES
   solvers, restart files, output unit factors, DSS hydrograph output, debug
   output and tile drains / subsurface irrigation (`iwfm_harness/outputs.py`
-  reads the text outputs).
+  reads the text outputs). `test_time_not_tracked.py` runs the SampleModel
+  without dates (BDT a number; `iwfm_harness/timesteps.py` rewrites every time
+  series file without time stamps, NSP the days of each record's interval) and
+  requires what the dated run simulates; `test_time_step_units.py` runs it
+  monthly, daily and hourly; `test_program_startup.py` checks `-about`, a log
+  file that can't be opened and the library's log file.
 - `model_api/test_api_exports.py`, `test_api_zbudget.py` and
   `rootzone/test_rootzone_api.py` call the library functions no other test
   calls (type IDs, wells, parametric grids, stream flows, overwriting time
@@ -132,14 +180,45 @@ Layout:
   one year's run: loaded for inquiry from the inputs, from the inquiry data
   file, and loaded for simulation after simulating; they must agree, and
   match the budget files, the inputs and budget identities.
+  `test_inquiry_partial_model.py` checks what the model loaded from the data
+  file answers and what it refuses (and why); `test_api_guards.py` the
+  exports' checks of the caller's array sizes and the older annual budget
+  calls; `test_misc_exports.py` the time stamp calls that need no model.
+- `budgets/test_budget_program.py` writes budgets as legacy binary files
+  (`iwfm_harness/budget_bin.py`) and requires the same tables and values as
+  from the HDF5 files, plus the Budget program's options and input errors;
+  `test_zbudget_program.py` and `test_zbudget_library.py` do the same for
+  zone budgets (zone lists, DSS output, zone definitions that must be refused).
 - `model_api/test_preprocessor_binary.py` runs PreProcessor first, so the
   library reads the PreProcessor binary file: outputs identical to the run
   from the PreProcessor inputs, for streams v4.0/v4.1/v4.21/v5.0 and lakes
   v4.0/v5.0. Needs `PreProcessor` next to the library.
+- `groundwater/test_gw_options.py`: pumping distribution options (IOPTSK 1-4,
+  demands by element and by subregion), well screens as depths, subsidence
+  initial conditions, TecPlot and HDF all-node outputs, v5.0 initial interbed
+  heads, the overwrite file without subsidence, a model without pumping, a
+  triangular element, face flows at boundary faces, stratigraphy at a point and
+  parametric grid inquiries; `lake/test_lake_gw_interaction.py`: lake-aquifer
+  flow with the lake or the aquifer below the ground surface;
+  `input_errors/test_groundwater_inputs_more.py` and
+  `test_lake_swshed_inputs.py`: the groundwater (boundary conditions, aquifer
+  parameters, parametric grids, pumping, tile drains, subsidence, inactive
+  nodes), lake v4.0/v5.0 and small watershed v4.0/v4.1 input errors.
 - `groundwater/test_aquifer_parameters.py`: the parametric grid with an
   aquifer parameter overwrite file (OVRWRTFL) against every node listed
   (NGROUP 0) with a conductivity anomaly (NEBK); `test_gw_return_flow.py`:
   groundwater return flow (IFLAGRF 1) to a stream node and to the lake.
+- `groundwater/test_pump_destinations.py`: every pumping distribution option
+  against every destination type, demands by element and by subregion, element
+  pumps and wells, empty well and element pump files; `test_gw_inquiries.py`:
+  parametric grids with elements, initial heads, heads of a layer (HDF, DSS)
+  and the ag-pumping weighted depth to groundwater with wells;
+  `test_gw_inactive_nodes.py`, `test_gw_limits.py` (interbeds at their minimum
+  thickness, small watershed storage limits), `test_gw_main_forms.py` (older
+  main file forms), `test_gw_restart_outputs.py`, `test_gw_outputs_undated.py`,
+  `test_bc_limits.py`; `lake/test_without_lakes_and_small_watersheds.py`;
+  `options/test_newton_convergence.py`; and the input errors
+  `input_errors/test_stream_gw_connector_inputs.py`, `test_pumping_output_inputs.py`.
 
 Coverage (Linux, gfortran and gcovr):
 

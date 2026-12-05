@@ -1152,7 +1152,7 @@ CONTAINS
             WP  = WiltingPoint(indxElem)
             TAW = FieldCapacity(indxElem) - WP
             DO indxCrop=1,NCrops
-                TargetSoilM = AgLand%TargetSoilMFile%rValues(AgLand%Crops%iColTargetSoilM(indxCrop,indxElem))
+                TargetSoilM = AgLand%TargetSoilMFile%rValues(AgLand%Crops%iColTargetSoilM(indxCrop,indxElem)) * FieldCapacity(indxElem)   !Target is a fraction of field capacity
                 rFrac       = AgLand%MinSoilMFile%rValues(AgLand%Crops%iColMinSoilM(indxCrop,indxElem))
                 MinSoilM    = WP + rFrac * TAW
                 IF (TargetSoilM .LT. MinSoilM) THEN

@@ -54,6 +54,16 @@ Changes relative to the upstream IWFM 2026.0.1848 release, in descending user im
 - **pywfm companion** — Python wrapper with multi-instance support on the [`track7-handle-based-api` branch](https://github.com/SGMOModeling/PyWFM/tree/track7-handle-based-api).
 - **Fork-only docs** — `BUILD.md`, `BENCHMARKS.md`, and `CLAUDE.md` (architecture and developer guide).
 
+## Template corrections
+
+The input file templates in DWR's 2026.0.1848 release package (`templates/IWFM/IWFM-2026.0.1848/Simulation/InputFileTemplates/`) have three errors in their comments. IWFM reads the files correctly; only the descriptions are wrong. The templates are not part of this repository; the errors are being reported to DWR.
+
+| Template | What it says | What IWFM reads |
+|----------|--------------|-----------------|
+| `Transport/TransportCommonData_Template`, `FACTHD` | "Enter 1: Flow model unit is in feet, 2: Flow model unit is in meters" | A conversion factor that multiplies the heads read from the flow model's head file (1.0 for the same unit; 0.3048 to convert feet to meters). A 2 doubles the heads. |
+| `RootZone/RootZone_v4.13/Urban/Urban_MAIN_Template`, column header of the element data (line 84) | `IE  PERV  CNURB  ICPOPUL ...` | `IE  PERV  CNURB  IA  ICPOPUL ...`: the initial abstraction parameter `IA` (described in the same file, line 48) comes after `CNURB`. Data entered as the header shows are read one column off. |
+| `RootZone/RootZone_v4.13/NativeVeg/NativeRiparianVeg_MAIN_Template`, column header of the element data (line 102) | `IARV[1] .. IARVNRPN]` and `ICCFFRV[1] .. ICCFFRV[RPN]` | `IARV[1] .. IARV[NRPN]` and `ICCFFRV[1] .. ICCFFRV[NRPN]` (typos) |
+
 ## Quick Start
 
 ### Windows (PowerShell)

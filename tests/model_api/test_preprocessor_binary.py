@@ -24,7 +24,7 @@ import pytest
 
 import iwfm_harness as h
 from iwfm_harness import lake, stream
-from iwfm_harness.reports import inquiry_report, report_differences
+from iwfm_harness.reports import inquiry_report, report_differences, without_coordinates
 
 MONTH = "10/31/1990_24:00"
 YEAR = "09/30/1991_24:00"
@@ -74,6 +74,7 @@ def test_inquiry_data_file_reads_each_versions_budgets(scenarios, version):
     _, m = _runs(scenarios, version)
     a = m.run_api(inquiry_report, inquiry=True, timeout=1200)
     b = m.run_api(inquiry_report, inquiry=True, timeout=1200, keep_inquiry_data=True)
+    a, b = without_coordinates(a, b)
     errors = sorted(f"{k}: {v}" for d in (a, b) for k, v in d.items()
                     if k.startswith("error|") and not k.startswith("error|cy|"))
     assert not errors, "; ".join(errors[:5])

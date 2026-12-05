@@ -1463,6 +1463,12 @@ CONTAINS
                pSWSheds(indxSWShed)%BaseFlowNodes(iCount)%Node  = iBaseFlowNode
                pSWSheds(indxSWShed)%BaseFlowNodes(iCount)%Layer = iBaseFlowLayer
                pSWSheds(indxSWShed)%BaseFlowNodes(iCount)%Frac  = 1d0/QSUM
+               !Make sure that the layer is modeled
+               IF (iBaseFlowLayer.LT.1  .OR.  iBaseFlowLayer.GT.Stratigraphy%NLayers) THEN
+                   CALL AppSWShed%Logger%SetLastMessage('Layer '//TRIM(IntToText(iBaseFlowLayer))//' of GW node '//TRIM(IntToText(iGWNodeIDs_SWShed(indx)))//' that receives baseflow from small watershed '//TRIM(IntToText(iSWShedID))//' is out of range!',f_iFatal,ThisProcedure)
+                   iStat = -1
+                   RETURN
+               END IF
                !Make sure that the node is active
                IF (.NOT. Stratigraphy%ActiveNode(iBaseFlowNode,iBaseFlowLayer)) THEN
                    MessageArray(1) = 'GW node '//TRIM(IntToText(iGWNodeIDs_SWShed(indx)))//' that receives baseflow from '
@@ -1937,7 +1943,7 @@ CONTAINS
     INTEGER                        :: indxSWShed,IterMax,indxNode
     REAL(8)                        :: rToler,rDeltaT,rArea,rBaseFlow,rExcessGWRunoff,rSurfaceFlow,rGWStor,    &
                                       rDeepPerc,rAchievedConv,rGWThreshold,rMaxGWStor,rExcess,rBaseFlowCoeff, &
-                                      rSurfaceFlowCoeff,rTotalPorosity,rSoilMoist_P,rTolerance
+                                      rSurfaceFlowCoeff,rTotalPorosity,rSoilMoist_P,rTolerance,rTotalOutflow
     REAL(8),PARAMETER              :: Inflow = 0.0
     
     !Initialize
@@ -2017,8 +2023,10 @@ CONTAINS
             rExcessGWRunoff                   = MAX(0.0 , rGWStor + rDeepPerc - rGWThreshold) * rSurfaceFlowCoeff
             rGWStor                           = rGWStor + rDeepPerc - (rBaseFlow+rExcessGWRunoff)*rDeltaT
             IF (rGWStor .LT. 0.0) THEN
-                rBaseFlow       = rBaseFlow       + (rGWStor/rDeltaT) * rBaseFlow/(rBaseFlow+rExcessGWRunoff)
-                rExcessGWRunoff = rExcessGWRunoff + (rGWStor/rDeltaT) * rExcessGWRunoff/(rBaseFlow+rExcessGWRunoff)
+                !Cut both outflows back in proportion to their (original) sum so that the storage ends at zero
+                rTotalOutflow   = rBaseFlow + rExcessGWRunoff
+                rBaseFlow       = rBaseFlow       + (rGWStor/rDeltaT) * rBaseFlow/rTotalOutflow
+                rExcessGWRunoff = rExcessGWRunoff + (rGWStor/rDeltaT) * rExcessGWRunoff/rTotalOutflow
                 rGWStor         = 0.0
             ELSEIF (rGWStor .GT. rMaxGWStor) THEN
                 rExcessGWRunoff = rExcessGWRunoff + rGWStor - rMaxGWStor

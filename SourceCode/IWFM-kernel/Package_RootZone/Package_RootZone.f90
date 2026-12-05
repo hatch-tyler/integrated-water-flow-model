@@ -1617,7 +1617,11 @@ CONTAINS
     INTEGER,INTENT(IN)             :: iDemandFor
     REAL(8)                        :: rDemand(:)
     
-    CALL RootZone%Me%GetWaterDemandAll(iDemandFor,rDemand)
+    IF (RootZone%iComponentVersion .NE. 0) THEN
+        CALL RootZone%Me%GetWaterDemandAll(iDemandFor,rDemand)
+    ELSE
+        rDemand = 0.0
+    END IF
 
   END SUBROUTINE GetWaterDemandAll
   
@@ -1632,7 +1636,12 @@ CONTAINS
     REAL(8)                        :: rDemand(:)
     INTEGER,INTENT(OUT)            :: iStat
     
-    CALL RootZone%Me%GetWaterDemandAtLocations(AppGrid,iLocationTypeID,iLocationList,iDemandFor,rDemand,iStat)
+    IF (RootZone%iComponentVersion .NE. 0) THEN
+        CALL RootZone%Me%GetWaterDemandAtLocations(AppGrid,iLocationTypeID,iLocationList,iDemandFor,rDemand,iStat)
+    ELSE
+        rDemand = 0.0
+        iStat   = 0
+    END IF
 
   END SUBROUTINE GetWaterDemandAtLocations
   
@@ -1673,7 +1682,11 @@ CONTAINS
     TYPE(SupplyDestinationConnectorType),INTENT(IN) :: SupplyDestConnector
     REAL(8),INTENT(OUT)                             :: rSupplyShortAtDest(:) 
   
-    CALL RootZone%Me%GetSupplyShortAtDestination_ForSomeSupplies(AppGrid,iSupplyList,iSupplyFor,SupplyDestConnector,rSupplyShortAtDest)
+    IF (RootZone%iComponentVersion .NE. 0) THEN
+        CALL RootZone%Me%GetSupplyShortAtDestination_ForSomeSupplies(AppGrid,iSupplyList,iSupplyFor,SupplyDestConnector,rSupplyShortAtDest)
+    ELSE
+        rSupplyShortAtDest = 0.0
+    END IF
     
   END SUBROUTINE GetSupplyShortAtDestination_ForSomeSupplies
 
@@ -1763,6 +1776,12 @@ CONTAINS
     INTEGER,INTENT(OUT)               :: iStat
     
     !Retrieve data
+    !No root zone (as when its file is not given, GetLandUseAreasForTimePeriod_FileNotOpen)
+    IF (.NOT. ALLOCATED(RootZone%Me)) THEN
+        rLUAreas = -999.0
+        iStat    = 0
+        RETURN
+    END IF
     CALL RootZone%Me%GetLandUseAreasForTimePeriod_FileOpen(cBeginDate,cEndDate,TimeStep,AppGrid,iLUType,iLU,rLUAreas,iStat)
    
   END SUBROUTINE GetLandUseAreasForTimePeriod_FileOpen
@@ -1875,7 +1894,11 @@ CONTAINS
     CLASS(RootZoneType),INTENT(IN) :: RootZone
     REAL(8),INTENT(OUT)            :: Areas(:)
     
-    CALL RootZone%Me%GetElementAgAreas(Areas)
+    IF (RootZone%iComponentVersion .NE. 0) THEN
+        CALL RootZone%Me%GetElementAgAreas(Areas)
+    ELSE
+        Areas = 0.0
+    END IF
     
   END SUBROUTINE GetElementAgAreas
   
@@ -1924,7 +1947,11 @@ CONTAINS
     TYPE(AppGridType),INTENT(IN)   :: AppGrid
     REAL(8),INTENT(OUT)            :: Areas(:)
     
-    CALL RootZone%Me%GetSubregionAgAreas(AppGrid,Areas)
+    IF (RootZone%iComponentVersion .NE. 0) THEN
+        CALL RootZone%Me%GetSubregionAgAreas(AppGrid,Areas)
+    ELSE
+        Areas = 0.0
+    END IF
     
   END SUBROUTINE GetSubregionAgAreas
   

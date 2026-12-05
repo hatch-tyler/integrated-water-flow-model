@@ -350,9 +350,9 @@ CONTAINS
         CALL InFile%ReadData(ALine,iStat)  ;  IF (iStat .EQ. -1) RETURN  ;  ALine = StripTextUntilCharacter(ALine,f_cInlineCommentChar)  ;  CALL CleanSpecialCharacters(ALine)  
         ALine = ADJUSTL(ALine)
         DO indx1=1,3
-            READ (ALine,*) iDummyArray(indx1)
+            READ (ALine,*,IOSTAT=ErrorCode) iDummyArray(indx1)
             iLoc = FirstLocation(' ',ALine)
-            IF (iLoc .EQ. 0) THEN
+            IF (iLoc.EQ.0  .OR.  ErrorCode.NE.0) THEN
                 CALL Logger%SetLastMessage('Error in data entry for boundary node flow hydrograph specification '//TRIM(IntToText(indx))//'!',f_iFatal,ThisProcedure)
                 iStat = -1
                 RETURN
@@ -966,7 +966,7 @@ CONTAINS
     !Local variables
     INTEGER :: indx,iLayer,iNode
     REAL(8) :: DummyArray(BCFlowOutput%NHyd)
-    CHARACTER :: SimulationTime*16
+    CHARACTER :: SimulationTime*21   !Room for the time without dates (F10.2,1X,A10)
     
     !Compile flows
     DO indx=1,BCFlowOutput%NHyd

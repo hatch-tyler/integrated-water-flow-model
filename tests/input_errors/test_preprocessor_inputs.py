@@ -33,6 +33,9 @@ NODE_ELEMENT_STRATA = {
                           "Element 2 is not convex"),
     "element_not_convex": ("Element.dat", r"^(\s*2\s+)2(\s+)3(\s+)24(\s+)23", r"\g<1>2\g<2>3\g<3>23\g<4>24",
                            "Element 2 is not convex"),
+    # element 2 spread over elements 1 and 2 (1 3 24 22): node 2, on the model boundary, is in it
+    "elements_overlap": ("Element.dat", r"^(\s*2\s+)2(\s+)3(\s+)24(\s+)23", r"\g<1>1\g<2>3\g<3>24\g<4>22",
+                         "Elements with the following node(s) are overlapping with other elements: 2"),
     # Strata.dat: node 1 = GSE 500, aquitard 0, aquifer 500, aquitard 10, aquifer 100
     "strata_negative_thickness": ("Strata.dat", r"^(\s*1\s+500\.0\s+0\.0\s+)500\.0", r"\g<1>-500.0",
                                   "Aquifer thickness cannot be less than zero! Node = 1"),
@@ -145,6 +148,16 @@ def test_lake_configuration(inputs, case):
     "strata_negative_thickness",
     "stream_unknown_gw_node",
     "lake_unknown_element",
+    # the remaining grid and stratigraphy errors through the library too
+    "node_id_repeated",
+    "nodes_same_coordinates",
+    "element_repeated_node",
+    "element_subregion_zero",
+    "element_subregion_without_name",
+    "element_clockwise",
+    "elements_overlap",
+    "strata_unknown_node",
+    "strata_node_repeated",
 ])
 def test_library_reads_preprocessor_errors(inputs, case):
     """The library loads a model from the pre-processor input files: the same

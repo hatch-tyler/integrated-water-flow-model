@@ -506,6 +506,21 @@ CONTAINS
     
     !If column headers for a specific zone are required, diversify the columns for interaction among zones
     IF (PRESENT(iZone)) THEN
+        !The zone must be in the zone list and the columns among the columns (a library caller gives them)
+        pZone => ZoneList%GetPointerToNode(iZone)
+        IF (.NOT. ASSOCIATED(pZone)) THEN
+            CALL ZBudget%Logger%SetLastMessage('Zone '//TRIM(IntToText(iZone))//' is not in the zone list!',f_iFatal,ModName//'GetFullColumnHeaders')
+            iStat = -1
+            RETURN
+        END IF
+        DO indx=1,SIZE(iColumnList)
+            IF (iColumnList(indx).LT.1  .OR.  iColumnList(indx).GT.iNColumns) THEN
+                CALL ZBudget%Logger%SetLastMessage('Column '//TRIM(IntToText(iColumnList(indx)))//' is not a Z-Budget column (columns 1 to '//TRIM(IntToText(iNColumns))//')!',f_iFatal,ModName//'GetFullColumnHeaders')
+                iStat = -1
+                RETURN
+            END IF
+        END DO
+
         !Check if inflows and outflows between zones are asked to be diversified
         DO indx=1,SIZE(iColumnList)
             iCol = iColumnList(indx)

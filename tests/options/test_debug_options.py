@@ -36,7 +36,7 @@ def _quiet(m):
 
 def _verbose(m):
     m.set_main("KDEB", 1)
-    m.set_main("CACHE", 100000000)
+    m.set_main("CACHE", 10000000)   # holds the whole run; 1e8 (800 MB a file) fails to allocate with many test workers
 
 
 @pytest.mark.parametrize("name, setup", [("opt_quiet", _quiet), ("opt_verbose", _verbose)])
