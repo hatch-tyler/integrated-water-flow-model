@@ -5115,8 +5115,10 @@ CONTAINS
     iDownstrmNode = Model%AppStream%GetReachDownstrmNode(iReach)
     iCount        = 0
     
-    !Get the corresponding gw nodes
-    DO indxNode=iUpstrmNode,iDownstrmNode
+    iGWNodes      = 0
+    
+    !Get the corresponding gw nodes (no more than the caller has room for; without streams the reach is 0 to 0)
+    DO indxNode=iUpstrmNode,MIN(iDownstrmNode,iUpstrmNode+NNodes-1)
       iCount           = iCount + 1
       iGWNodes(iCount) = Model%StrmGWConnector%GetGWNode(indxNode)
     END DO

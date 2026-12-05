@@ -418,8 +418,11 @@ CONTAINS
     !Local variables
     INTEGER :: ErrorCode
     
-    CALL LayerBC_Kill(AppBC%LayerBC)
-    DEALLOCATE(AppBC%LayerBC , STAT=ErrorCode)
+    !Nothing to free if the object was never built (e.g. an error before it was read)
+    IF (ALLOCATED(AppBC%LayerBC)) THEN
+        CALL LayerBC_Kill(AppBC%LayerBC)
+        DEALLOCATE(AppBC%LayerBC , STAT=ErrorCode)
+    END IF
     
     CALL AppBC%TSBCDataFile%Kill()
     

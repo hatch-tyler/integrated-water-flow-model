@@ -2075,9 +2075,12 @@ CONTAINS
     iGWReturnFlowDataFlag = 0
     iErrorCode2           = 0
     CALL AppGWParamFile%ReadData(iGWReturnFlowDataFlag,iErrorCode1)
-    IF (iGWReturnFlowDataFlag .EQ. 1) CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
-    CALL AppGWParamFile%ReadData(rDummy,iErrorCode1)
-    CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
+    IF (iErrorCode1 .EQ. 0) THEN
+        IF (iGWReturnFlowDataFlag .EQ. 1) CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
+        CALL AppGWParamFile%ReadData(rDummy,iErrorCode1)
+        CALL AppGWParamFile%ReadData(cCountLines,iErrorCode2)
+    END IF
+    !A first entry that is not an integer (e.g. FACTHP written as 1.0) is not the flag: some compilers read 1.0 as 1, others refuse it
     CALL AppGWParamFile%GotoLine(iLineNumberToRewindTo,iStat)  ;  IF (iStat .NE. 0) GOTO 10
     IF (iErrorCode1+iErrorCode2 .EQ. 0) THEN
         CALL AppGWParamFile%ReadData(iGWReturnFlowDataFlag,iStat)  ;  IF (iStat .NE. 0) GOTO 10
