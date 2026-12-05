@@ -61,6 +61,7 @@ MODULE Class_Model_ForInquiry
                                           f_iLocationType_SubsidenceObs                   , &
                                           f_iLocationType_TileDrainObs                    , &
                                           f_iLocationType_Diversion                       , &
+                                          f_iLocationType_Bypass                          , &
                                           f_iLocationType_StrmNodeBud                     , &
                                           f_iLocationType_Well                            , &
                                           f_iLocationType_ElemPump                        , &
@@ -194,6 +195,14 @@ MODULE Class_Model_ForInquiry
       CHARACTER(LEN=50),ALLOCATABLE                    :: cGWHeadObsNames(:)
       CHARACTER(LEN=50),ALLOCATABLE                    :: cSubsidenceObsNames(:)
       CHARACTER(LEN=50),ALLOCATABLE                    :: cTileDrainObsNames(:)
+      !Data the simulation input files give and the model built from the data file needs
+      !(written after the data DWR's IWFM writes, which DWR's IWFM does not read)
+      CHARACTER(LEN=50),ALLOCATABLE                    :: cLakeNames(:)
+      CHARACTER(LEN=50),ALLOCATABLE                    :: cBypassNames(:)
+      INTEGER,ALLOCATABLE                              :: iBypassOutReachIDs(:)    !Reach each bypass takes water from (0 if none)
+      INTEGER,ALLOCATABLE                              :: iBypassInReachIDs(:)     !Reach each bypass delivers water to (0 if none)
+      INTEGER,ALLOCATABLE                              :: iInflowIDs(:)
+      INTEGER,ALLOCATABLE                              :: iInflowNodes(:)          !Stream node indices
   CONTAINS
       PROCEDURE,PASS   :: New
       PROCEDURE,PASS   :: Kill
@@ -239,6 +248,11 @@ MODULE Class_Model_ForInquiry
   ! --- MISC. ENTITIES
   ! -------------------------------------------------------------
   CHARACTER(LEN=27),PARAMETER         :: cModelDataFileName = 'IW_ModelData_ForInquiry.bin'
+  !The data file ends with a format version and a marker after the data DWR's IWFM writes; a file
+  !without them (written by DWR's IWFM or an older build) is not used and the model is built from
+  !its input files, which writes the file again
+  INTEGER,PARAMETER                   :: f_iInquiryDataVersion = 1
+  CHARACTER(LEN=8),PARAMETER          :: f_cInquiryDataMarker  = 'IWFMFORK'
   INTEGER,PARAMETER                   :: ModNameLen         = 24
   CHARACTER(LEN=ModNameLen),PARAMETER :: ModName            = 'Class_Model_ForInquiry::'
 
@@ -269,7 +283,7 @@ CONTAINS
     INTEGER,INTENT(OUT)                             :: NTIME,iStat
     
     !Local variables
-    INTEGER                  :: iNStrmNodes,iNZBudgets,iNBudgets,iNHydTypes,indx,iNElems 
+    INTEGER                  :: iNStrmNodes,iNZBudgets,iNBudgets,iNHydTypes,indx,iNElems,iNData
     CHARACTER(:),ALLOCATABLE :: cFileName
     TYPE(GenericFileType)    :: ModelDataFile
     
@@ -448,7 +462,31 @@ CONTAINS
     CALL ModelDataFile%ReadData(cStrmSimMainInputFileName,iStat)
 
     !Read root zone main input file name
-    CALL ModelDataFile%ReadData(cRootZoneMainInputFileName,iStat)
+    CALL ModelDataFile%ReadData(cRootZoneMainInputFileName,iStat)  ; IF (iStat .EQ. -1) GOTO 10
+    
+    !Read lake and bypass names
+    CALL ModelDataFile%ReadData(iNData,iStat)                      ; IF (iStat .EQ. -1) GOTO 10
+    ALLOCATE (Model%cLakeNames(iNData))
+    Model%cLakeNames = ''
+    IF (iNData .GT. 0) THEN
+        CALL ModelDataFile%ReadData(Model%cLakeNames,iStat)        ; IF (iStat .EQ. -1) GOTO 10
+    END IF
+    CALL ModelDataFile%ReadData(iNData,iStat)                      ; IF (iStat .EQ. -1) GOTO 10
+    ALLOCATE (Model%cBypassNames(iNData) , Model%iBypassOutReachIDs(iNData) , Model%iBypassInReachIDs(iNData))
+    Model%cBypassNames = ''
+    IF (iNData .GT. 0) THEN
+        CALL ModelDataFile%ReadData(Model%cBypassNames,iStat)       ; IF (iStat .EQ. -1) GOTO 10
+        CALL ModelDataFile%ReadData(Model%iBypassOutReachIDs,iStat) ; IF (iStat .EQ. -1) GOTO 10
+        CALL ModelDataFile%ReadData(Model%iBypassInReachIDs,iStat)  ; IF (iStat .EQ. -1) GOTO 10
+    END IF
+    
+    !Read stream inflow IDs and the nodes they flow into
+    CALL ModelDataFile%ReadData(iNData,iStat)                      ; IF (iStat .EQ. -1) GOTO 10
+    ALLOCATE (Model%iInflowIDs(iNData) , Model%iInflowNodes(iNData))
+    IF (iNData .GT. 0) THEN
+        CALL ModelDataFile%ReadData(Model%iInflowIDs,iStat)        ; IF (iStat .EQ. -1) GOTO 10
+        CALL ModelDataFile%ReadData(Model%iInflowNodes,iStat)      ; IF (iStat .EQ. -1) GOTO 10
+    END IF
 
     !Close file
 10  CALL ModelDataFile%Kill()
@@ -562,6 +600,12 @@ CONTAINS
             
         CASE (f_iLocationType_Diversion) 
             cNamesList = Model%cDiversionNames
+            
+        CASE (f_iLocationType_Lake) 
+            cNamesList = Model%cLakeNames
+            
+        CASE (f_iLocationType_Bypass) 
+            cNamesList = Model%cBypassNames
     END SELECT
    
   END SUBROUTINE GetNames
@@ -1878,11 +1922,12 @@ CONTAINS
   ! -------------------------------------------------------------
   ! --- PRINT MODEL DATA
   ! -------------------------------------------------------------
-  SUBROUTINE PrintModelData(cSIMWorkingDirectory,cGWMainInputFileName,cStrmSimMainInputFileName,cRootZoneMainInputFileName,AppGW,AppUnsatZone,AppStream,AppSWShed,DiverDestinationConnector,WellDestinationConnector,TimeStep,NTIME,cHydTypeList,cHydFileList,iHydLocationTypeList,iHydCompList,cBudgetList,cBudgetFiles,iBudgetTypeList,iBudgetCompList,iBudgetLocationTypeList,cZBudgetList,cZBudgetFiles,iZBudgetTypeList,iStat)
+  SUBROUTINE PrintModelData(cSIMWorkingDirectory,cGWMainInputFileName,cStrmSimMainInputFileName,cRootZoneMainInputFileName,AppGW,AppUnsatZone,AppStream,AppLake,AppSWShed,DiverDestinationConnector,WellDestinationConnector,TimeStep,NTIME,cHydTypeList,cHydFileList,iHydLocationTypeList,iHydCompList,cBudgetList,cBudgetFiles,iBudgetTypeList,iBudgetCompList,iBudgetLocationTypeList,cZBudgetList,cZBudgetFiles,iZBudgetTypeList,iStat)
     CHARACTER(LEN=*),INTENT(IN)                     :: cSIMWorkingDirectory,cGWMainInputFileName,cStrmSimMainInputFileName,cRootZoneMainInputFileName
     TYPE(AppGWType),INTENT(IN)                      :: AppGW
     TYPE(AppUnsatZoneType),INTENT(IN)               :: AppUnsatZone
     TYPE(AppStreamType),INTENT(IN)                  :: AppStream
+    TYPE(AppLakeType),INTENT(IN)                    :: AppLake
     TYPE(AppSmallWatershedType),INTENT(IN)          :: AppSWShed
     TYPE(SupplyDestinationConnectorType),INTENT(IN) :: DiverDestinationConnector,WellDestinationConnector
     TYPE(TimeStepType),INTENT(IN)                   :: TimeStep
@@ -1892,7 +1937,7 @@ CONTAINS
     
     !Local variables
     INTEGER                       :: iErrorCode,iNData,indx
-    INTEGER,ALLOCATABLE           :: iIDs(:),iStrmNodeList(:),iDivList(:),iElemList(:)
+    INTEGER,ALLOCATABLE           :: iIDs(:),iStrmNodeList(:),iDivList(:),iElemList(:),iBypassOutReachIDs(:),iBypassInReachIDs(:)
     REAL(8),ALLOCATABLE           :: rX(:),rY(:),rTop(:),rBottom(:)
     CHARACTER(:),ALLOCATABLE      :: cFileName
     CHARACTER(LEN=50),ALLOCATABLE :: cNames(:)
@@ -2093,6 +2138,44 @@ CONTAINS
     !Write root zone main input filename
     CALL ModelDataFile%WriteData(cRootZoneMainInputFileName)
     
+    !Write lake names
+    iNData = AppLake%GetNLakes()
+    CALL ModelDataFile%WriteData(iNData)
+    IF (iNData .GT. 0) THEN
+        DEALLOCATE (cNames , STAT=iErrorCode)
+        ALLOCATE (cNames(iNData))
+        CALL AppLake%GetNames(cNames)
+        CALL ModelDataFile%WriteData(cNames)
+    END IF
+    
+    !Write bypass names and the reaches they connect (the reach routing order depends on them)
+    iNData = AppStream%GetNBypass()
+    CALL ModelDataFile%WriteData(iNData)
+    IF (iNData .GT. 0) THEN
+        DEALLOCATE (cNames , STAT=iErrorCode)
+        ALLOCATE (cNames(iNData))
+        CALL AppStream%GetNames(f_iLocationType_Bypass,cNames)
+        CALL ModelDataFile%WriteData(cNames)
+        CALL AppStream%GetBypassReachIDs(iBypassOutReachIDs,iBypassInReachIDs)
+        CALL ModelDataFile%WriteData(iBypassOutReachIDs)
+        CALL ModelDataFile%WriteData(iBypassInReachIDs)
+    END IF
+    
+    !Write stream inflow IDs and the nodes they flow into
+    DEALLOCATE (iIDs , STAT=iErrorCode)
+    CALL AppStream%GetInflowIDs(iIDs)
+    CALL ModelDataFile%WriteData(SIZE(iIDs))
+    IF (SIZE(iIDs) .GT. 0) THEN
+        CALL ModelDataFile%WriteData(iIDs)
+        DEALLOCATE (iStrmNodeList , STAT=iErrorCode)
+        CALL AppStream%GetInflowNodes(iStrmNodeList)
+        CALL ModelDataFile%WriteData(iStrmNodeList)
+    END IF
+    
+    !Format version and marker, last in the file
+    CALL ModelDataFile%WriteData(f_iInquiryDataVersion)
+    CALL ModelDataFile%WriteData(f_cInquiryDataMarker)
+    
     !Close file
     CALL ModelDataFile%Kill()
       
@@ -2120,12 +2203,28 @@ CONTAINS
     
     !Local variables
     CHARACTER(:),ALLOCATABLE :: cFileName
+    INTEGER                  :: iUnit,iErrorCode,iVersion,iTrailerSize
+    INTEGER(8)               :: iFileSize
+    CHARACTER(LEN=8)         :: cMarker
     
     !Absoulte pathname for file
     CALL EstablishAbsolutePathFileName(cModelDataFileName,cSIMWorkingDirectory,cFileName)
     
     !Is the file available?
     IsInstantiable = DoesFileExist(cFileName)
+    IF (.NOT. IsInstantiable) RETURN
+    
+    !Was it written in this build's format (version and marker at the end)?
+    IsInstantiable = .FALSE.
+    OPEN (NEWUNIT=iUnit,FILE=cFileName,ACCESS='STREAM',FORM='UNFORMATTED',STATUS='OLD',ACTION='READ',IOSTAT=iErrorCode)
+    IF (iErrorCode .NE. 0) RETURN
+    INQUIRE (UNIT=iUnit,SIZE=iFileSize)
+    iTrailerSize = STORAGE_SIZE(iVersion)/8 + LEN(cMarker)
+    IF (iFileSize .GE. iTrailerSize) THEN
+        READ (iUnit,POS=iFileSize-iTrailerSize+1,IOSTAT=iErrorCode) iVersion,cMarker
+        IF (iErrorCode .EQ. 0) IsInstantiable = (iVersion .EQ. f_iInquiryDataVersion  .AND.  cMarker .EQ. f_cInquiryDataMarker)
+    END IF
+    CLOSE (iUnit)
     
   END FUNCTION IsInstantiableFromFile
   

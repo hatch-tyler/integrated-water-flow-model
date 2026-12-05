@@ -370,17 +370,18 @@ def test_inquiry_model_computes_no_future_demands(runs, way):
     assert str(runs[way]["future"]) == ""
 
 
-def test_damaged_inquiry_data_file_is_refused(runs):
-    """An inquiry data file cut short (here, to half its length) is refused when
-    the model is loaded from it: the library returns an error (pywfm raises
-    IWFMError), rather than crash or build a model from part of it."""
+def test_damaged_inquiry_data_file_is_rebuilt(runs):
+    """An inquiry data file cut short (here, to half its length) has lost the
+    format version and marker that end it, as a file DWR's IWFM wrote has none:
+    it is not used. The model is built from its input files, as the first time,
+    and the data file is written again in full."""
     m = runs["model"]
     data_file = m.sim / "IW_ModelData_ForInquiry.bin"
     data = data_file.read_bytes()
+    assert data[-8:] == b"IWFMFORK"
     data_file.write_bytes(data[:len(data) // 2])
     try:
-        with pytest.raises(RuntimeError) as e:
-            m.run_api(api_calls, inquiry=True, keep_inquiry_data=True, timeout=600)
-        assert "IWFMError" in str(e.value), str(e.value)[-2000:]
+        m.run_api(api_calls, inquiry=True, keep_inquiry_data=True, timeout=600)
+        assert data_file.read_bytes() == data
     finally:
         data_file.write_bytes(data)

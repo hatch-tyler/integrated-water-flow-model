@@ -270,24 +270,16 @@ def _file_model_agrees(reports, keys):
     assert not bad, "\n".join(bad)
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the model built from the inquiry data file routes the reaches "
-                   "in the order of the network alone (2, 3, 1), the full model in the order the bypasses "
-                   "give (2, 1, 3), which its budgets and the data file use: reach indices disagree")
 def test_file_model_routes_reaches_as_the_full_model(reports):
     """Reach IDs, end nodes and outflow destinations in routing order: the same
     from the inputs and from the inquiry data file."""
     _file_model_agrees(reports, FILE_ROUTING_ORDER)
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the model built from the inquiry data file returns rating table "
-                   "flows in the preprocessor's time unit (cu.ft. per minute), the full model per simulation "
-                   "time step (the stream time units are not converted on that path)")
 def test_file_model_rating_tables_in_simulation_units(reports):
     _file_model_agrees(reports, FILE_RATING_FLOWS)
 
 
-@pytest.mark.xfail(strict=True, reason="bug: the model built from the inquiry data file reports no stream "
-                   "inflows (the inflow data file is not read on that path), not a refusal")
 def test_file_model_reports_the_stream_inflows(reports):
     _file_model_agrees(reports, FILE_INFLOWS)
 

@@ -260,8 +260,6 @@ def test_location_counts_ids_and_names(both):
     assert list(a["allnames|Diversion"])[:2] == ["UrbanDiversion1", "UrbanDiversion2"]
 
 
-@pytest.mark.xfail(strict=True, reason="the inquiry data file keeps no lake names (they are read with the lake "
-                                       "simulation data), so the model loaded from it returns blank names")
 def test_partial_model_lake_names(both):
     a, b = both
     np.testing.assert_array_equal(b["allnames|Lake"], a["allnames|Lake"])

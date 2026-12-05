@@ -968,6 +968,10 @@ CONTAINS
             CALL Model%SetStaticComponent_FromBinFile(PPBinaryFile,iStat)  
             IF (iStat .NE. 0) RETURN
             
+            !Stream data the simulation input files give
+            CALL SetStreamData_ForInquiryFromFile(Model,iStat)
+            IF (iStat .NE. 0) RETURN
+            
             !Set the global variable that stores the simulation time step length for unit conversions
             CALL SetSimulationTimeStep(Model%TimeStep%DELTAT_InMinutes)
    
@@ -1293,6 +1297,7 @@ CONTAINS
                                                    Model%AppGW                     , &
                                                    Model%AppUnsatZone              , &
                                                    Model%AppStream                 , &
+                                                   Model%AppLake                   , &
                                                    Model%AppSWShed                 , &
                                                    Model%DiverDestinationConnector , &
                                                    Model%WellDestinationConnector  , &
@@ -1390,6 +1395,9 @@ CONTAINS
             ELSE
                 Model%lModel_ForInquiry_Defined = .TRUE.
             END IF
+            
+            !Stream data the simulation input files give
+            CALL SetStreamData_ForInquiryFromFile(Model,iStat)
             RETURN
         END IF
     END IF
@@ -1671,6 +1679,7 @@ CONTAINS
                                                    Model%AppGW                     , &
                                                    Model%AppUnsatZone              , &
                                                    Model%AppStream                 , &
+                                                   Model%AppLake                   , &
                                                    Model%AppSWShed                 , &
                                                    Model%DiverDestinationConnector , &
                                                    Model%WellDestinationConnector  , &
@@ -2071,6 +2080,7 @@ CONTAINS
                                                    Model%AppGW                     , &
                                                    Model%AppUnsatZone              , &
                                                    Model%AppStream                 , &
+                                                   Model%AppLake                   , &
                                                    Model%AppSWShed                 , &
                                                    Model%DiverDestinationConnector , &
                                                    Model%WellDestinationConnector  , &
@@ -3806,7 +3816,8 @@ CONTAINS
                   f_iLocationType_StrmHydObs    , &
                   f_iLocationType_StrmNodeBud   , &
                   f_iLocationType_Bypass        , &
-                  f_iLocationType_Diversion     ) 
+                  f_iLocationType_Diversion     , &
+                  f_iLocationType_Lake          ) 
                 CALL Model%Model_ForInquiry%GetNames(iLocationType,cNamesList)
         END SELECT
    
@@ -7820,6 +7831,28 @@ CONTAINS
     CALL Model%AppStream%ConvertFlowToElev()                       
     
   END SUBROUTINE ConvertStreamFlowsToHeads
+  
+  
+  ! -------------------------------------------------------------
+  ! --- SET STREAM DATA THE SIMULATION INPUT FILES GIVE FOR THE MODEL FOR INQUIRY
+  ! --- BUILT FROM ITS DATA FILE
+  ! -------------------------------------------------------------
+  SUBROUTINE SetStreamData_ForInquiryFromFile(Model,iStat)
+    CLASS(ModelType),TARGET :: Model
+    INTEGER,INTENT(OUT)     :: iStat
+    
+    !Reach routing order with the bypasses, and stream inflow IDs and nodes, from the inquiry data file
+    CALL Model%AppStream%SetInquiryDataFromFile(Model%Model_ForInquiry%iBypassOutReachIDs , &
+                                                Model%Model_ForInquiry%iBypassInReachIDs  , &
+                                                Model%Model_ForInquiry%iInflowIDs         , &
+                                                Model%Model_ForInquiry%iInflowNodes       , &
+                                                iStat                                     )
+    IF (iStat .NE. 0) RETURN
+    
+    !Stream rating tables in the simulation time unit, as the model built from the input files has them
+    CALL Model%AppStream%ConvertTimeUnit(Model%TimeStep%Unit)
+    
+  END SUBROUTINE SetStreamData_ForInquiryFromFile
   
   
   ! -------------------------------------------------------------

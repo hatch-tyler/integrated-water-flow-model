@@ -1921,8 +1921,8 @@ CONTAINS
     IF (Factor .NE. 1.0) THEN
         DO indxNode=1,AppStream%NStrmNodes
             AppStream%Nodes(indxNode)%CrossSection%n = AppStream%Nodes(indxNode)%CrossSection%n / Factor
-            !Update the initial flows
-            AppStream%State(indxNode)%Flow = AppStream%State(indxNode)%Flow * Factor
+            !Update the initial flows (not allocated for the model for inquiry built from its data file)
+            IF (ALLOCATED(AppStream%State)) AppStream%State(indxNode)%Flow = AppStream%State(indxNode)%Flow * Factor
         END DO
     END IF
     

@@ -193,6 +193,8 @@ MODULE Package_AppStream
       PROCEDURE,PASS   :: GetNInflows
       PROCEDURE,PASS   :: GetInflowNodes
       PROCEDURE,PASS   :: GetInflowIDs
+      PROCEDURE,PASS   :: GetBypassReachIDs
+      PROCEDURE,PASS   :: SetInquiryDataFromFile
       PROCEDURE,PASS   :: GetFlow                                               
       PROCEDURE,PASS   :: GetFlows                                              
       PROCEDURE,PASS   :: GetHeads                          
@@ -2141,6 +2143,40 @@ CONTAINS
     END IF
     
   END SUBROUTINE GetInflowIDs
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET THE REACH IDs EACH BYPASS TAKES WATER FROM AND DELIVERS IT TO
+  ! -------------------------------------------------------------
+  SUBROUTINE GetBypassReachIDs(AppStream,iOutReachIDs,iInReachIDs)
+    CLASS(AppStreamType),INTENT(IN) :: AppStream
+    INTEGER,ALLOCATABLE,INTENT(OUT) :: iOutReachIDs(:),iInReachIDs(:)
+    
+    IF (AppStream%lDefined) THEN
+        CALL AppStream%Me%GetBypassReachIDs(iOutReachIDs,iInReachIDs)
+    ELSE
+        ALLOCATE (iOutReachIDs(0) , iInReachIDs(0))
+    END IF
+    
+  END SUBROUTINE GetBypassReachIDs
+  
+  
+  ! -------------------------------------------------------------
+  ! --- SET DATA THAT THE SIMULATION INPUT FILES WOULD GIVE THE MODEL FOR 
+  ! --- INQUIRY BUILT FROM ITS DATA FILE: reach routing order with the bypasses,
+  ! --- inflow IDs and the nodes they flow into
+  ! -------------------------------------------------------------
+  SUBROUTINE SetInquiryDataFromFile(AppStream,iBypassOutReachIDs,iBypassInReachIDs,iInflowIDs,iInflowNodes,iStat)
+    CLASS(AppStreamType) :: AppStream
+    INTEGER,INTENT(IN)   :: iBypassOutReachIDs(:),iBypassInReachIDs(:),iInflowIDs(:),iInflowNodes(:)
+    INTEGER,INTENT(OUT)  :: iStat
+    
+    iStat = 0
+    IF (.NOT. AppStream%lDefined) RETURN
+    CALL AppStream%Me%OrderReachesForBypasses(iBypassOutReachIDs,iBypassInReachIDs,iStat)  ;  IF (iStat .EQ. -1) RETURN
+    CALL AppStream%Me%SetInflowLocations(iInflowIDs,iInflowNodes)
+    
+  END SUBROUTINE SetInquiryDataFromFile
   
   
   ! -------------------------------------------------------------

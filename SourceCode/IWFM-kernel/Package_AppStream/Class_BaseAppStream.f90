@@ -35,6 +35,7 @@ MODULE Class_BaseAppStream
   USE TimeSeriesUtilities         , ONLY: TimeStepType                           , &
                                           IncrementTimeStamp                     
   USE Package_Misc                , ONLY: f_iFlowDest_Outside                    , &
+                                          f_iFlowDest_StrmNode                   , &
                                           f_iFlowDest_Element                    , &
                                           f_iFlowDest_Subregion                  , &
                                           f_iStrmComp                            , &
@@ -76,7 +77,9 @@ MODULE Class_BaseAppStream
                                           StrmReach_DestinationIDs_To_Indices    , &
                                           StrmReach_ID_To_Index                  , &
                                           StrmReach_GetNReaches_InUpstrmNetwork  , &
-                                          StrmReach_GetReaches_InUpstrmNetwork
+                                          StrmReach_GetReaches_InUpstrmNetwork   , &
+                                          StrmReach_GetReachNumber               , &
+                                          StrmReach_CompileReachNetwork
   USE Class_StrmState             , ONLY: StrmStateType
   USE Class_StrmInflow            , ONLY: StrmInflowType
   USE Class_StrmNodeBudget        , ONLY: StrmNodeBudgetType
@@ -189,6 +192,9 @@ MODULE Class_BaseAppStream
       PROCEDURE,PASS                                                   :: GetDiversionsExportNodes
       PROCEDURE,PASS                                                   :: GetNBypass
       PROCEDURE,PASS                                                   :: GetBypassIDs
+      PROCEDURE,PASS                                                   :: GetBypassReachIDs
+      PROCEDURE,PASS                                                   :: OrderReachesForBypasses
+      PROCEDURE,PASS                                                   :: SetInflowLocations
       PROCEDURE,PASS                                                   :: GetBypassDiverOriginDestData
       PROCEDURE,PASS                                                   :: GetBypassReceived_FromABypass
       PROCEDURE,PASS                                                   :: GetNetBypassInflows
@@ -1304,6 +1310,19 @@ CONTAINS
   
   
   ! -------------------------------------------------------------
+  ! --- SET INFLOW IDs AND THE NODES THEY FLOW INTO WITHOUT AN INFLOW FILE
+  ! --- (model for inquiry built from its data file)
+  ! -------------------------------------------------------------
+  SUBROUTINE SetInflowLocations(AppStream,IDs,iInflowNodes)
+    CLASS(BaseAppStreamType) :: AppStream
+    INTEGER,INTENT(IN)       :: IDs(:),iInflowNodes(:)
+    
+    CALL AppStream%StrmInflowData%SetInflowLocations(IDs,iInflowNodes,AppStream%NStrmNodes)
+    
+  END SUBROUTINE SetInflowLocations
+  
+  
+  ! -------------------------------------------------------------
   ! --- GET STREAM HEADS
   ! -------------------------------------------------------------
   PURE SUBROUTINE GetHeads(AppStream,Heads)
@@ -1472,6 +1491,54 @@ CONTAINS
     NBypass = AppStream%AppDiverBypass%NBypass
     
   END FUNCTION GetNBypass
+  
+  
+  ! -------------------------------------------------------------
+  ! --- GET THE REACH IDs EACH BYPASS TAKES WATER FROM AND DELIVERS IT TO
+  ! --- (0 if the bypass is not from or into a stream reach; the reach
+  ! ---  routing order depends on them, see Class_Bypass)
+  ! -------------------------------------------------------------
+  SUBROUTINE GetBypassReachIDs(AppStream,iOutReachIDs,iInReachIDs)
+    CLASS(BaseAppStreamType),INTENT(IN) :: AppStream
+    INTEGER,ALLOCATABLE,INTENT(OUT)     :: iOutReachIDs(:),iInReachIDs(:)
+    
+    !Local variables
+    INTEGER :: indxBypass,iReach,NBypass
+    
+    NBypass = AppStream%AppDiverBypass%NBypass
+    ALLOCATE (iOutReachIDs(NBypass) , iInReachIDs(NBypass))
+    iOutReachIDs = 0
+    iInReachIDs  = 0
+    
+    DO indxBypass=1,NBypass
+        ASSOCIATE (pBypass => AppStream%AppDiverBypass%Bypasses(indxBypass))
+            iReach = StrmReach_GetReachNumber(pBypass%iNode_Exp,AppStream%Reaches)
+            IF (iReach .GT. 0) iOutReachIDs(indxBypass) = AppStream%Reaches(iReach)%ID
+            IF (pBypass%iDestType .EQ. f_iFlowDest_StrmNode) THEN
+                iReach = StrmReach_GetReachNumber(pBypass%iDest,AppStream%Reaches)
+                IF (iReach .GT. 0) iInReachIDs(indxBypass) = AppStream%Reaches(iReach)%ID
+            END IF
+        END ASSOCIATE
+    END DO
+    
+  END SUBROUTINE GetBypassReachIDs
+  
+  
+  ! -------------------------------------------------------------
+  ! --- ORDER REACHES FOR ROUTING GIVEN THE REACHES BYPASSES CONNECT
+  ! --- (as the bypass data file does; for the model for inquiry built from its
+  ! ---  data file, which does not read the bypass data)
+  ! -------------------------------------------------------------
+  SUBROUTINE OrderReachesForBypasses(AppStream,iOutReachIDs,iInReachIDs,iStat)
+    CLASS(BaseAppStreamType) :: AppStream
+    INTEGER,INTENT(IN)       :: iOutReachIDs(:),iInReachIDs(:)
+    INTEGER,INTENT(OUT)      :: iStat
+    
+    iStat = 0
+    IF (SIZE(iOutReachIDs) .EQ. 0) RETURN
+    CALL StrmReach_CompileReachNetwork(AppStream%NReaches,AppStream%Reaches,AppStream%Logger,iStat,iOutReachIDs,iInReachIDs)
+    
+  END SUBROUTINE OrderReachesForBypasses
 
 
   ! -------------------------------------------------------------

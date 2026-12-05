@@ -73,7 +73,8 @@ MODULE Class_StrmInflow
     PROCEDURE,PASS :: GetInflowNodes
     PROCEDURE,PASS :: GetInflowIDs
     PROCEDURE,PASS :: SetInflow
-    PROCEDURE,PASS :: StrmInflow_ReadTSData    
+    PROCEDURE,PASS :: SetInflowLocations
+    PROCEDURE,PASS :: StrmInflow_ReadTSData
     GENERIC        :: ReadTSData             => StrmInflow_ReadTSData
   END TYPE StrmInflowType
   
@@ -352,6 +353,32 @@ CONTAINS
 ! ******************************************************************
 ! ******************************************************************
 ! ******************************************************************
+
+  ! -------------------------------------------------------------
+  ! --- SET INFLOW IDs AND THE NODES THEY FLOW INTO WITHOUT AN INFLOW FILE
+  ! --- (model for inquiry built from its data file; the inflows are zero)
+  ! -------------------------------------------------------------
+  SUBROUTINE SetInflowLocations(StrmInflow,IDs,iInflowNodes,NStrmNodes)
+    CLASS(StrmInflowType) :: StrmInflow
+    INTEGER,INTENT(IN)    :: IDs(:),iInflowNodes(:),NStrmNodes
+
+    !Local variables
+    INTEGER :: iSize
+
+    iSize = SIZE(IDs)
+    IF (iSize .EQ. 0) RETURN
+
+    StrmInflow%iSize    = iSize
+    StrmInflow%lDefined = .TRUE.
+    ALLOCATE (StrmInflow%IDs(iSize) , StrmInflow%InflowNodes(iSize) , StrmInflow%ReadInflows(iSize) , StrmInflow%rValues(iSize) , StrmInflow%Inflows(NStrmNodes))
+    StrmInflow%IDs         = IDs
+    StrmInflow%InflowNodes = iInflowNodes
+    StrmInflow%ReadInflows = 0.0
+    StrmInflow%rValues     = 0.0
+    StrmInflow%Inflows     = 0.0
+
+  END SUBROUTINE SetInflowLocations
+
 
   ! -------------------------------------------------------------
   ! --- SET STREAM INFLOW AT A NODE
