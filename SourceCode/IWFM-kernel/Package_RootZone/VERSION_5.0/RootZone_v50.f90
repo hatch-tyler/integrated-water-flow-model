@@ -717,6 +717,13 @@ CONTAINS
                     RETURN
                 END IF
                 
+                !Only urban surface flow can go to a subregion (urban data file); version 5.0 has no subregion destination here
+                IF (pDestType .EQ. f_iFlowDest_Subregion) THEN
+                    CALL RootZone%Logger%SetLastMessage('Surface flow from element ' // TRIM(IntToText(iElemID)) // ' cannot go to a subregion (destination type 4) in root zone version 5.0; only urban surface flow can, in the urban data file!',f_iFatal,ThisProcedure)
+                    iStat = -1
+                    RETURN
+                END IF
+                
                 !Make sure that destination types are recognized
                 IF (pDestType .NE. f_iFlowDest_Outside    .AND.   &
                     pDestType .NE. f_iFlowDest_StrmNode   .AND.   &
@@ -751,10 +758,10 @@ CONTAINS
                             SurfaceFlowDest(iElem) = iFeatureIndex
                         END IF
                   
-                    CASE (f_iFlowDest_Subregion)
+                    CASE (f_iFlowDest_Subregion)   !Not reached: refused above (kept as in DWR's IWFM)
                         CALL ConvertID_To_Index(SurfaceFlowDest(iElem),iSubregionIDs,iFeatureIndex)
                         IF (iFeatureIndex .EQ. 0) THEN
-                            CALL RootZone%Logger%SetLastMessage('Surface flow from element '//TRIM(IntToText(iElemID))//' goes to a subregion ('//TRIM(IntToText(SurfaceFlowDest(iElem)))//') that is not in the model!',f_iFatal,ThisProcedure)
+                            CALL RootZone%Logger%SetLastMessage('Surface flow from element '//TRIM(IntToText(iElemID))//' goes to a subregion('//TRIM(IntToText(SurfaceFlowDest(iElem)))//') that is not in the model!',f_iFatal,ThisProcedure)
                             iStat = -1
                             RETURN
                         END IF
@@ -5779,6 +5786,7 @@ CONTAINS
                                     pSolverData               , &
                                     iStat                     )
               IF (iStat .EQ. -1) RETURN
+              !(Does nothing: the root zone main file has no subregion destinations in version 5.0)
               CALL FlowToSubregions(pAgLand%AgData%Runoff     , &
                                     pAgLand%ElementalArea     , &
                                     pElemToSubregions         , &
@@ -5802,7 +5810,8 @@ CONTAINS
                                        pSolverData               , &
                                        iStat                     )
               IF (iStat .EQ. -1) RETURN
-              CALL FlowToSubregions(pUrbanLand%UrbData%Runoff    , &
+              !Urban surface flow (runoff and return flow) sent to other subregions
+              CALL FlowToSubregions(pUrbanLand%UrbData%Runoff + pUrbanLand%UrbData%ReturnFlow , &
                                     pUrbanLand%ElementalArea     , &
                                     pUrbanLand%ElemToSubregions  , &
                                     pElemSoilType                , &
@@ -5822,6 +5831,7 @@ CONTAINS
                                   pSolverData          , &
                                   iStat                )
               IF (iStat .EQ. -1) RETURN
+              !(Does nothing: the root zone main file has no subregion destinations in version 5.0)
               CALL FlowToSubregions(pNVRV%NativeVeg%Runoff     , &
                                     pNVRV%ElementalArea_NV     , &
                                     pElemToSubregions          , &
@@ -6567,15 +6577,15 @@ CONTAINS
   
   
   ! -------------------------------------------------------------
-  ! --- IS SURFACE FLOW FROM ANY ELEMENT SENT TO A SUBREGION?
-  ! --- (by the root zone data file, or for urban flows by the urban data file)
+  ! --- IS URBAN SURFACE FLOW FROM ANY ELEMENT SENT TO A SUBREGION?
+  ! --- (only urban flow can be, by the urban data file; the root zone main
+  ! ---  file has no subregion destinations in version 5.0)
   ! -------------------------------------------------------------
   PURE FUNCTION SurfaceFlowToSubregions(RootZone) RESULT(lToSubregions)
     CLASS(RootZone_v50_Type),INTENT(IN) :: RootZone
     LOGICAL                             :: lToSubregions
     
-    lToSubregions = SIZE(RootZone%ElemFlowToSubregions) .GT. 0
-    IF (lToSubregions) RETURN
+    lToSubregions = .FALSE.
     IF (RootZone%Flags%lUrban_Defined) lToSubregions = SIZE(RootZone%UrbanRootZone%ElemToSubregions) .GT. 0
     
   END FUNCTION SurfaceFlowToSubregions

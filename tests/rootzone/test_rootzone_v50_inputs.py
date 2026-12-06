@@ -101,19 +101,21 @@ def test_generic_moisture_is_other_inflow(scenarios):
 # surface flow destinations
 # ----------------------------------------------------------------------
 def test_urban_runoff_into_another_subregion(scenarios):
-    """Subregion 2's urban runoff sent to subregion 1 is subregion 1's inflow as
-    surface runoff (to its land uses together)."""
+    """Subregion 2's urban surface flow sent to subregion 1, runoff and return
+    flow (IDC manual: a destination applies to all surface flows), is
+    subregion 1's inflow as surface runoff (to its land uses together)."""
     def edit(m):
         ri.set_v50_urban_destinations(m, {e: (4, 1) for e in _subregion_elements(m, 2)})
 
     m, _, _ = _run(scenarios, "urban_to_sub1", edit)
     t1, t2 = _tables(m, "RootZone.hdf")[:2]
     inflow = sum(t1[f"{lu} Inflow as Surface Runoff"] for lu in LAND_USES)
-    assert t2["Urban Runoff"].min() > 0
-    _close(inflow, t2["Urban Runoff"], t2["Urban Runoff"].max(), "inflow to subregion 1")
+    sent = t2["Urban Runoff"] + t2["Urban Net Return Flow"]
+    assert t2["Urban Runoff"].min() > 0 and t2["Urban Net Return Flow"].min() > 0
+    _close(inflow, sent, sent.max(), "inflow to subregion 1")
     lwu = _tables(m, "LWU.hdf")[0]
     _close(lwu["Ag. Inflow as Surface Runoff (-)"], t1["Ag. Inflow as Surface Runoff"],
-           t2["Urban Runoff"].max(), "land and water use budget")
+           sent.max(), "land and water use budget")
     _assert_balanced(m)
 
 
@@ -152,7 +154,8 @@ def test_runoff_sent_to_a_subregion_with_a_lake_reaches_its_soils(urban_to_sub1)
     land uses in full: none of it falls on the lake elements, which have no
     land use. The Z-Budget's inflow is what the soils received."""
     m = urban_to_sub1
-    sent = _tables(m, "RootZone.hdf")[1]["Urban Runoff"]
+    t2 = _tables(m, "RootZone.hdf")[1]
+    sent = t2["Urban Runoff"] + t2["Urban Net Return Flow"]
     got = _zone_surface_inflow(m, "RootZone_ZBud.hdf", 1)
     _close(got, sent, sent.max(), "received", rtol=1e-6)
 

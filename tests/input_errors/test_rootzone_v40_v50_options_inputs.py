@@ -283,6 +283,10 @@ V50_OPTIONS = {
                                  "Urban re-use fraction at subregion 1 is greater than return flow fraction!"),
     "irrigation_period_flag": (lambda m: _set_file_value(_rz(m, "IrigPeriod.dat"), 1, 7, first_record_only=False),
                                "One or more irrigation period flags are not recognized!"),
+    # only the urban file can send surface flow to another subregion in v5.0
+    "subregion_destination": (lambda m: ri.set_v50_destinations(m, {1: (4, 2)}),
+                              "Surface flow from element 1 cannot go to a subregion (destination type 4) in root "
+                              "zone version 5.0; only urban surface flow can, in the urban data file!"),
 }
 
 
