@@ -8,8 +8,9 @@ What must hold:
   (Class_UrbanLandUse_v50.f90): with all urban land pervious (PERV 1) the
   irrigation infiltration and the return flow add up to the prime applied
   water, and the return flow is (return - reuse fraction) x applied water.
-  With part of the urban land impervious (PERV 0.5) half of the applied water
-  disappears (strict xfail: IWFM bug, the same in DWR's 2026.0.1848 source);
+  With part of the urban land impervious (PERV 0.5) none of it is lost either
+  (DWR's 2026.0.1848 loses half: it applied the indoor and outdoor depths over
+  the impervious and pervious parts only);
 - generic moisture ("other" water) in the soil: the ET of ag lands is split
   into ET of applied water, of precipitation and of other water (the land and
   water use budget's three ET columns add up to the root zone budget's actual
@@ -20,15 +21,16 @@ What must hold:
   subregion's demand spread over its own elements: doubling subregion 1's ag
   water supply requirement doubles the future demand of a diversion that
   delivers to an element of subregion 1 and leaves that of one delivering in
-  subregion 2 (strict xfail: v5.0 future demands come out zero for every
-  diversion, ag and urban, where v4.12's are not);
+  subregion 2 (DWR's 2026.0.1848 gives zero for every v5.0 diversion: v5.0
+  stores every destination as a subregion, and only element destinations were
+  counted);
 - the monthly flows of the land and water use budget read through the model,
   from the budget file and from the Z-Budget file, have the "Inflow as Surface
   Runoff" of the file (urban runoff sent to subregion 1);
 - urban land that shrinks and then disappears: once it is gone the urban
   budget stays empty; on the step it goes, its moisture leaves it as a negative
-  gain from land expansion (strict xfail: v5.0 reports no gain, so the urban
-  discrepancy is the whole urban storage; IWFM bug, also in DWR's source).
+  gain from land expansion (DWR's 2026.0.1848 reports no gain, so the urban
+  discrepancy is the whole urban storage).
 """
 import json
 
@@ -89,10 +91,6 @@ def test_urban_return_flow_is_the_applied_water_not_infiltrated(scenarios):
     _close(ret, (RETURN_FRAC - REUSE_FRAC) * aw, aw.max(), "return flow vs net return fraction x applied water")
 
 
-@pytest.mark.xfail(strict=True, reason="IWFM bug (also DWR 2026.0.1848): v5.0 urban applied water is a depth over "
-                   "the whole urban area, but its outdoor part is applied to the pervious area only and its indoor "
-                   "part to the impervious area only (Class_UrbanLandUse_v50.f90 Simulate), so with PERV 0.5 half of "
-                   "it leaves neither as infiltration nor as return flow")
 def test_urban_applied_water_is_kept_with_impervious_land(scenarios):
     aw, infilt, ret = _urban_applied_water_split(_urban_run(scenarios, 0.5))
     _close(infilt + ret, aw, aw.max(), "infiltration + return flow vs applied water")
@@ -192,19 +190,16 @@ def _future_setup(demands):
     return setup
 
 
-@pytest.mark.xfail(strict=True, reason="v5.0 future water demands are zero for every diversion (ag and urban, with "
-                   "file and computed demands), where the same diversions get non-zero future demands with root zone "
-                   "v4.12; cause not found yet")
 def test_future_demands_are_spread_within_each_subregion(sample_source, tmp_path_factory):
     """Both subregions' ag water supply requirement read from a file; a second run
     doubles subregion 1's. Each element's future demand is its subregion's
     requirement times its share of the subregion's ag area. The two ag
     diversions are made to deliver to one element each, AgDiversion1 to an
-    element of subregion 1 and RiceDiversion to one of subregion 2 (future
-    demands count element destinations only: the SampleModel's subregion and
-    element group destinations get none); so AgDiversion1 gets twice the future
-    demand and RiceDiversion the same. (Catches the element's subregion left
-    unset.)"""
+    element of subregion 1 and RiceDiversion to one of subregion 2; v5.0
+    delivers to the element's subregion, so each diversion's future demand is
+    its subregion's, shared with the other diversions of the same purpose
+    serving it: AgDiversion1 gets twice the future demand and RiceDiversion the
+    same. (Catches the element's subregion left unset.)"""
     out, ids = {}, None
     for name, demands in (("base", (3.1e6, 6.2e6)), ("double", (6.2e6, 6.2e6))):
         m = h.SampleModel(sample_source, tmp_path_factory.mktemp(f"rz50fl_future_{name}"))
@@ -305,7 +300,7 @@ def urban_gone(scenarios):
     t = _tables(m)[0]
     assert t["Urban Area (SQ FT)"][:4].min() > 0 and not t["Urban Area (SQ FT)"][4:].any(), t["Urban Area (SQ FT)"]
     assert t["Urban Net Gain from Land Expansion (+)"][3] < 0
-    return t
+    return m
 
 
 def test_no_urban_moisture_change_without_urban_land(urban_gone):
@@ -314,27 +309,35 @@ def test_no_urban_moisture_change_without_urban_land(urban_gone):
     the next step on there is no urban land and nothing changes: no urban
     storage, no gain from land expansion, no discrepancy. (Moisture is
     redistributed only on steps that read new land use areas, so deleting the
-    zero urban moisture change for a zero area, RootZone_v50.f90 line 7148,
-    changes only the 10/05 urban gain, which is already wrong (bug B, the
-    strict xfail below): that mutant survives until bug B is fixed, and the fix
-    replaces the line.)"""
-    t = urban_gone
+    urban moisture change for a zero area changes only the 10/05 urban gain,
+    which test_urban_moisture_leaves_with_the_urban_land checks.)"""
+    t = _tables(urban_gone)[0]
     for c in ("Urban Beginning Storage (+)", "Urban Net Gain from Land Expansion (+)", "Urban Ending Storage (-)",
               "Urban Discrepancy (=)"):
         assert not t[c][5:].any(), (c, t[c])
 
 
-@pytest.mark.xfail(strict=True, reason="IWFM bug (also DWR 2026.0.1848): when a subregion's urban area becomes "
-                   "zero, RedistributeMoist (RootZone_v50.f90) gives the urban moisture to the other land uses but "
-                   "sets the urban gain from land expansion to zero instead of minus that moisture, so the urban "
-                   "budget's discrepancy is the whole urban storage")
 def test_urban_moisture_leaves_with_the_urban_land(urban_gone):
     """On 10/05, when the urban land is gone, its moisture moves to the other land
     uses (the ag gain from land expansion is the urban storage): the urban gain
     is minus that storage and the urban budget balances."""
-    t = urban_gone
+    t = _tables(urban_gone)[0]
     begin = t["Urban Beginning Storage (+)"][4]
     assert begin > 0
     _close(t["Ag. Net Gain from Land Expansion (+)"][4], begin, begin, "ag gain")
     _close(t["Urban Net Gain from Land Expansion (+)"][4], -begin, begin, "urban gain")
     assert abs(t["Urban Discrepancy (=)"][4]) <= 1e-9 * begin
+
+
+def test_urban_moisture_leaves_with_the_urban_land_in_the_zone_budget(urban_gone):
+    """The same in the Z-Budget's element data: on 10/05 each element that loses its
+    urban land has an urban gain from land expansion of minus its beginning
+    storage, and no discrepancy. (DWR's 2026.0.1848 gives those elements a zero gain.)"""
+    z = rootzone.zbudget_tables(urban_gone.dir / "Results" / "RootZone_ZBud.hdf")
+    area = z["Layer_1/Urban Area"]
+    gone = (area[3] > 0) & (area[4] == 0)
+    assert gone.sum() > 0
+    begin = z["Layer_1/Urban Beginning Storage (+)"][4][gone]
+    assert begin.min() > 0
+    _close(z["Layer_1/Urban Net Gain from Land Expansion (+)"][4][gone], -begin, begin.max(), "element urban gains")
+    _close(z["Layer_1/Urban Discrepancy (=)"][4][gone], 0.0, begin.max(), "element urban discrepancies")

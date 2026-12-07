@@ -6422,8 +6422,22 @@ CONTAINS
         RETURN
     END IF
     
-    !List of elements served by diversion
-    CALL Model%DiverDestinationConnector%GetServedElemList(iDiversion,iElemList)
+    !List of elements served by diversion (with demands computed by subregion, as in root zone v5.0, every
+    ! destination is a subregion: the diversion serves all of its elements)
+    IF (Model%DiverDestinationConnector%SupplyToDestination(iDiversion)%iDestType .EQ. f_iFlowDest_Subregion) THEN
+        ASSOCIATE (pDest => Model%DiverDestinationConnector%SupplyToDestination(iDiversion))
+            ALLOCATE (iElemList(SUM(Model%AppGrid%AppSubregion(pDest%iDests)%NRegionElements)))
+            iCount = 0
+            DO indx=1,pDest%nDest
+                ASSOCIATE (pRegion => Model%AppGrid%AppSubregion(pDest%iDests(indx)))
+                    iElemList(iCount+1:iCount+pRegion%NRegionElements) = pRegion%RegionElements
+                    iCount                                             = iCount + pRegion%NRegionElements
+                END ASSOCIATE
+            END DO
+        END ASSOCIATE
+    ELSE
+        CALL Model%DiverDestinationConnector%GetServedElemList(iDiversion,iElemList)
+    END IF
     IF (SIZE(iElemList) .EQ. 0) THEN
         rDemand = 0.0
         RETURN
@@ -6451,9 +6465,13 @@ CONTAINS
             iCount = 1
             DO indxDiv=1,Model%AppStream%GetNDiver()
                 IF (indxDiv .EQ. iDiversion) CYCLE
-                IF (pSupplyToDest(indxDiv)%iDestType .NE. f_iFlowDest_Element) CYCLE
                 IF (iForAgOrUrban(indxDiv) .NE. iForAgOrUrban(iDiversion)) CYCLE
-                IF (LocateInList(iElem,pSupplyToDest(indxDiv)%iDests) .GT. 0) iCount = iCount + 1
+                SELECT CASE (pSupplyToDest(indxDiv)%iDestType)
+                    CASE (f_iFlowDest_Element)
+                        IF (LocateInList(iElem,pSupplyToDest(indxDiv)%iDests) .GT. 0) iCount = iCount + 1
+                    CASE (f_iFlowDest_Subregion)
+                        IF (LocateInList(Model%AppGrid%AppElement(iElem)%Subregion,pSupplyToDest(indxDiv)%iDests) .GT. 0) iCount = iCount + 1
+                END SELECT
             END DO
             
             !Assume supply shortage is served equally by all listed supplies serving the destination

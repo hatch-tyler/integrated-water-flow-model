@@ -5365,7 +5365,7 @@ CONTAINS
             IF (RootZone%AgRootZone%AgData%Area(iSoil,iRegion) .GT. 0.0) THEN                                                                                            !Ag change in soil moisture due to land expansion
                 rAgSoilMCh(indxElem,1) = RootZone%AgRootZone%AgData%SoilMCh(iSoil,iRegion) / RootZone%AgRootZone%AgData%Area(iSoil,iRegion) * rAgArea(indxElem,1)          
             ELSE
-                rAgSoilMCh(indxElem,1) = 0.0
+                rAgSoilMCh(indxElem,1) = -rAgBeginStor(indxElem,1)                                                                                                       !Ag land gone: its moisture left with it
             END IF
             rAgInfilt(indxElem,1)    = (RootZone%AgRootZone%AgData%PrecipInfilt(iSoil,iRegion) + RootZone%AgRootZone%AgData%IrigInfilt(iSoil,iRegion)) * rAgArea(indxElem,1) !Ag infiltration
             IF (RootZone%Flags%lGenericMoistureFile_Defined)   &                                                                                                             !Ag other inflow
@@ -5397,7 +5397,7 @@ CONTAINS
             IF (RootZone%UrbanRootZone%UrbData%Area(iSoil,iRegion) .GT. 0.0) THEN                                                                                        !Urban change in soil moisture due to land expansion
                 rUrbSoilMCh(indxElem,1) = RootZone%UrbanRootZone%UrbData%SoilMCh(iSoil,iRegion) / RootZone%UrbanRootZone%UrbData%Area(iSoil,iRegion) * rUrbArea(indxElem,1)  
             ELSE
-                rUrbSoilMCh(indxElem,1) = 0.0
+                rUrbSoilMCh(indxElem,1) = -rUrbBeginStor(indxElem,1)                                                                                                     !Urban land gone: its moisture left with it
             END IF
             rUrbInfilt(indxElem,1)    = (RootZone%UrbanRootZone%UrbData%PrecipInfilt(iSoil,iRegion) + RootZone%UrbanRootZone%UrbData%IrigInfilt(iSoil,iRegion)) * rUrbArea(indxElem,1) !Urban infiltration
             IF (RootZone%Flags%lGenericMoistureFile_Defined)   &                                                                                                                       !Urban other inflow
@@ -5429,11 +5429,18 @@ CONTAINS
                                         + RootZone%NVRVRootZone%RiparianVeg%SoilM_Oth_P_BeforeUpdate(iSoil,iRegion)     ) * RootZone%NVRVRootZone%ElementalArea_P_RV(indxElem)                                  
             IF (RootZone%NVRVRootZone%NativeVeg%Area(iSoil,iRegion) .GT. 0.0) THEN                                                                                                   !Native and riparian change in soil moisture due to land expansion
                 rNVRVSoilMCh(indxElem,1) = RootZone%NVRVRootZone%NativeVeg%SoilMCh(iSoil,iRegion) / RootZone%NVRVRootZone%NativeVeg%Area(iSoil,iRegion) * rNVArea(indxElem,1)     
-            ELSE
-                rNVRVSoilMCh(indxElem,1) = 0.0
+            ELSE                                                                                                                                                     !Native veg gone: its moisture left with it
+                rNVRVSoilMCh(indxElem,1) = -(RootZone%NVRVRootZone%NativeVeg%SoilM_Precip_P_BeforeUpdate(iSoil,iRegion)  &
+                                           + RootZone%NVRVRootZone%NativeVeg%SoilM_AW_P_BeforeUpdate(iSoil,iRegion)      &
+                                           + RootZone%NVRVRootZone%NativeVeg%SoilM_Oth_P_BeforeUpdate(iSoil,iRegion)     ) * RootZone%NVRVRootZone%ElementalArea_P_NV(indxElem)
             END IF
             IF (RootZone%NVRVRootZone%RiparianVeg%Area(iSoil,iRegion) .GT. 0.0) THEN
                 rNVRVSoilMCh(indxElem,1) = rNVRVSoilMCh(indxElem,1) + RootZone%NVRVRootZone%RiparianVeg%SoilMCh(iSoil,iRegion) / RootZone%NVRVRootZone%RiparianVeg%Area(iSoil,iRegion) * rRVArea(indxElem,1)
+            ELSE                                                                                                                                                     !Riparian veg gone: its moisture left with it
+                rNVRVSoilMCh(indxElem,1) = rNVRVSoilMCh(indxElem,1)                                                      &
+                                         - (RootZone%NVRVRootZone%RiparianVeg%SoilM_Precip_P_BeforeUpdate(iSoil,iRegion)  &
+                                           + RootZone%NVRVRootZone%RiparianVeg%SoilM_AW_P_BeforeUpdate(iSoil,iRegion)      &
+                                           + RootZone%NVRVRootZone%RiparianVeg%SoilM_Oth_P_BeforeUpdate(iSoil,iRegion)     ) * RootZone%NVRVRootZone%ElementalArea_P_RV(indxElem)
             END IF
             rNVRVInfilt(indxElem,1)    = RootZone%NVRVRootZone%NativeVeg%PrecipInfilt(iSoil,iRegion) * rNVArea(indxElem,1)   &                                                           !Native and riparian infiltration
                                        + RootZone%NVRVRootZone%RiparianVeg%PrecipInfilt(iSoil,iRegion) * rRVArea(indxElem,1)                                                             
@@ -7103,15 +7110,15 @@ CONTAINS
                         pAg%SoilM_Precip(indxSoil,indxRegion) = SoilM_Precip_SoilRegion(indxAg,indxSoil,indxRegion) / pAg%Area(indxSoil,indxRegion) 
                         pAg%SoilM_AW(indxSoil,indxRegion)     = SoilM_AW_SoilRegion(indxAg,indxSoil,indxRegion)     / pAg%Area(indxSoil,indxRegion)
                         pAg%SoilM_Oth(indxSoil,indxRegion)    = SoilM_Oth_SoilRegion(indxAg,indxSoil,indxRegion)    / pAg%Area(indxSoil,indxRegion)
-                        pAg%SoilMCh(indxSoil,indxRegion)      = SoilMCh_Precip_SoilRegion(indxAg,indxSoil,indxRegion) + SoilMCh_AW_SoilRegion(indxAg,indxSoil,indxRegion) + SoilMCh_Oth_SoilRegion(indxAg,indxSoil,indxRegion)
                         pAg%PercCh(indxSoil,indxRegion)       = PercCh_SoilRegion(indxAg,indxSoil,indxRegion)       / pAg%Area(indxSoil,indxRegion)
                     ELSE
                         pAg%SoilM_Precip(indxSoil,indxRegion) = 0.0
                         pAg%SoilM_AW(indxSoil,indxRegion)     = 0.0
                         pAg%SoilM_Oth(indxSoil,indxRegion)    = 0.0
-                        pAg%SoilMCh(indxSoil,indxRegion)      = 0.0
                         pAg%PercCh(indxSoil,indxRegion)       = 0.0
                     END IF
+                    !Also when the area is gone: then its moisture leaves with it
+                    pAg%SoilMCh(indxSoil,indxRegion) = SoilMCh_Precip_SoilRegion(indxAg,indxSoil,indxRegion) + SoilMCh_AW_SoilRegion(indxAg,indxSoil,indxRegion) + SoilMCh_Oth_SoilRegion(indxAg,indxSoil,indxRegion)
                 END DO
             END DO
         END IF
@@ -7121,6 +7128,8 @@ CONTAINS
             DO indxRegion=1,NRegions
                 PerviousFrac = RootZone%UrbanRootZone%PerviousFrac(indxRegion)
                 DO indxSoil=1,RootZone%NSoils
+                    !Also when the area is gone: then its moisture leaves with it
+                    pUrban%SoilMCh(indxSoil,indxRegion) = SoilmCh_Precip_SoilRegion(indxUrban_Out,indxSoil,indxRegion) + SoilmCh_Precip_SoilRegion(indxUrban_In,indxSoil,indxRegion) + SoilmCh_AW_SoilRegion(indxUrban_Out,indxSoil,indxRegion) + SoilmCh_AW_SOilRegion(indxUrban_In,indxSoil,indxRegion) + SoilmCh_Oth_SOilRegion(indxUrban_Out,indxSoil,indxRegion) + SoilmCh_Oth_SoilRegion(indxUrban_In,indxSoil,indxRegion) 
                     IF (pUrban%Area(indxSoil,indxRegion) .GT. 0.0) THEN
                         Area_Out = pUrban%Area(indxSoil,indxRegion) * PerviousFrac
                         IF (Area_Out .GT. 0.0) THEN
@@ -7128,7 +7137,6 @@ CONTAINS
                             pUrban%SoilM_AW(indxSoil,indxRegion)     = (SoilM_AW_SoilRegion(indxUrban_Out,indxSoil,indxRegion)     + SoilM_AW_SoilRegion(indxUrban_In,indxSoil,indxRegion) * (1d0/PerviousFrac - 1d0))     / Area_Out 
                             pUrban%SoilM_Oth(indxSoil,indxRegion)    = (SoilM_Oth_SoilRegion(indxUrban_Out,indxSoil,indxRegion)    + SoilM_Oth_SoilRegion(indxUrban_In,indxSoil,indxRegion) * (1d0/PerviousFrac - 1d0))    / Area_Out
                         END IF
-                        pUrban%SoilMCh(indxSoil,indxRegion) = SoilmCh_Precip_SoilRegion(indxUrban_Out,indxSoil,indxRegion) + SoilmCh_Precip_SoilRegion(indxUrban_In,indxSoil,indxRegion) + SoilmCh_AW_SoilRegion(indxUrban_Out,indxSoil,indxRegion) + SoilmCh_AW_SOilRegion(indxUrban_In,indxSoil,indxRegion) + SoilmCh_Oth_SOilRegion(indxUrban_Out,indxSoil,indxRegion) + SoilmCh_Oth_SoilRegion(indxUrban_In,indxSoil,indxRegion) 
                         pUrban%PercCh(indxSoil,indxRegion)  = (PercCh_SoilRegion(indxUrban_Out,indxSoil,indxRegion)       + PercCh_SoilRegion(indxUrban_In,indxSoil,indxRegion) * (1d0/PerviousFrac - 1d0)) / Area_Out
                         
                         !Make sure soil moisture is not above total porosity
@@ -7145,7 +7153,6 @@ CONTAINS
                         pUrban%SoilM_Precip(indxSoil,indxRegion) = 0.0
                         pUrban%SoilM_AW(indxSoil,indxRegion)     = 0.0
                         pUrban%SoilM_Oth(indxSoil,indxRegion)    = 0.0
-                        pUrban%SoilMCh(indxSoil,indxRegion)      = 0.0
                         pUrban%PercCh(indxSoil,indxRegion)       = 0.0
                     END IF
                 END DO
@@ -7155,31 +7162,29 @@ CONTAINS
         IF (lNVRV_Defined) THEN
             DO indxRegion=1,NRegions
                 DO indxSoil=1,RootZone%NSoils
+                    pNV%SoilMCh(indxSoil,indxRegion) = SoilmCh_Precip_SoilRegion(indxNV,indxSoil,indxRegion) + SoilmCh_AW_SoilRegion(indxNV,indxSoil,indxRegion) + SoilMCh_Oth_SoilRegion(indxNV,indxSoil,indxRegion)   !Also when the area is gone
                     IF (pNV%Area(indxSoil,indxRegion) .GT. 0.0) THEN
                         pNV%SoilM_Precip(indxSoil,indxRegion) = SoilM_Precip_SoilRegion(indxNV,indxSoil,indxRegion) / pNV%Area(indxSoil,indxRegion)
                         pNV%SoilM_AW(indxSoil,indxRegion)     = SoilM_AW_SoilRegion(indxNV,indxSoil,indxRegion) / pNV%Area(indxSoil,indxRegion)
                         pNV%SoilM_Oth(indxSoil,indxRegion)    = SoilM_Oth_SoilRegion(indxNV,indxSoil,indxRegion) / pNV%Area(indxSoil,indxRegion)
-                        pNV%SoilMCh(indxSoil,indxRegion)      = SoilmCh_Precip_SoilRegion(indxNV,indxSoil,indxRegion) + SoilmCh_AW_SoilRegion(indxNV,indxSoil,indxRegion) + SoilMCh_Oth_SoilRegion(indxNV,indxSoil,indxRegion)
                         pNV%PercCh(indxSoil,indxRegion)       = PercCh_SoilRegion(indxNV,indxSoil,indxRegion) / pNV%Area(indxSoil,indxRegion)
                     ELSE
                         pNV%SoilM_Precip(indxSoil,indxRegion) = 0.0
                         pNV%SoilM_AW(indxSoil,indxRegion)     = 0.0
                         pNV%SoilM_Oth(indxSoil,indxRegion)    = 0.0
-                        pNV%SoilMCh(indxSoil,indxRegion)      = 0.0
                         pNV%PercCh(indxSoil,indxRegion)       = 0.0
                     END IF 
                     
+                    pRV%SoilMCh(indxSoil,indxRegion) = SoilmCh_Precip_SoilRegion(indxRV,indxSoil,indxRegion) + SoilMCh_AW_SoilRegion(indxRV,indxSoil,indxRegion) + SoilMCh_Oth_SoilRegion(indxRV,indxSoil,indxRegion)   !Also when the area is gone
                     IF (pRV%Area(indxSoil,indxRegion) .GT. 0.0) THEN
                         pRV%SoilM_Precip(indxSoil,indxRegion) = SoilM_Precip_SoilRegion(indxRV,indxSoil,indxRegion) / pRV%Area(indxSoil,indxRegion)
                         pRV%SoilM_AW(indxSoil,indxRegion)     = SoilM_AW_SoilRegion(indxRV,indxSoil,indxRegion) / pRV%Area(indxSoil,indxRegion)
                         pRV%SoilM_Oth(indxSoil,indxRegion)    = SoilM_Oth_SoilRegion(indxRV,indxSoil,indxRegion) / pRV%Area(indxSoil,indxRegion)
-                        pRV%SoilMCh(indxSoil,indxRegion)      = SoilmCh_Precip_SoilRegion(indxRV,indxSoil,indxRegion) + SoilMCh_AW_SoilRegion(indxRV,indxSoil,indxRegion) + SoilMCh_Oth_SoilRegion(indxRV,indxSoil,indxRegion)
                         pRV%PercCh(indxSoil,indxRegion)       = PercCh_SoilRegion(indxRV,indxSoil,indxRegion) / pRV%Area(indxSoil,indxRegion)
                     ELSE
                         pRV%SoilM_Precip(indxSoil,indxRegion) = 0.0
                         pRV%SoilM_AW(indxSoil,indxRegion)     = 0.0
                         pRV%SoilM_Oth(indxSoil,indxRegion)    = 0.0
-                        pRV%SoilMCh(indxSoil,indxRegion)      = 0.0
                         pRV%PercCh(indxSoil,indxRegion)       = 0.0
                     END IF
                 END DO

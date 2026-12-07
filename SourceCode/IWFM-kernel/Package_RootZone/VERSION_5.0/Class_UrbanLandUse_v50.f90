@@ -939,8 +939,11 @@ CONTAINS
                 AW_Indoors  = WaterSupply(indxRegion)
                 AW_Outdoors = 0.0
             ELSE
+                !WaterSupply is a depth over the whole urban area: its indoor part is applied over the impervious
+                ! area only and its outdoor part over the pervious area only, so convert each to a depth there
                 AW_Indoors  = WaterSupply(indxRegion) * UrbanLand%WaterUseSpecsFile%rValues(UrbanLand%iColWaterUseSpec(indxRegion))
-                AW_Outdoors = WaterSupply(indxRegion) - AW_Indoors
+                AW_Outdoors = (WaterSupply(indxRegion) - AW_Indoors) / PerviousFrac
+                AW_Indoors  = AW_Indoors / (1d0 - PerviousFrac)
             END IF
             Supply = AW_Outdoors * DeltaT
             
