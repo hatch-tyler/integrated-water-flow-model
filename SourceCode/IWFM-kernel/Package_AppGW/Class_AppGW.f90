@@ -2117,7 +2117,7 @@ CONTAINS
     IF (iStat .EQ. -1) GOTO 10
 
     !Return variables
-    rKh         = Nodes%Kh        
+    rKh         = Nodes%Kh
     rKv         = Nodes%Kv        
     rAquitardKv = Nodes%AquitardKv
     rSs         = Nodes%Ss        
@@ -2129,14 +2129,19 @@ CONTAINS
     rKv         = rKv         * rFactor
     rAquitardKv = rAquitardKv * rFactor
 
-    !Convert Ss and Sy to unitless values
+    !Convert Ss and Sy to unitless values; one loop each, as GetAquiferSs and GetAquiferSy do: in a loop
+    ! dividing both by the node area the compiler multiplies by 1/area, which is not always the same value
     DO indxLayer=1,iNLayers
         DO indxNode=1,iNNodes
             rSs(indxNode,indxLayer) = rSs(indxNode,indxLayer) / AppGrid%AppNode(indxNode)%Area
+        END DO
+    END DO
+    DO indxLayer=1,iNLayers
+        DO indxNode=1,iNNodes
             rSy(indxNode,indxLayer) = rSy(indxNode,indxLayer) / AppGrid%AppNode(indxNode)%Area
         END DO
     END DO
-    
+
 10  IF (iStat .NE. 0) THEN
         rKh         = -999.9
         rKv         = -999.9
