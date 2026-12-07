@@ -4923,9 +4923,13 @@ CONTAINS
     REAL(8)                      :: rAquiferThickness,Area,TopElevAboveLayer,BottomElevAboveLayer,  &
                                     rInterbedThick(AppGrid%NNodes,Stratigraphy%NLayers),DConfine,   &
                                     TopElev,BottomElev,ALU,ALL,rGWHead
+    INTEGER,PARAMETER            :: iMaxListed = 10
+    INTEGER                      :: nCapped,indx
+    CHARACTER(LEN=200)           :: cCapped(iMaxListed)
     
     !Initialize
-    iStat = 0
+    iStat   = 0
+    nCapped = 0
     
     !Process subsidence related data    
     IF (lSubsidence_Defined) THEN
@@ -4967,8 +4971,19 @@ CONTAINS
                 !Specific yield
                 GWNodes%Sy(indxNode,indxLayer) = GWNodes%Sy(indxNode,indxLayer) * Area
                 
-                !Make sure storage coefficient is less than or equal to specific yield (this is enforced so that a negative storage is not computed)
-                GWNodes%Ss(indxNode,indxLayer) = MIN(GWNodes%Ss(indxNode,indxLayer) , GWNodes%Sy(indxNode,indxLayer))   
+                !Make sure storage coefficient is less than or equal to specific yield; a larger one
+                ! (Ss x thickness > Sy) is almost certainly an input error, e.g. a storativity given as Ss.
+                ! Not reported when the layer top is the ground surface: storage coeff. is Sy there anyway.
+                IF (GWNodes%Ss(indxNode,indxLayer) .GT. GWNodes%Sy(indxNode,indxLayer)) THEN
+                    IF (TopElev .NE. Stratigraphy%GSElev(indxNode)) THEN
+                        nCapped = nCapped + 1
+                        IF (nCapped .LE. iMaxListed) &
+                            WRITE (cCapped(nCapped),'(A,A,A,I0,A,ES11.4,A,ES11.4)') '  node ',TRIM(IntToText(ID)),', layer ',indxLayer,  &
+                                                                                   ': Ss x thickness = ',GWNodes%Ss(indxNode,indxLayer)/Area, &
+                                                                                   ', Sy = ',GWNodes%Sy(indxNode,indxLayer)/Area
+                    END IF
+                    GWNodes%Ss(indxNode,indxLayer) = GWNodes%Sy(indxNode,indxLayer)
+                END IF
                 
                 !If the top of the aquifer layer is equal to the ground surface elevation (i.e. unconfined aquifer)
                 ! then set storage coeff. equal to specific yield
@@ -5052,6 +5067,22 @@ CONTAINS
             END IF            
         END DO        
     END DO
+    
+    !Report confined storage coefficients reduced to specific yield
+    IF (nCapped .GT. 0) THEN
+        MessageArray(1) = 'Confined storage coefficient (specific storage x layer thickness) is greater than specific yield at ' &
+                          //TRIM(IntToText(nCapped))//' node(s)/layer(s); it is set to the specific yield there.'
+        MessageArray(2) = 'Check that specific storage (1/length) was not given as a storage coefficient.'
+        DO indx=1,MIN(nCapped,iMaxListed)
+            MessageArray(2+indx) = cCapped(indx)
+        END DO
+        indx = 2 + MIN(nCapped,iMaxListed)
+        IF (nCapped .GT. iMaxListed) THEN
+            indx               = indx + 1
+            MessageArray(indx) = '  ... and '//TRIM(IntToText(nCapped-iMaxListed))//' more'
+        END IF
+        CALL Logger%LogMessage(MessageArray(1:indx),f_iWarn,ThisProcedure)
+    END IF
     
   END SUBROUTINE ProcessAquiferParameters
   
