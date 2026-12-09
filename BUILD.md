@@ -85,11 +85,11 @@ cd C:\path\to\iwfm-2026.0.1848\src
 | `-Action` | Build, Clean, Configure, Test, Package, All | Build | Action to perform |
 | `-Target` | Simulation, Simulation_Parallel, Simulation_MM, PreProcessor, Budget, ZBudget, IWFM_C_DLL, all | all | Specific target |
 | `-BuildType` | Release, Debug, RelWithDebInfo | Release | Build configuration |
-| `-BuildDir` | any path | build | Build directory name |
+| `-BuildDir` | any path | build-ifx-&lt;version&gt; (build with the system ifx) | Build directory name |
 | `-Parallel` | switch | off | Enable OpenMP parallel simulation (Simulation_PLL) |
 | `-Coarray` | switch | off | Enable Coarray multi-model (Simulation_MM, Intel only) |
-| `-FortranCompiler` | version, ifx.exe path, or install dir | newest system oneAPI | Specific ifx (e.g. the conda-forge ifx 2026.1.1 of the official release) |
-| `-OpenMPRuntime` | intel-openmp prefix or its lib folder | compiler's own | Intel OpenMP runtime for the OpenMP targets; required with a conda-forge ifx (see [OpenMP runtime](#openmp-runtime)) |
+| `-FortranCompiler` | `system`, version, ifx.exe path, or install dir | `..\ifx-2026.1.1` if present, else newest system oneAPI | Specific ifx; the default is the ifx 2026.1.1 of the official release, from a conda prefix next to the repository |
+| `-OpenMPRuntime` | intel-openmp prefix or its lib folder | `..\intel-openmp-2026.1.1` with the default ifx, else compiler's own | Intel OpenMP runtime for the OpenMP targets; required with a conda-forge ifx (see [OpenMP runtime](#openmp-runtime)) |
 
 **Build with OpenMP Parallel Support:**
 

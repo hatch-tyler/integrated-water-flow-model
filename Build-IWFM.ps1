@@ -22,7 +22,8 @@
     Build configuration (Release, Debug, RelWithDebInfo). Default: Release
 
 .PARAMETER BuildDir
-    Build directory name. Default: build
+    Build directory name. Default: build-ifx-<version> for a selected ifx
+    (including the default ifx 2026.1.1), build for the system oneAPI ifx
 
 .PARAMETER Parallel
     Enable OpenMP parallel simulation build (Simulation_PLL).
@@ -39,11 +40,15 @@
     causes the serial Simulation exe to inherit a live OpenMP runtime.
 
 .PARAMETER FortranCompiler
-    Select a specific Intel Fortran compiler (ifx) instead of the newest
-    system oneAPI install. Use this to match the compiler DWR used for an
-    official release (listed on the CNRA data portal per release, e.g.
-    IWFM 2026.0.1848 = ifx 2026.1.1); different ifx versions give results
-    that differ at round-off level. Accepts:
+    Select the Intel Fortran compiler (ifx). Builds should use the compiler
+    DWR used for the official release (listed on the CNRA data portal per
+    release, e.g. IWFM 2026.0.1848 = ifx 2026.1.1); different ifx versions
+    give results that differ at round-off level.
+    Default: ifx 2026.1.1 from a conda prefix named ifx-2026.1.1 in the
+    folder that holds the repository, with -OpenMPRuntime defaulting to
+    intel-openmp-2026.1.1 in the same folder. If that prefix is missing,
+    the newest system oneAPI ifx is used. Accepts:
+      - "system": the newest system oneAPI ifx
       - a system oneAPI version folder name, e.g. "2025.3"
         (resolved under "C:\Program Files (x86)\Intel\oneAPI\compiler")
       - a path to ifx.exe
@@ -53,7 +58,9 @@
     The C compiler (icx) still comes from the newest system oneAPI; it
     builds only the C dependencies (HDF5, heclib, zlib).
     Unless -BuildDir is also given, the build directory defaults to
-    "build-ifx-<version>" so each compiler keeps its own CMake cache.
+    "build-ifx-<version>" (build-ifx-2026.1.1 with the default compiler)
+    so each compiler keeps its own CMake cache; "build" is used only with
+    the system oneAPI ifx.
     Executables still go to Bin\.
 
 .PARAMETER OpenMPRuntime
@@ -70,7 +77,8 @@
 
 .EXAMPLE
     .\Build-IWFM.ps1
-    Builds all targets in Release mode.
+    Builds all targets in Release mode, with ifx 2026.1.1 from
+    ..\ifx-2026.1.1 if present (in build-ifx-2026.1.1\).
 
 .EXAMPLE
     .\Build-IWFM.ps1 -FortranCompiler C:\Users\me\ifx-2026.1.1 -OpenMPRuntime C:\Users\me\intel-openmp-2026.1.1
@@ -144,7 +152,8 @@ param(
     [string]$DepsDir = "deps",
 
     # Specific ifx to use (version folder name, ifx.exe path, or install
-    # dir incl. conda prefix). Empty = newest system oneAPI. See help.
+    # dir incl. conda prefix). Empty = ..\ifx-2026.1.1 if present, else
+    # newest system oneAPI; "system" = newest system oneAPI. See help.
     [string]$FortranCompiler = "",
 
     # Intel OpenMP runtime (intel-openmp prefix or its lib folder) for the
@@ -161,6 +170,27 @@ $SourceDir = $ScriptDir
 $BuildPath = Join-Path $SourceDir $BuildDir
 $BuildDirGiven = $PSBoundParameters.ContainsKey('BuildDir')   # (inside a function $PSBoundParameters is the function's)
 $BinDir = Join-Path $SourceDir "Bin"
+
+# Default compiler: ifx 2026.1.1, the compiler DWR used for the official
+# 2026.0.1848 release, from a conda prefix named ifx-2026.1.1 next to the
+# repository, with Intel's OpenMP runtime from intel-openmp-2026.1.1 beside
+# it. Without that prefix, or with -FortranCompiler system, the newest
+# system oneAPI ifx is used.
+$DefaultIfxVersion = "2026.1.1"
+$RepoParent    = Split-Path -Parent $ScriptDir
+$DefaultIfxDir = Join-Path $RepoParent "ifx-$DefaultIfxVersion"
+$DefaultOmpDir = Join-Path $RepoParent "intel-openmp-$DefaultIfxVersion"
+$IfxNote = ""
+if ($FortranCompiler -ieq "system") {
+    $FortranCompiler = ""
+} elseif (-not $FortranCompiler) {
+    if (Test-Path (Join-Path $DefaultIfxDir "Library\bin\ifx.exe")) {
+        $FortranCompiler = $DefaultIfxDir
+        if (-not $OpenMPRuntime -and (Test-Path $DefaultOmpDir)) { $OpenMPRuntime = $DefaultOmpDir }
+    } else {
+        $IfxNote = "ifx $DefaultIfxVersion not found at $DefaultIfxDir; using the newest system oneAPI ifx (results differ from the official release at round-off level)"
+    }
+}
 
 # Banner
 Write-Host ""
@@ -342,6 +372,8 @@ function Initialize-BuildEnvironment {
     Write-Host "  Intel Compiler: $($IntelCompilerDir.Name) (system oneAPI; icx)" -ForegroundColor Gray
     Write-Host "  MSVC Tools: $($MSVCToolsDir.Name)" -ForegroundColor Gray
     Write-Host "  ifx: $script:IFX (version $script:IFXVersion)" -ForegroundColor Gray
+    if ($OpenMPRuntime) { Write-Host "  OpenMP runtime: $OpenMPRuntime" -ForegroundColor Gray }
+    if ($IfxNote) { Write-Host "  Note: $IfxNote" -ForegroundColor Yellow }
     Write-Host "  icx: $script:ICX" -ForegroundColor Gray
     Write-Host "  Build dir: $script:BuildPath" -ForegroundColor Gray
     Write-Host "Environment ready." -ForegroundColor Green
